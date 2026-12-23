@@ -58,6 +58,17 @@ describe('working', () => {
     assert.deepEqual(states(), ['working', 'done']);
   });
 
+  test('the button that the pointer leaves goes dark, and that is not what the next one does', async () => {
+    const save = { role: 'button', name: 'Save', x: 0.2, y: 0.3 };
+    const file = { role: 'button', name: 'File', x: 0.6, y: 0.3, onPress: (screen: FakeBody) => {
+      screen.paint(save.x, save.y);
+      void clock.sleep(400).then(() => { screen.title = 'Open'; });
+    } };
+    body.things = [save, file];
+    await start(['click #1 "Save"\nclick #2 "File"\n', 'done']).run();
+    assert.match(told(2), /click "File" {2}=> reacted: now in front: "Open"/);
+  });
+
   test('the first step does not wait for the end of the answer', async () => {
     body.things = [field()];
     let done = false;

@@ -11,7 +11,7 @@
 import type { Clock } from './clock.ts';
 import { isQuiet, mayAsk } from './keys.ts';
 import { opening } from './open.ts';
-import type { Body, Deed, Element, Fingerprint, Proof, Scene, Spot } from './types.ts';
+import type { Body, Box, Deed, Element, Fingerprint, Proof, Scene, Spot } from './types.ts';
 
 // ───────────────────────────── pictures ─────────────────────────────
 
@@ -51,16 +51,15 @@ export function changedNear(cells: Uint8Array, print: Fingerprint, at: Spot, rea
   return changed >= 2;
 }
 
-function changedOutside(cells: Uint8Array, print: Fingerprint, box: { x: number; y: number; w: number; h: number }): boolean {
-  const left = Math.floor(box.x * print.cols) - 1;
-  const right = Math.ceil((box.x + box.w) * print.cols) + 1;
-  const top = Math.floor(box.y * print.rows) - 1;
-  const bottom = Math.ceil((box.y + box.h) * print.rows) + 1;
-  return cells.some((cell, i) => {
-    if (!cell) return false;
-    const x = i % print.cols;
-    const y = Math.floor(i / print.cols);
-    return x < left || x >= right || y < top || y >= bottom;
+/** Only what changed outside of these places. */
+function outside(cells: Uint8Array, print: Fingerprint, places: ReadonlyArray<Box>): Uint8Array {
+  const areas = places.map(({ x, y, w, h }) => ({
+    left: Math.floor(x * print.cols) - 1, right: Math.ceil((x + w) * print.cols) + 1,
+    top: Math.floor(y * print.rows) - 1, bottom: Math.ceil((y + h) * print.rows) + 1,
+  }));
+  return cells.map((cell, i) => {
+    const [x, y] = [i % print.cols, Math.floor(i / print.cols)];
+    return areas.some(({ left, right, top, bottom }) => x >= left && x < right && y >= top && y < bottom) ? 0 : cell;
   });
 }
 
@@ -131,6 +130,8 @@ export interface Watching {
   /** The moment before the step. */
   before: { print: Fingerprint; scene: Scene };
   restless: Uint8Array | null;
+  /** What the pointer has just left. It goes dark again, and that is no reaction. */
+  left?: Box | null;
 }
 
 const LOOK_EVERY_MS = 30;
@@ -191,13 +192,13 @@ function standingNews(before: Element, now: Element): string | null {
   return null;
 }
 
-/** Waits until something is different, then until the picture holds still. Null when nothing ever was. */
-async function reaction(watching: Watching, limitMs: number): Promise<Seen | null> {
+/** Waits until something is different besides these places, then until the picture holds still. Null when nothing ever was. */
+async function reaction(watching: Watching, limitMs: number, besides: ReadonlyArray<Box> = []): Promise<Seen | null> {
   const { body, clock, signal, before, restless } = watching;
   const start = clock.now();
   for (;;) {
     const [print, scene] = await Promise.all([body.glance(), body.front()]);
-    const cells = without(compare(before.print, print), restless);
+    const cells = outside(without(compare(before.print, print), restless), print, besides);
     if (countCells(cells) >= 2 || sceneNews(before.scene, scene)) return settle(watching, print);
     if (clock.now() - start >= limitMs) return null;
     await clock.sleep(LOOK_EVERY_MS, signal);
@@ -269,18 +270,30 @@ function choice(entry: Element | null, now: Element | null): Proof | null {
 }
 
 async function proveReaction(deed: Deed, target: Element | null, watching: Watching): Promise<Proof> {
+  const { clock, before } = watching;
+  const start = clock.now();
   const quiet = deed.do === 'press' && isQuiet(deed.keys);
-  const seen = await reaction(watching, quiet && !mayAsk(deed.keys) ? 200 : REACTION_MS);
-  const chosen = seen && choice(deed.do === 'click' ? target : watching.before.scene.focus, seen.scene.focus);
+  let seen = await reaction(watching, quiet && !mayAsk(deed.keys) ? 200 : REACTION_MS);
+  const stands = async (): Promise<Proof | null> => (deed.do === 'click' && target ? proveStanding(deed.at, target, watching) : null);
+  let standing = await stands();
+  /** What lights up under the pointer, and what no longer does. */
+  const lit = deed.do === 'click' && target ? [target.box, ...(watching.left ? [watching.left] : [])] : [];
+  const isOnlyLit = ({ cells, print, scene }: Seen, others = 0): boolean => (
+    lit.length > 0 && countCells(outside(cells, print, lit)) <= others && !sceneNews(before.scene, scene));
+  // A button lights up at once, and what it does may take a moment longer. One more cell is a caret.
+  if (seen && !standing && target && PRESSABLE.has(target.role) && isOnlyLit(seen, 1)) {
+    const later = await reaction(watching, REACTION_MS - (clock.now() - start), lit);
+    if (later) [seen, standing] = [later, await stands()];
+  }
+  const chosen = seen && choice(deed.do === 'click' ? target : before.scene.focus, seen.scene.focus);
   if (chosen) return chosen;
+  if (standing) return standing;
   if (deed.do === 'click' && target) {
-    const standing = await proveStanding(deed.at, target, watching);
-    if (standing) return standing;
     // Some click the name of a window first, to be sure that the keys go there. A button of that name could have been meant to do more.
     // "Documents – Files" is a window of "Files".
-    const { title } = watching.before.scene;
+    const { title } = before.scene;
     const isThere = !seen && [title, title.split(/ [-–—] /).at(-1)!].some((name) => isExactly(target.name, name));
-    const there = `the window ${inFront(watching.before.scene)} is in front already`;
+    const there = `the window ${inFront(before.scene)} is in front already`;
     if (isThere && !PRESSABLE.has(target.role)) return { level: 'shown', detail: there, idle: true };
     if (isThere) return { level: 'nothing', detail: `nothing on the screen changed; ${there}`, idle: true };
     if (!seen && target.focused && !PRESSABLE.has(target.role)) {
@@ -292,12 +305,8 @@ async function proveReaction(deed: Deed, target: Element | null, watching: Watch
     if (deed.do === 'scroll') return { level: 'nothing', detail: 'nothing moved; this may be the end of it, or the wrong place to scroll' };
     return { level: 'nothing', detail: 'nothing on the screen changed' };
   }
-  const news = sceneNews(watching.before.scene, seen.scene);
-  if (news) return { level: 'reacted', detail: news };
-  if (deed.do === 'click' && target && !changedOutside(seen.cells, seen.print, target.box)) {
-    return { level: 'reacted', detail: 'only the thing itself looks different, which may be no more than a highlight' };
-  }
-  return { level: 'reacted', detail: 'the screen changed' };
+  if (isOnlyLit(seen)) return { level: 'reacted', detail: 'only the thing itself looks different, which may be no more than a highlight' };
+  return { level: 'reacted', detail: sceneNews(before.scene, seen.scene) ?? 'the screen changed' };
 }
 
 async function proveTyping(text: string, watching: Watching): Promise<Proof> {

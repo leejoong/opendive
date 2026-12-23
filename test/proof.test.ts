@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { beforeEach, describe, test } from 'node:test';
 import { aim, type Aim } from '../src/core/aim.ts';
 import { changedNear, compare, countCells, holds, prove, sameName } from '../src/core/proof.ts';
-import type { Deed, Element, Fingerprint, Proof, Scene } from '../src/core/types.ts';
+import type { Box, Deed, Element, Fingerprint, Proof, Scene } from '../src/core/types.ts';
 import { FakeBody, FakeClock, element } from './support/fakes.ts';
 
 const print = (luma: number[]): Fingerprint => ({ cols: 4, rows: luma.length / 4, luma: Uint8Array.from(luma) });
@@ -68,11 +68,11 @@ describe('what a step showed', () => {
   let body: FakeBody;
   beforeEach(() => { clock = new FakeClock(); body = new FakeBody(clock); body.armed = true; });
 
-  async function after(deed: Deed, happens: () => void, target: Element | null = null): Promise<Proof & { ms: number }> {
+  async function after(deed: Deed, happens: () => void, target: Element | null = null, left: Box | null = null): Promise<Proof & { ms: number }> {
     const before = { print: await body.glance(), scene: await body.front() };
     const start = clock.now();
     happens();
-    const proof = await prove(deed, target, { body, clock, signal: new AbortController().signal, before, restless: null });
+    const proof = await prove(deed, target, { body, clock, signal: new AbortController().signal, before, restless: null, left });
     return { ...proof, ms: clock.now() - start };
   }
   const click: Deed = { do: 'click', at: { x: 0.5, y: 0.5 }, button: 'left', count: 1, mods: [] };
@@ -96,6 +96,26 @@ describe('what a step showed', () => {
   test('a button that only lights up is not a success story', async () => {
     const button = element(1, 'button', 'Go', 0.5, 0.5, { box: { x: 0.4, y: 0.4, w: 0.2, h: 0.2 } });
     assert.match((await after(click, () => body.paint(0.5, 0.5), button)).detail, /no more than a highlight/);
+  });
+
+  test('a button lights up at once, and what it does may come later', async () => {
+    const button = element(1, 'button', 'File', 0.5, 0.5, { box: { x: 0.4, y: 0.4, w: 0.2, h: 0.2 } });
+    const later = async (happens: () => void, target: Element, atOnce: () => void = () => {}, left: Box | null = null): Promise<string> => {
+      const { detail, ms } = await after(click, () => { body.paint(0.5, 0.5); atOnce(); void clock.sleep(400).then(happens); }, target, left);
+      return `${detail}, ${ms > 400 ? 'late' : 'at once'}`;
+    };
+    assert.equal(await later(() => body.paint(0.8, 0.8), button), 'the screen changed, late');
+    assert.equal(await later(() => { body.title = 'Open'; }, button), 'now in front: "Open" (notes.exe), late');
+    // The button that the pointer was on before goes dark, and that is no reaction either.
+    assert.equal(await later(() => { body.title = 'Save'; }, button, () => body.paint(0.2, 0.2), { x: 0.15, y: 0.15, w: 0.1, h: 0.1 }), 'now in front: "Save" (notes.exe), late');
+    // Nor is a caret that blinks somewhere else.
+    assert.equal(await later(() => { body.title = 'Print'; }, button, () => body.paint(0.8, 0.2, 0)), 'now in front: "Print" (notes.exe), late');
+    // Nobody waits like that for a picture, a map or a game, which only look different where they were clicked.
+    assert.match(await later(() => {}, { ...button, role: 'image' }), /highlight, at once$/);
+    // Nor for a switch that tells by itself how it stands now.
+    body.things = [{ role: 'check box', name: 'Wi-Fi', x: 0.5, y: 0.5, value: 'off' }];
+    const [wifi] = (await body.read(0)).elements;
+    assert.equal(await later(() => {}, wifi!, () => { body.things[0]!.value = 'on'; }), 'the check box "Wi-Fi" is now "on", at once');
   });
 
   test('Tab moves the focus, although hardly a pixel changes', async () => {

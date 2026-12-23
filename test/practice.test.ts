@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, describe, test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { compare, countCells } from '../src/core/proof.ts';
-import type { Element, Language } from '../src/core/types.ts';
+import { realClock as clock } from '../src/core/clock.ts';
+import { compare, countCells, prove } from '../src/core/proof.ts';
+import type { Deed, Element, Language } from '../src/core/types.ts';
 import { WORDS } from '../src/ui/practice/words.ts';
 import { Hands, cannotOpen, middle, startDesks, type Desks, type RemoteDesk } from './support/practice.ts';
 
@@ -327,6 +328,18 @@ describe('the practice desk', { skip: cannotOpen }, () => {
     assert.deepEqual(await listed('menu item'), []);
     await sleep(500);
     assert.deepEqual(await listed('menu item'), ['New note', 'Save', 'Save as…']);
+  });
+
+  test('and is waited for, although its button lights up at once and the one before goes dark', async () => {
+    await hands.open('Notes');
+    const [save, file] = [await hands.find('button', 'Save'), await hands.find('button', 'File')];
+    await desk.act({ do: 'move', at: middle(save) });
+    await sleep(200);
+    const before = { print: await desk.glance(), scene: await desk.front() };
+    const click: Deed = { do: 'click', at: middle(file), button: 'left', count: 1, mods: [] };
+    await desk.act(click);
+    const { level } = await prove(click, file, { body: desk, clock, signal: new AbortController().signal, before, restless: null, left: save.box });
+    assert.deepEqual([level, await listed('menu item')], ['reacted', ['New note', 'Save', 'Save as…']]);
   });
 
   // ───────────── the apps ─────────────

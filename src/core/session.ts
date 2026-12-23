@@ -204,6 +204,8 @@ export class Session {
   private readonly silentWindows = new Set<number | undefined>();
   /** What we have clicked and typed into since the last look. That it looks different now is no news. */
   private ours: Box[] = [];
+  /** What the pointer is on since the last step that moved it. */
+  private pointed: Box | null = null;
   /** When the last deed was over, on our clock. */
   private actedAt = -Infinity;
   /** The names on the last list that was read, and on all of them. */
@@ -1010,15 +1012,19 @@ export class Session {
     const touched = step.do === 'type' || step.do === 'press' ? before.scene.focus : element;
     if (isSolid(touched)) this.ours.push(touched.box);
 
-    const proof = await abortable(this.effect(step, deed, element, { before, told: told ?? null }, signal), signal)
+    const { pointed } = this;
+    if (at) this.pointed = isSolid(element) ? element.box : null;
+
+    const proof = await abortable(this.effect(step, deed, element, { before, told: told ?? null, left: pointed }, signal), signal)
       .catch((error: unknown) => { this.conclude(record, unseen(), deed); throw error; });
     return this.conclude(record, proof, deed).proof;
   }
 
   private async effect(
-    step: DeedStep, deed: Deed, element: Element | null, { before, told }: { before: { print: Fingerprint; scene: Scene }; told: Proof | null }, signal: AbortSignal,
+    step: DeedStep, deed: Deed, element: Element | null,
+    { before, told, left }: { before: { print: Fingerprint; scene: Scene }; told: Proof | null; left: Box | null }, signal: AbortSignal,
   ): Promise<Proof> {
-    const proof = told ?? await prove(deed, element, { body: this.body, clock: this.clock, signal, before, restless: this.restless });
+    const proof = told ?? await prove(deed, element, { body: this.body, clock: this.clock, signal, before, restless: this.restless, left });
     // The program calls it something else than the brain did: it should know what it really pressed.
     if (step.do === 'click' && element?.name && !isExactly(step.label, element.name)) {
       proof.detail = `it was ${element.role} ${quote(element.name, 80)}; ${proof.detail}`;

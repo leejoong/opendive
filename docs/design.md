@@ -212,6 +212,11 @@ it had gone wrong, and on others at which it must not change anything.
   As"* where #4 is a note called "Books to read". When its words fit neither that
   thing nor any other on the list, nothing is pressed, and it hears what #4 is. The
   same line again is carried out, because some have names of their own for things.
+- **It turns off what is on "to turn it on",** and writes words that stand there
+  already. Such a step is held back once, with the reason: *the check box "Wi-Fi" is
+  "on" already and this would turn it off.* At the recorded moment seven of eight
+  answers pressed that switch, and none of eight after this sentence. Asked to turn
+  the Wi-Fi off, it wrote the same line again every time.
 - **It finds the basket empty after a purchase** and takes that for a failure. So
   what the person has said yes to, and what came of it, is told once more at the end.
 - **It does the same again.** Told not to, it does it all the more. So what had no
@@ -233,6 +238,10 @@ it had gone wrong, and on others at which it must not change anything.
 | reacted | The screen changed | A menu opened after a click |
 | nothing | No visible reaction | The click hit an empty spot |
 | failed | It could not be done | The window runs as administrator |
+
+A button lights up at once, but what it does can take a moment longer. So as long as
+only the button itself looks different, the proof waits on for up to a second and a
+half. Otherwise the next line would be typed into a dialog that is not there yet.
 
 ## Who may do what
 
