@@ -159,6 +159,8 @@ export const nameOf = (element: Element): string => (element.name ? `${element.r
 const EDITABLE = new Set(['edit', 'combo box', 'document', 'spinner']);
 /** To press one of these has to do something. The others may only be clicked for the focus. */
 const PRESSABLE = new Set(['button', 'split button', 'link', 'menu item', 'check box']);
+/** Letters typed on one of these pick another entry at most. A button is none of them: many calculators listen everywhere. */
+const ENTRIES = new Set(['list item', 'tree item', 'menu item', 'link', 'tab']);
 
 const contains = (element: Element, at: Spot): boolean =>
   at.x >= element.box.x && at.x <= element.box.x + element.box.w && at.y >= element.box.y && at.y <= element.box.y + element.box.h;
@@ -256,7 +258,9 @@ async function proveReaction(deed: Deed, target: Element | null, watching: Watch
     const standing = await proveStanding(deed.at, target, watching);
     if (standing) return standing;
     // Some click the name of a window first, to be sure that the keys go there. A button of that name could have been meant to do more.
-    const isThere = !seen && isExactly(target.name, watching.before.scene.title);
+    // "Documents – Files" is a window of "Files".
+    const { title } = watching.before.scene;
+    const isThere = !seen && [title, title.split(/ [-–—] /).at(-1)!].some((name) => isExactly(target.name, name));
     const there = `the window ${inFront(watching.before.scene)} is in front already`;
     if (isThere && !PRESSABLE.has(target.role)) return { level: 'shown', detail: there, idle: true };
     if (isThere) return { level: 'nothing', detail: `nothing on the screen changed; ${there}`, idle: true };
@@ -307,15 +311,17 @@ async function proveTyping(text: string, watching: Watching): Promise<Proof> {
   }
 
   if (arrived === null) {
+    const isEntry = old !== null && ENTRIES.has(old.role) && (!field || ENTRIES.has(field.role));
+    const nowhere = isEntry ? `the keyboard focus was on the ${nameOf(old)}, which is no text field` : '';
     // This program does not let its text be read, so only the picture can speak.
     for (;;) {
       if (await changed() >= 1) {
-        return { level: 'reacted', detail: 'the screen changed, but this program does not let its text be read; look whether it is there' };
+        return { level: 'reacted', detail: `the screen changed, but ${nowhere || 'this program does not let its text be read'}; look whether it is there` };
       }
       if (clock.now() - start >= limit) break;
       await clock.sleep(LOOK_EVERY_MS, signal);
     }
-    return { level: 'nothing', detail: 'nothing on the screen changed; probably no text field has the focus' };
+    return { level: 'nothing', detail: `nothing on the screen changed; ${nowhere || 'probably no text field has the focus'}` };
   }
 
   // Which field it was matters most: the name of a file can land in its text, and a letter in the line for the address.

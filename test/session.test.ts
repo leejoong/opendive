@@ -522,6 +522,32 @@ describe('asking the person', () => {
     }
   });
 
+  test('nobody is asked about a message that has no words yet, unless the brain insists', async () => {
+    const send = { role: 'button', name: 'Send', x: 0.5, y: 0.8 };
+    let asked = 0;
+    const approve = async (): Promise<boolean> => { asked++; return true; };
+    body.things = [{ ...field(), name: 'Message' }, send];
+    body.focus = body.things[0]!;
+    await start(['click #2 "Send"\n', 'type "Fine."\nclick #2 "Send"\n', 'done "Sent"'], { approve }).run();
+    assert.match(told(2), /\n\(click "Send": not carried out, nothing stands before the caret in the edit "Message"\. Write the text first/);
+    assert.deepEqual([deeds(), asked], [['type', 'click'], 1]);
+
+    // A picture may go without words.
+    [asked, body.deeds.length] = [0, 0];
+    body.things = [{ ...field(), name: 'Message' }, send];
+    body.focus = body.things[0]!;
+    await start(['click #2 "Send"\n', 'click #2 "Send"\n', 'done "Sent"'], { approve }).run();
+    assert.deepEqual([deeds(), asked], [['click'], 1]);
+
+    // A message that is written with its Enter finds an empty field, of course.
+    [asked, body.deeds.length] = [0, 0];
+    body.app = 'slack.exe';
+    body.things = [{ ...field(), name: 'Message' }];
+    body.focus = body.things[0]!;
+    await start(['type "Fine.\\n"\n', 'done "Sent"'], { approve }).run();
+    assert.deepEqual([deeds(), asked], [['type'], 1]);
+  });
+
   test('what the program calls a button counts, not what the brain calls it', async () => {
     body.things = [{ role: 'button', name: 'Delete', x: 0.3, y: 0.3 }];
     const asked: string[] = [];

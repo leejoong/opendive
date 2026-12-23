@@ -26,6 +26,8 @@ export type Entry =
   | { kind: 'answer'; question: string; text: string | null }
   | { kind: 'no'; about: string }
   | { kind: 'takeover' }
+  /** A key that waits for the next look, because the step before it has brought up something new. */
+  | { kind: 'left'; line: string }
   /** A line that was not carried out, and how often it was written by now. */
   | { kind: 'trouble'; text: string; line?: string; tries?: number };
 
@@ -143,10 +145,12 @@ no "…" with what is missing or is not shown`;
 /**
  * Asks whether what the brain wants to report is so. The one who looks is not
  * the one who did it, and that makes it honest. So it does not get to hear what
- * the other one said on the way either, only what was done and what came of it.
+ * the other one said on the way either, only what was done and what came of it, and
+ * which key was left out at the end.
  */
 export function buildCheck(input: TurnInput, claim: string): Turn {
-  const entries = input.entries.filter(({ kind }) => kind !== 'said' && kind !== 'trouble');
+  const last = input.entries.findLastIndex(({ kind }) => kind === 'step');
+  const entries = input.entries.filter(({ kind }, i) => kind !== 'said' && kind !== 'trouble' && (kind !== 'left' || i > last));
   const question = [`The assistant says: ${quote(claim, 1000)}`, stillOpen(input.scene), 'Is the whole request fulfilled?'].filter((line) => line !== '');
   return { system: CHECK, ...situation({ ...input, entries }, question.join('\n')) };
 }
@@ -251,7 +255,7 @@ function folded(entries: ReadonlyArray<Entry>): Told[] {
       const entry = entries[i]!;
       const tries = 'tries' in entry ? entry.tries ?? 0 : 0;
       const again = tries >= 3 ? ` This was the ${ordinal(tries)} try without effect: find another way.` : length === 1 && times > 1 ? ` (${often} now)` : '';
-      told.push({ line: lines[i]! + again, lasts: entry.kind !== 'step' && entry.kind !== 'said' && entry.kind !== 'trouble', count: length === 1 ? times : 1 });
+      told.push({ line: lines[i]! + again, lasts: !['step', 'said', 'left', 'trouble'].includes(entry.kind), count: length === 1 ? times : 1 });
     }
     if (length > 1) told.push({ line: `(these ${length} lines ${often} in a row)`, lasts: false, count: length * (times - 1) });
     at += length * times;
@@ -271,6 +275,7 @@ function entryLine(entry: Entry): string {
       : `ask ${quote(entry.question, 300)}\nperson: ${quote(entry.text, 4000)}`;
     case 'no': return `person: no, not that (${quote(entry.about, 200)})`;
     case 'takeover': return '(the person used the computer themselves for a while; the screen may be different now)';
+    case 'left': return `(${entry.line}: not done yet)`;
     case 'trouble': return `(${entry.text})`;
   }
 }

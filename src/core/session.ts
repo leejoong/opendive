@@ -184,6 +184,8 @@ export class Session {
   private readonly denied = new Map<string, number>();
   /** The same for questions that got no answer. */
   private readonly unanswered = new Map<string, number>();
+  /** The lines that would have sent a message without a word in it, and were held back for that once. */
+  private readonly wordless = new Set<string>();
   private insists = 0;
   private doubts = 0;
   /** The window our last step left in front. Typing goes there and nowhere else. */
@@ -620,7 +622,7 @@ export class Session {
    */
   private postpone(rest: ReadonlyArray<Line | Cut>): void {
     const left = rest.flatMap((line) => ('step' in line && isDeed(line.step) ? [line.step] : []))[0];
-    if (left?.do === 'press') this.entries.push({ kind: 'trouble', text: `${stepLine(left)}: not done yet` });
+    if (left?.do === 'press') this.entries.push({ kind: 'left', line: stepLine(left) });
   }
 
   /** The brain looks at what came of its steps before it does the same once more. */
@@ -718,6 +720,14 @@ export class Session {
       if (verdict.kind === 'ask' && isUnsure && check.gone === undefined) {
         const next = this.dropped(line, named, { gone: 'not carried out, the screen has changed beside that place. Look whether it is still what you mean', isOther: false });
         if (next) return next;
+      }
+      // Some take a text for written that never was. Once is enough: a picture may go without words.
+      const { focus } = front;
+      const isWordless = verdict.kind === 'ask' && verdict.reason === 'send' && (named.do === 'click' || named.do === 'press')
+        && !behind && !front.late && focus?.role === 'edit' && focus.beforeCaret === '' && !focus.value;
+      if (isWordless && !granted && !this.wordless.has(line)) {
+        this.wordless.add(line);
+        return this.trouble(named, `not carried out, nothing stands before the caret in the ${nameOf(focus)}. Write the text first, or this line again when nothing belongs there`);
       }
       const allowed = await this.allow(verdict, named, target, scene, granted, signal);
       if (typeof allowed === 'object' && 'yes' in allowed) {

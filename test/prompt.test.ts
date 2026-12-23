@@ -167,6 +167,13 @@ test('a check hears what was done and not what was said about it', () => {
   assert.doesNotMatch(buildCheck(input({ entries, scene: closed }), 'Saved').text, /still open/);
 });
 
+test('a check hears of a key that was left out at the end, because a file that was only cut looks moved', () => {
+  const left: Entry = { kind: 'left', line: 'press ctrl+v' };
+  const check = (...entries: Entry[]): string => buildCheck(input({ entries }), 'Moved').text;
+  assert.match(check(click('Pictures', 'now in front: "Pictures"'), left), /\n\(press ctrl\+v: not done yet\)\n\nSCREEN/);
+  assert.doesNotMatch(check(click('Pictures', 'now in front: "Pictures"'), left, click('Paste', 'the screen changed')), /not done yet/);
+});
+
 test('what a check found missing is read out of any form of a no', () => {
   for (const [answer, missing] of [
     ['yes "Saved as Groceries"', null], ['Yes.', null], ['It is hard to say.', null], ['', null], ['Nothing is missing', null],

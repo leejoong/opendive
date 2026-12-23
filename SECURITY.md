@@ -6,8 +6,9 @@ report a hole.
 
 ## Reporting a hole
 
-Please do not open a public issue for it. Use **Report a vulnerability** under the
-Security tab of this repository. What helps most is the shortest way to make it
+Please do not describe it in a public issue. Use **Report a vulnerability** under the
+Security tab of this repository. If there is no such button, open an issue that only
+asks for a private way to write. What helps most is the shortest way to make it
 happen. Fixes go into the newest release only.
 
 ## What protects you

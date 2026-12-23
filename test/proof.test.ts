@@ -113,6 +113,10 @@ describe('what a step showed', () => {
     const button = await after(click, () => {}, element(1, 'button', 'Calculator', 0.5, 0.5));
     assert.deepEqual([button.level, button.detail, button.idle], ['nothing', 'nothing on the screen changed; the window "Calculator" (notes.exe) is in front already', true]);
     assert.equal((await after(click, () => {}, element(1, 'text', 'Total', 0.5, 0.5))).level, 'nothing');
+    // Most windows put what is open in front of the name of their program.
+    body.title = 'Documents – Files';
+    assert.equal((await after(click, () => {}, element(1, 'button', 'Files', 0.5, 0.5))).idle, true);
+    assert.equal((await after(click, () => {}, element(1, 'button', 'Documents', 0.5, 0.5))).idle, undefined);
   });
 
   test('a click into the field that has the focus already is told as that', async () => {
@@ -218,6 +222,21 @@ describe('what a step showed', () => {
     body.focus = body.things[0]!;
     assert.match((await after({ do: 'type', text: 'Hi' }, () => body.paint(0.5, 0.5))).detail, /look whether it is there/);
     assert.equal((await after({ do: 'type', text: 'Hi' }, () => {})).level, 'nothing');
+  });
+
+  test('letters typed on an entry of a list are no text anywhere, and it says so', async () => {
+    const mail = { role: 'list item', name: 'Mina Park, Lunch on Thursday?', x: 0.2, y: 0.3 };
+    body.things = [mail, { role: 'edit', name: 'Message', x: 0.6, y: 0.5 }];
+    body.focus = mail;
+    const type = async (happens: () => void): Promise<string> => (await after({ do: 'type', text: 'Fine.\n' }, happens)).detail;
+    const nowhere = 'the keyboard focus was on the list item "Mina Park, Lunch on Thursday?", which is no text field';
+    assert.equal(await type(() => body.paint(0.5, 0.5)), `the screen changed, but ${nowhere}; look whether it is there`);
+    assert.equal(await type(() => {}), `nothing on the screen changed; ${nowhere}`);
+    // A chat may have moved the focus into its field at the first letter.
+    assert.match(await type(() => { body.focus = body.things[1]!; body.paint(0.6, 0.5); }), /does not let its text be read/);
+    // Many calculators take figures wherever the focus is.
+    body.focus = body.things[0] = { role: 'button', name: '7', x: 0.2, y: 0.3 };
+    assert.match(await type(() => body.paint(0.5, 0.5)), /does not let its text be read/);
   });
 
   test('an app that needs three seconds to start is waited for', async () => {
