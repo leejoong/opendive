@@ -125,6 +125,16 @@ test('whether the request is fulfilled is asked as soon as something was done fo
   assert.equal(closing({ entries: [step(1), { kind: 'words', text: 'and in blue' }, step(2)] }), END);
 });
 
+test('after a no the question is what is left without it, until the person says something new', () => {
+  const no = (about: string): Entry => ({ kind: 'no', about });
+  const without = (what: string): string => `The person said no to ${what}. Is anything left to do without it? If not, write done: what is ready, and what was left undone.\nNext steps:`;
+  assert.equal(closing({ entries: [step(1), no('Send')] }), without('"Send"'));
+  assert.equal(closing({ entries: [no('Send'), step(1), no('Send'), no('Post')] }), without('"Send" and "Post"'));
+  assert.equal(closing({ entries: [no('Send'), { kind: 'words', text: 'send it to Mina' }] }), 'Next steps:');
+  assert.equal(closing({ entries: [no('Send'), { kind: 'answer', question: 'Shall I keep it as a draft?', text: 'yes' }] }), 'Next steps:');
+  assert.equal(closing({ entries: [no('Send'), { kind: 'answer', question: 'Why?', text: null }] }), without('"Send"'));
+});
+
 test('a check hears what was done and not what was said about it', () => {
   const entries: Entry[] = [
     { kind: 'said', text: 'It is saved.' }, click('Save as…', 'now in front: "Save the note"'),

@@ -107,8 +107,15 @@ function hints({ entries, scene, reader }: TurnInput): string[] {
   const circle = vain.length > 0 ? [] : inCircles(entries);
   const lost = vain.length > 0 ? `${vain.join('; ')}: no effect` : circle.length > 0 ? `${circle.join('; ')}: the same again and again` : '';
   const rest = lost !== '' || reader.measure === null ? furtherOn(scene, lost !== '') : '';
-  const hasWorked = entries.slice(entries.findLastIndex(({ kind }) => kind === 'words') + 1).some(({ kind }) => kind === 'step');
-  return [lost && `${lost}. What else can fulfil the request?`, rest, hasWorked ? 'Is the request fulfilled by now? Then write done.' : ''].filter((hint) => hint !== '');
+  return [lost && `${lost}. What else can fulfil the request?`, rest, isOver(entries)].filter((hint) => hint !== '');
+}
+
+/** Asks whether it is time to stop. After a no that means: with what is ready. New words of the person begin something new. */
+function isOver(entries: ReadonlyArray<Entry>): string {
+  const since = entries.slice(entries.findLastIndex((entry) => (entry.kind === 'words' || entry.kind === 'answer') && entry.text !== null) + 1);
+  const refused = new Set(since.flatMap((entry) => (entry.kind === 'no' ? [quote(entry.about, 80)] : [])));
+  if (refused.size > 0) return `The person said no to ${[...refused].join(' and ')}. Is anything left to do without it? If not, write done: what is ready, and what was left undone.`;
+  return since.some(({ kind }) => kind === 'step') ? 'Is the request fulfilled by now? Then write done.' : '';
 }
 
 /** What the list leaves out, with the step that shows it. */
