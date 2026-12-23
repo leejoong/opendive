@@ -31,10 +31,10 @@ export function unescape(text: string): string {
   });
 }
 
-/** In a path, \new is a folder. But nothing comes after the last Enter, and behind a file or before a capital a new line begins. */
+/** In a path, \new is a folder. But nothing comes after the last Enter, and behind a file or before a capital, a number like "1." or a dash a new line begins. */
 function isPart(whole: string, text: string, at: number): boolean {
   const next = text.slice(at + 2);
-  return /[nrtu]/.test(whole[1]!) && next !== '' && !/\.\w{2,5}$/.test(text.slice(0, at)) && !/^(?:[\s"\p{Lu}\p{Lo}]|\\[nrt])/u.test(next);
+  return /[nrtu]/.test(whole[1]!) && next !== '' && !/\.\w{2,5}$/.test(text.slice(0, at)) && !/^(?:[\s"\p{Lu}\p{Lo}]|\d+[.)]\s|[-*•]\s|\\[nrt])/u.test(next);
 }
 
 /** For what is opened. In the name of an app, an address or a path, a key has no place. */

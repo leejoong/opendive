@@ -46,6 +46,14 @@ describe('a slider goes to a number', () => {
     assert.deepEqual(await set('32'), { level: 'reacted', detail: 'the slider "Volume" is now at "30"; 32 lies between two of its steps' });
   });
 
+  test('unless another window comes to the front, which gets none of the keys', async () => {
+    put(0, 1);
+    const act = body.act.bind(body);
+    body.act = async (deed) => { await act(deed); if (body.deeds.length === 11) body.app = 'mail.exe'; };
+    await assert.rejects(set('60'), /another window came to the front/);
+    assert.equal(body.deeds.length, 11);
+  });
+
   test('and not past its end', async () => {
     put(90, 5);
     assert.deepEqual(await set('120'), { level: 'reacted', detail: 'the slider "Volume" is now at "100" and goes no further' });

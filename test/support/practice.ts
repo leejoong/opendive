@@ -27,11 +27,13 @@ export interface RemoteDesk extends Shared {
   shownAt(): Promise<Array<{ x: number; y: number; width: number; height: number }>>;
   /** Lets the next pictures fail, as they do in a window that has only just opened. */
   failToDraw(times: number): Promise<void>;
+  /** Ends the process of the page, now or while the next desk is loading. */
+  crash(when: 'now' | 'loading'): Promise<void>;
   /** Runs the benchmark on a hidden desk of its own, with the scripted brain unless told otherwise. The file it writes is read and removed. */
   bench(options: BenchCall): Promise<BenchResult & { written: string; printed: string }>;
 }
 
-const CALLS = ['look', 'glance', 'read', 'front', 'under', 'act', 'state', 'reset', 'close', 'letGo', 'page', 'command', 'shownAt', 'failToDraw', 'bench'] as const;
+const CALLS = ['look', 'glance', 'read', 'front', 'under', 'act', 'state', 'reset', 'close', 'letGo', 'page', 'command', 'shownAt', 'failToDraw', 'crash', 'bench'] as const;
 
 export interface Question {
   id: number;

@@ -345,6 +345,8 @@ export type SessionEvent =
   | { type: 'question'; question: string }
   /** The service did not answer; the same question is asked again after a while. */
   | { type: 'retry'; code: ServiceErrorCode; seconds: number }
+  /** The next step is ready, but the person still has a hand on the mouse or the keyboard. */
+  | { type: 'hands' }
   | { type: 'usage'; usage: Usage; dollars: number | null };
 
 /** Why a session ended without being done, when it was not the brain that said so. */

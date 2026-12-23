@@ -14,7 +14,6 @@ function heard(answer: string): string[] {
     const { step } = line;
     const places = 'from' in step ? [step.from, step.to] : 'at' in step && step.at ? [step.at] : [];
     const at = places.map((place) => ` @${place.by === 'spot' ? `${Math.round(place.spot.x * SIZE.width)},${Math.round(place.spot.y * SIZE.height)}` : place.by === 'element' ? `#${place.id}` : `"${place.name}"`}`);
-    if (step.do === 'type' && step.text.endsWith('\n')) return [`${stepLine(step)} and enter`];
     return [stepLine(step).replace(/ at \d+% \d+%/g, '') + at.join('')];
   });
 }
@@ -60,7 +59,7 @@ describe('models that answer as they were trained', () => {
     ['UI-TARS, a box', "Action: left_double(start_box='[500,290,520,310]')", ['double @510,300']],
     ['UI-TARS, points', "Action: drag(start_point='<point>1 2</point>', end_point='<point>300 400</point>')", ['drag @1,2 @300,400']],
     ['UI-TARS, keys', "Action: hotkey(key='ctrl c')\n\nhotkey(key='page_down')", ['press ctrl+c', 'press pagedown']],
-    ['UI-TARS, a text', String.raw`Action: type(content='It\'s "here"\n')`, [String.raw`type "It's \"here\"" and enter`]],
+    ['UI-TARS, a text', String.raw`Action: type(content='It\'s "here"\n')`, [String.raw`type "It's \"here\"\n"`]],
     ['UI-TARS, the wheel', "Action: scroll(point='<point>512 300</point>', direction='down')", ['scroll down 5 @512,300']],
     ['UI-TARS, the end', "Action: finished(content='All done')", ['done "All done"']],
     ['UI-TARS, at its wits’ end', 'Action: call_user()', ['stuck ""']],

@@ -90,6 +90,8 @@ export class Conversation {
   private working: Promise<void> = Promise.resolve();
   private request = '';
   private said = '';
+  /** Why nothing happens right now. It is over with the next thing that does. */
+  private waiting = '';
   private steps: StepView[] = [];
   private asking: Asking | null = null;
   /** The person tapped the shortcut to answer yes or no with the keyboard. */
@@ -153,7 +155,7 @@ export class Conversation {
         buttons: [{ text: t.bar.stop, sends: { do: 'stop' } }, { text: t.bar.goOn, sends: { do: 'go-on' }, strong: true }],
       };
     }
-    if (this.session) return { show: 'working', text: this.said || this.request, steps: this.steps };
+    if (this.session) return { show: 'working', text: this.waiting || this.said || this.request, steps: this.steps };
     return this.ending ?? { show: 'nothing' };
   }
 
@@ -373,7 +375,7 @@ export class Conversation {
     this.stage.putAway();
     this.ending = null;
     this.request = request;
-    this.said = '';
+    this.said = this.waiting = '';
     this.steps = [];
     const { body, language, clock } = this.options;
     const earlier = this.last && this.clock.now() - this.last.at < REMEMBERED_MS ? this.last : undefined;
@@ -406,6 +408,7 @@ export class Conversation {
   }
 
   private onEvent(event: SessionEvent): void {
+    if (event.type !== 'usage') this.waiting = '';
     switch (event.type) {
       case 'state':
         this.tookOver = event.why === 'takeover';
@@ -422,7 +425,8 @@ export class Conversation {
       case 'say': this.said = event.text; break;
       case 'aim': this.stage.draw({ do: 'aim', ...event.at }); return;
       case 'point': this.stage.draw({ do: 'point', ...event.at, text: event.text }); return;
-      case 'retry': this.said = this.texts.retry(event.code, event.seconds); break;
+      case 'retry': this.waiting = this.texts.retry(event.code, event.seconds); break;
+      case 'hands': this.waiting = this.texts.bar.handsOff; break;
       case 'usage': return;
     }
     this.render();

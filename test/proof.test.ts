@@ -47,10 +47,10 @@ describe('does the field hold the text?', () => {
   test('Hangul', () => assert.equal(holds(field({ beforeCaret: '안녕하세요 반갑습니다' }), '반갑습니다'), true));
   test('not when letters are missing', () => assert.equal(holds(field({ beforeCaret: 'Helo', value: 'Helo' }), 'Hello'), false));
   test('not when it is empty', () => assert.equal(holds(field({ beforeCaret: '' }), 'Hello'), false));
-  test('of a long text the end is enough', () => {
+  test('of a long text the end is enough, when no more than that is read', () => {
     const long = Array.from({ length: 200 }, (_, i) => `word${i}`).join(' ');
     assert.equal(holds(field({ beforeCaret: long.slice(-400) }), long), true);
-    assert.equal(holds(field({ beforeCaret: 'word199' }), long), false, 'a few letters are no proof of a long text');
+    for (const left of [7, 60, 300]) assert.equal(holds(field({ beforeCaret: long.slice(-left) }), long), false, `the beginning got lost, only ${left} letters are there`);
   });
   test('unknown when the program is silent or it is a password', () => {
     assert.equal(holds(field({}), 'Hello'), null);
@@ -168,6 +168,49 @@ describe('what a step showed', () => {
     body.focus = body.things[0]!;
     const proof = await after({ do: 'type', text: 'lo\n' }, () => { body.focus!.beforeCaret = ''; body.focus!.value = ''; });
     assert.equal(proof.level, 'reacted');
+    // It was empty before too. Whoever hears that nothing arrived sends it once more.
+    const sent = await after({ do: 'type', text: 'See you at six.\n' }, () => body.paint(0.5, 0.3));
+    assert.deepEqual([sent.level, sent.detail], ['reacted', 'after the Enter, the edit "Message" is empty; look whether the text was taken']);
+    assert.ok(sent.ms < 400);
+    const lost = await after({ do: 'type', text: 'See you at six.\n' }, () => {});
+    assert.deepEqual([lost.level, lost.detail], ['nothing', 'the text did not arrive; the edit "Message" is empty']);
+  });
+
+  test('a text with Tab or Enter in it goes through several fields', async () => {
+    const form = (...names: string[]) => names.map((name, i) => ({ role: 'edit', name, x: 0.5, y: 0.2 + i / 5, value: '', beforeCaret: '' }));
+    const type = async (text: string, names: string[], ...parts: string[]) => {
+      body.things = form(...names);
+      body.focus = body.things[0]!;
+      const { level, detail } = await after({ do: 'type', text }, () => parts.forEach((part, i) => {
+        body.focus = body.things[i]!;
+        body.focus.value = body.focus.beforeCaret = part;
+      }));
+      return `${level}: ${detail}`;
+    };
+    assert.equal(await type('Kim\tkim@example.com', ['Name', 'Mail'], 'Kim', 'kim@example.com'), 'reacted: the edit "Mail" holds "kim@example.com", the end of the text; look where the rest of it went');
+    assert.equal(await type('Kim\t', ['Name', 'Mail'], 'Kim', ''), 'reacted: after the Tab, the keyboard focus is on the edit "Mail"');
+    assert.equal(await type('12\n', ['A1', 'A2'], '12', ''), 'reacted: after the Enter, the keyboard focus is on the edit "A2"');
+    // Its first line was sent, or got lost. Either way there is something to look at.
+    assert.match(await type('Hi Mina,\nare you there?', ['Message'], 'are you there?'), /^reacted: the edit "Message" holds "are you there\?", the end of the text; look where/);
+    assert.match(await type('Hi Mina, are you there?', ['Message'], 'you there?'), /^failed/);
+  });
+
+  test('a heavy editor is waited for as long as the text is growing', async () => {
+    body.things = [{ role: 'edit', name: 'Report', x: 0.5, y: 0.5, value: '', beforeCaret: '' }];
+    body.focus = body.things[0]!;
+    const { focus } = body;
+    const write = (text: string): void => { focus!.value = focus!.beforeCaret = text; };
+    const text = Array.from({ length: 20 }, (_, i) => `This is sentence number ${i} of the report about the harbour. `).join('');
+    const grow = async (until: number): Promise<void> => {
+      for (let n = 0; n < until; n += 25) { await clock.sleep(100); write(text.slice(0, n + 25)); }
+    };
+    const whole = await after({ do: 'type', text }, () => void grow(text.length));
+    assert.deepEqual([whole.level, whole.ms > 4000], ['shown', true]);
+    const half = await after({ do: 'type', text }, () => void grow(500));
+    assert.deepEqual([half.level, half.ms > 2500, half.ms < 3500], ['failed', true, true]);
+    // The output of a command goes on for ever.
+    void (async () => { for (let n = 0; n < 900; n++) { await clock.sleep(100); write(`line ${n}`); } })();
+    assert.ok((await after({ do: 'type', text: 'ping -t localhost\n' }, () => {})).ms < 1500);
   });
 
   test('where the text cannot be read, the picture decides and says so', async () => {
@@ -186,6 +229,28 @@ describe('what a step showed', () => {
     body.title = 'Notes';
     const proof = await after({ do: 'open', what: 'Notes' }, () => {});
     assert.match(proof.detail, /in front already/);
+  });
+
+  test('a page about an app is not the app, and a title that goes on is no new window', async () => {
+    const excel = (): void => { void clock.sleep(4000).then(() => { body.app = 'excel.exe'; body.title = 'Book1 - Excel'; body.window = 2; }); };
+    for (const title of ['Excel tutorial for beginners - YouTube - Google Chrome', '(3) Inbox - Google Chrome', '12% complete']) {
+      Object.assign(body, { app: 'chrome.exe', title, window: 1 });
+      const proof = await after({ do: 'open', what: 'Excel' }, () => { excel(); body.title = title.replace('3', '4').replace('12', '13'); });
+      assert.deepEqual([proof.level, proof.detail], ['shown', 'in front: "Book1 - Excel" (excel.exe)'], title);
+    }
+    // An address opens in the same window.
+    Object.assign(body, { app: 'chrome.exe', title: 'Inbox - Google Chrome', window: 1 });
+    assert.equal((await after({ do: 'open', what: 'https://example.com' }, () => { body.title = 'Example Domain - Google Chrome'; })).level, 'reacted');
+    assert.deepEqual((await after({ do: 'open', what: 'Chrome' }, () => {})).level, 'shown');
+  });
+
+  test('a clock in the title is no news', async () => {
+    for (const [title, later] of [['24:59 - Timer', '24:58 - Timer'], ['10% uploaded - Drive', '11% uploaded - Drive'], ['⠋ build', '⠙ build']] as const) {
+      body.title = title;
+      assert.equal((await after(click, () => { body.title = later; })).level, 'nothing', title);
+    }
+    body.title = 'Order 1001';
+    assert.equal((await after(click, () => { body.title = 'Order 1002'; })).level, 'reacted');
   });
 });
 

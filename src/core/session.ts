@@ -13,7 +13,7 @@ import { aboutOf, judge, needsSurroundings } from './approvals.ts';
 import { realClock, type Clock } from './clock.ts';
 import { isQuiet } from './keys.ts';
 import { buildCheck, buildTurn, missingIn, quote, stepLine, type Entry, type TurnInput } from './prompt.ts';
-import { compare, countCells, isExactly, nameOf, plain, prove, sameName } from './proof.ts';
+import { calm, compare, isExactly, nameOf, plain, prove, sameName } from './proof.ts';
 import { roundBefore, type Done, type Round } from './rounds.ts';
 import { ScriptReader, type Line } from './script.ts';
 import { isAmount, slide } from './slider.ts';
@@ -24,6 +24,7 @@ import {
   type Language, type Outcome, type Proof, type Reason, type Scene, type SessionEvent, type SessionState, type Spot, type Step,
   type StepRecord, type Target, type Turn, type Usage, type Verdict,
 } from './types.ts';
+import { Unrest } from './unrest.ts';
 import { estimate } from './usage.ts';
 
 export type { Language } from './types.ts';
@@ -97,6 +98,7 @@ interface Answer {
   /** Deeds whose effect nobody has seen yet. */
   unproven: number;
   done: Done[];
+  waitedMs: number;
 }
 
 const READ_BUDGET_MS = 400;
@@ -131,6 +133,12 @@ const SECRET = new RegExp([
   'passwort|kennwort|mot de passe|contraseña|clave de acceso|senha|parola d.ordine|wachtwoord|hasło|lösenord|пароль|şifre|パスワード|暗証番号|認証コード|密码|密碼|验证码|驗證碼|mật khẩu|kata sandi|รหัสผ่าน|كلمة (?:المرور|السر)',
 ].join('|'), 'iu');
 const DEEDS_PER_ANSWER = 40;
+/** Who has waited so long in one answer looks what has come of it. */
+const LONGEST_WAIT_MS = 30_000;
+/** After this long, the person hears that the next step waits for their hands. */
+const HANDS_MS = 1500;
+/** While the brain thinks, the screen is watched for what moves by itself. */
+const WATCH_EVERY_MS = 250;
 /** So often a brain may be sent back because what it reports cannot be seen. */
 const DOUBTS = 2;
 /** One line was asked for. */
@@ -172,7 +180,9 @@ export class Session {
   private doubts = 0;
   /** The window our last step left in front. Typing goes there and nowhere else. */
   private expected: Pick<Scene, 'app' | 'window'> & Partial<Pick<Scene, 'focus'>> = { app: '' };
+  /** What moves although nobody does anything, and how that is found out while the brain thinks. */
   private restless: Uint8Array | null = null;
+  private unrest: Unrest | null = null;
   /** What we have clicked and typed into since the last look. That it looks different now is no news. */
   private ours: Box[] = [];
   /** When the last deed was over, on our clock. */
@@ -180,7 +190,7 @@ export class Session {
   /** The names on the last list that was read, and on all of them. */
   private listed: ReadonlySet<string> = new Set();
   private readonly known = new Set<string>();
-  /** The last step brought up a window, a menu or a page. */
+  /** The last step brought up something that the brain has to see before it goes on. */
   private hasNew = false;
   /** What was said to the person already, so that they do not hear it again. */
   private readonly said = new Set<string>();
@@ -323,12 +333,16 @@ export class Session {
     const lines = new Queue<Line | Cut>();
     const listening = this.listen(buildTurn(this.inputFor(view)), view.frame, lines, signal);
 
-    const answer: Answer = { steps: 0, deeds: 0, unproven: 0, done: [] };
+    const answer: Answer = { steps: 0, deeds: 0, unproven: 0, done: [], waitedMs: 0 };
     this.restless = null;
+    this.unrest = new Unrest(view.frame.print, this.clock.now());
+    void this.watch(this.unrest, signal);
+    let isHeard = false;
     try {
       for (;;) {
         const line = await lines.next(signal);
         if (line === null) break;
+        isHeard = true;
         if ('cut' in line) {
           // Talk alone is no progress when there was no room left for the work.
           if (answer.deeds === 0) { answer.steps = 0; this.silent++; }
@@ -356,14 +370,30 @@ export class Session {
     } catch (error) {
       this.whole.signal.throwIfAborted();
       if (answering.signal.aborted) return 'fresh';
-      if (!(error instanceof ServiceError) || answer.steps === 0 || !error.passing) throw error;
+      if (!(error instanceof ServiceError) || !isHeard || !error.passing) throw error;
+      if (answer.steps === 0) this.silent++;
       this.entries.push({ kind: 'trouble', text: 'the connection broke in the middle of your last answer, so the rest of it is missing' });
       return 'fresh';
     } finally {
       if (answer.steps > 0) this.silent = 0;
+      this.unrest = null;
       answering.abort();
       await listening;
       if (this.answering === answering) this.answering = null;
+    }
+  }
+
+  /** Looks now and then, until the first step begins. */
+  private async watch(unrest: Unrest, signal: AbortSignal): Promise<void> {
+    try {
+      for (;;) {
+        await this.clock.sleep(WATCH_EVERY_MS, signal);
+        const print = await this.body.glance();
+        if (this.unrest !== unrest) return;
+        unrest.see(print, this.clock.now());
+      }
+    } catch {
+      // The answer is over. And when the screen cannot be seen any more, the next step finds that out by itself.
     }
   }
 
@@ -490,7 +520,8 @@ export class Session {
 
       case 'wait':
         await this.clock.sleep(step.ms, signal);
-        return 'next';
+        answer.waitedMs += step.ms;
+        return answer.waitedMs < LONGEST_WAIT_MS ? 'next' : 'fresh';
 
       case 'look':
         return 'fresh';
@@ -537,20 +568,17 @@ export class Session {
 
       default: {
         const line = stepLine(step);
-        const round = roundBefore(answer.done, line);
+        const deed: Done = { line, kind: step.do, where: spotOf(step, view.scene), isCounted: step.do === 'press' && step.isCounted === true };
+        const round = roundBefore(answer.done, deed);
         if (round) return this.holdBack(line, round);
         answer.deeds++;
         const result = await this.perform(step, view, signal);
         if (typeof result === 'string' || 'state' in result) return result;
         const { focus } = this.expected;
-        answer.done.push({
-          line, kind: step.do, isCounted: step.do === 'press' && step.isCounted === true,
-          field: step.do === 'type' && focus ? `${nameOf(focus)} ${JSON.stringify(focus.box)}` : null,
-        });
+        answer.done.push(step.do === 'type' && focus ? { ...deed, where: `${nameOf(focus)} ${JSON.stringify(focus.box)}` } : deed);
         if (result.level !== 'shown') answer.unproven++;
-        // A hasty one writes on without knowing what is in the menu, and presses something of the page behind it.
         if (this.hasNew) return 'fresh';
-        if (step.do === 'press' && isQuiet(step.keys)) return 'next';
+        if (step.do === 'press' && isQuiet(step.keys) && result.level !== 'failed') return 'next';
         // The record has the name that was found for the step, and the tries are counted by it.
         if (this.tries.get(stepLine(this.steps.at(-1)!.step))! >= SAME_STEP_TRIES) return this.end('stuck', result.detail, 'no-effect');
         return result.level === 'shown' || result.level === 'reacted' ? 'next' : 'fresh';
@@ -605,7 +633,7 @@ export class Session {
     let before: Before = { elements: view.scene.elements, base: view.base, print: view.frame.print, isApproved: false };
 
     for (;;) {
-      await abortable(this.onDuty(), signal);
+      await this.handsFree(signal);
       // Typed letters are read back from the field, not from the picture.
       if (step.do !== 'type') await this.drawn(signal);
       const [target, end] = aims;
@@ -613,6 +641,11 @@ export class Session {
         this.body.glance(), this.inFront(step.do === 'type' || step.do === 'press'),
         target ? this.body.behind(target.at) : null, end ? this.body.behind(end.at) : null,
       ]), signal);
+      if (this.unrest) {
+        this.unrest.see(print, this.clock.now());
+        this.restless = this.unrest.restless();
+        this.unrest = null;
+      }
 
       const check = target
         ? await abortable(this.stillThere(aims, before, print), signal)
@@ -664,7 +697,6 @@ export class Session {
 
       signal.throwIfAborted();
       this.drops.delete(line);
-      this.restless ??= selfMoving(view.frame.print, print);
       return this.act(named, places.deed, element, { print, scene: front }, signal);
     }
   }
@@ -691,8 +723,8 @@ export class Session {
       case 'move': {
         const place = one(step.at, step.label);
         if ('problem' in place) return place;
-        const inside = step.do === 'click' ? hitInside(place, view.scene) : null;
-        if (inside) return { problem: `that is the whole ${place.element!.role}, and a click there would hit #${inside.id} ${quote(inside.name, 80)}. Give the number of what you mean in it` };
+        const problem = step.do === 'click' ? tooWide(place, view.scene, 'a click there would hit') : null;
+        if (problem) return { problem };
         return {
           aims: [place],
           deed: step.do === 'move' ? { do: 'move', at: place.at } : { do: 'click', at: place.at, button: step.button, count: step.count, mods: step.mods },
@@ -703,6 +735,8 @@ export class Session {
         const to = one(step.to, '');
         if ('problem' in from) return from;
         if ('problem' in to) return to;
+        const problem = tooWide(from, view.scene, 'that would drag') ?? tooWide(to, view.scene, 'it would be dropped onto');
+        if (problem) return { problem };
         return { aims: [from, to], deed: { do: 'drag', from: from.at, to: to.at } };
       }
       case 'scroll': {
@@ -777,12 +811,14 @@ export class Session {
     }
 
     const { reason, about } = verdict;
-    const yes = JSON.stringify([reason, about, scene.app, scene.window, steady(scene.title)]);
+    // What may be written into one field may not be written into the next.
+    const field = scene.focus && (step.do === 'type' || step.do === 'press') ? [nameOf(scene.focus), cellOf(middle(scene.focus))] : [];
+    const yes = JSON.stringify([reason, about, scene.app, scene.window, steady(scene.title), ...field]);
     if (yes === granted) return 'next';
     // A yes is for exactly this. A no reaches further: it also holds when the clock in the title goes on.
     const window = [scene.app, scene.window, scene.title.replace(/[\d()[\]*•●]+/g, '').trim()];
     // Another row is another thing, even when its button has the same name.
-    const row = place && [Math.round(place.at.x * 50), Math.round(place.at.y * 50)];
+    const row = place && cellOf(place.at);
     const no = JSON.stringify(FOR_THE_WHOLE_WINDOW.has(reason) ? [reason, ...window] : [reason, about, ...window, row]);
     const said = this.persons.length;
     if (this.denied.get(no) === said) {
@@ -805,6 +841,7 @@ export class Session {
   }
 
   private async act(step: DeedStep, deed: Deed, element: Element | null, before: { print: Fingerprint; scene: Scene }, signal: AbortSignal): Promise<Proof> {
+    this.hasNew = false;
     // A step that was cut short may still be letting go of the mouse.
     await abortable(this.acting, signal);
     const record = this.begin(step, step.do === 'click' || step.do === 'move' ? element?.name : '');
@@ -821,7 +858,7 @@ export class Session {
       // The flag of the guard can reach the hands before its message reaches us.
       if (code === 'paused') this.pause('takeover');
       const detail = signal.aborted ? 'cut short by the person' : error instanceof Error ? error.message : String(error);
-      const { proof } = this.conclude(record, { level: 'failed', detail, ...(code ? { code } : {}) });
+      const { proof } = this.conclude(record, { level: 'failed', detail, ...(code ? { code } : {}) }, deed);
       if (signal.aborted || code === 'no-guard') throw error;
       return proof;
     }
@@ -830,14 +867,13 @@ export class Session {
     if (isSolid(touched)) this.ours.push(touched.box);
 
     const proof = await abortable(this.effect(step, deed, element, { before, told: told ?? null }, signal), signal)
-      .catch((error: unknown) => { this.conclude(record, { level: 'reacted', detail: 'carried out, but there was no time to see the result' }); throw error; });
-    return this.conclude(record, proof).proof;
+      .catch((error: unknown) => { this.conclude(record, { level: 'reacted', detail: 'carried out, but there was no time to see the result' }, deed); throw error; });
+    return this.conclude(record, proof, deed).proof;
   }
 
   private async effect(
     step: DeedStep, deed: Deed, element: Element | null, { before, told }: { before: { print: Fingerprint; scene: Scene }; told: Proof | null }, signal: AbortSignal,
   ): Promise<Proof> {
-    this.hasNew = false;
     const proof = told ?? await prove(deed, element, { body: this.body, clock: this.clock, signal, before, restless: this.restless });
     // The program calls it something else than the brain did: it should know what it really pressed.
     if (step.do === 'click' && element?.name && !isExactly(step.label, element.name)) {
@@ -849,12 +885,15 @@ export class Session {
     // Nobody waits for this any more, and the next look knows better what is in front.
     signal.throwIfAborted();
     this.expected = front;
+    // Another program may have jumped to the front just now, and the next line was not meant for that one.
+    this.hasNew = front.app !== before.scene.app && !hasBrought(step, element, proof, front);
     const { sees, hasty } = this.options.brain;
     if ((sees && !hasty) || proof.level === 'nothing' || proof.level === 'failed') return proof;
     const { fresh, first, isWhole } = await this.news(signal);
+    // A hasty one writes on without knowing what is in the menu, and presses something of the page behind it.
     // Letters change a title at most, and words that can only be read are told with the proof.
     if (hasty && step.do !== 'type') {
-      this.hasNew = !isWhole || front.window !== before.scene.window || front.title !== before.scene.title || fresh.some(({ role }) => role !== 'text');
+      this.hasNew ||= !isWhole || front.window !== before.scene.window || calm(front.title) !== calm(before.scene.title) || fresh.some(({ role }) => role !== 'text');
     }
     // A notice may be gone before the next list. Where a whole page has come back, it is what nobody has seen before.
     const names = [fresh, first].map((some) => [...new Set(some.map(({ name }) => plain(name)))]).find(({ length }) => length <= NEWS_AT_MOST) ?? [];
@@ -888,7 +927,7 @@ export class Session {
     return record;
   }
 
-  private conclude(record: StepRecord, proof: Proof): { proof: Proof; tries: number } {
+  private conclude(record: StepRecord, proof: Proof, deed?: Deed): { proof: Proof; tries: number } {
     record.proof = proof;
     record.endedAt = this.clock.now() - this.startedAt;
     const { step } = record;
@@ -900,8 +939,11 @@ export class Session {
       this.tries.delete(line);
       for (const other of this.passing) this.tries.delete(other);
       this.passing.clear();
-    } else if (!(step.do === 'press' && isQuiet(step.keys))) tries = this.inVain(line, false);
-    this.entries.push({ kind: 'step', step, proof, tries });
+    } else if (proof.level === 'failed' || !(step.do === 'press' && isQuiet(step.keys))) {
+      // The end of a list is no trouble when the next list goes on. A dead button stays dead.
+      tries = this.inVain(line, step.do === 'scroll' || step.do === 'press');
+    }
+    this.entries.push({ kind: 'step', step, proof, tries, where: deed?.do === 'click' ? cellOf(deed.at) : null });
     this.emit({ type: 'step', record: { ...record } });
     return { proof, tries };
   }
@@ -917,6 +959,17 @@ export class Session {
       return await abortable(ask(), this.whole.signal);
     } finally {
       if (!this.whole.signal.aborted) this.setState('working');
+    }
+  }
+
+  /** Our hands begin once those of the person are at rest. */
+  private async handsFree(signal: AbortSignal): Promise<void> {
+    const over = new AbortController();
+    this.clock.sleep(HANDS_MS, over.signal).then(() => this.emit({ type: 'hands' }), () => {});
+    try {
+      await abortable(this.onDuty(), signal);
+    } finally {
+      over.abort();
     }
   }
 
@@ -955,8 +1008,36 @@ export class Session {
 /** Some programs draw everything themselves and tell nothing about it, apart from the button at most. */
 const isSilent = ({ elements }: Scene, button: string): boolean => elements.every(({ name }) => name.trim() === '' || isExactly(name, button));
 
-/** A title without what programs change in it all the time: the number of unread messages, the star of an unsaved text. */
-const steady = (title: string): string => title.replace(/\(\d+\+?\)|\[\d+\+?\]|[*•●]/g, '').trim();
+/** A title without what programs change in it all the time: the number of unread messages, the star of an unsaved text, a clock. */
+const steady = (title: string): string => calm(title.replace(/\(\d+\+?\)|\[\d+\+?\]|[*•●]/g, ''));
+
+/** Places in one of these cells are the same. A row of a list is higher. */
+const cellOf = ({ x, y }: Spot): string => `${Math.round(x * 50)},${Math.round(y * 50)}`;
+
+function spotOf(step: DeedStep, scene: Scene): string | null {
+  if (step.do !== 'click') return null;
+  const place = aim(step.at, step.label, scene);
+  return 'problem' in place ? null : cellOf(place.at);
+}
+
+/** Whoever names a whole list gets what lies in its middle. */
+function tooWide(place: Aim, scene: Scene, what: string): string | null {
+  const inside = hitInside(place, scene);
+  return inside && `that is the whole ${place.element!.role}, and ${what} #${inside.id} ${quote(inside.name, 80)}. Give the number of what you mean in it`;
+}
+
+/** What the keys of Windows itself bring up. */
+const SHELL = new Set(['explorer.exe', 'searchhost.exe', 'searchapp.exe', 'startmenuexperiencehost.exe', 'shellexperiencehost.exe']);
+
+/** Whether the program that is in front now is what the step was to bring there. */
+function hasBrought(step: DeedStep, element: Element | null, proof: Proof, { app, title }: Scene): boolean {
+  switch (step.do) {
+    case 'open': return proof.level === 'shown';
+    case 'press': return step.keys.includes('win') && SHELL.has(app);
+    case 'click': return [step.label, element?.name ?? ''].some((name) => sameName(name, title) || sameName(name, app.replace(/\.exe$/, '')));
+    default: return false;
+  }
+}
 
 const namesIn = (scene: Scene): ReadonlySet<string> => new Set(scene.elements.map(({ name }) => plain(name)).filter(Boolean));
 
@@ -972,12 +1053,6 @@ const isForSlider = (step: DeedStep, { focus }: Scene): step is Extract<DeedStep
   step.do === 'type' && focus?.role === 'slider' && isAmount(step.text);
 
 const middle = ({ box }: Element): Spot => ({ x: box.x + box.w / 2, y: box.y + box.h / 2 });
-
-/** What changed while we did nothing moves by itself. When that is much of the screen, a page was still loading. */
-function selfMoving(seen: Fingerprint, now: Fingerprint): Uint8Array {
-  const cells = compare(seen, now);
-  return countCells(cells) < cells.length * 0.15 ? cells : new Uint8Array(cells.length);
-}
 
 function abortable<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
   if (signal.aborted) { work.catch(() => {}); return Promise.reject(signal.reason); }

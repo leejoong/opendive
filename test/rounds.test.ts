@@ -4,13 +4,15 @@ import { circleAtEnd, roundBefore, roundFrom, type Done } from '../src/core/roun
 
 const NOTE = 'edit "Note text"';
 
-/** Carries the lines out until one is held back, and says how many it were. */
-function until(lines: string[], fieldOf: (n: number) => string | null = () => NOTE, isCounted = false): number {
+const deed = (line: string, where: string | null = null, isCounted = false): Done => ({ line, kind: line.split(' ')[0]!, where, isCounted });
+
+/** Carries the lines out until one is held back, and says how many it were. Which field gets the letters is only known afterwards. */
+function until(lines: string[], fieldOf: (n: number) => string | null = () => NOTE, isCounted = false, spotOf: (n: number) => string = () => '1,1'): number {
   const done: Done[] = [];
   for (const line of lines) {
-    if (roundBefore(done, line)) break;
-    const kind = line.split(' ')[0]!;
-    done.push({ line, kind, field: kind === 'type' ? fieldOf(done.length) : null, isCounted });
+    const next = deed(line, line.startsWith('click') ? spotOf(done.length) : null, isCounted);
+    if (roundBefore(done, next)) break;
+    done.push(line.startsWith('type') ? { ...next, where: fieldOf(done.length) } : next);
   }
   return done.length;
 }
@@ -23,14 +25,21 @@ test('the same few steps are held back when they come for the third time in a ro
   assert.equal(until(times(14, 'type "Mina"')), 2);
   assert.equal(until(times(14, 'click "Desk lamp"', 'click "Add to basket"')), 4);
   assert.equal(until(['open "Notes"', ...times(9, 'click "New"', 'press enter')]), 5);
-  assert.deepEqual(roundBefore([{ line: 'type "a"', kind: 'type', field: NOTE }, { line: 'type "a"', kind: 'type', field: NOTE }], 'type "a"'), { length: 1, times: 2 });
+  assert.deepEqual(roundBefore([deed('type "a"', NOTE), deed('type "a"', NOTE)], deed('type "a"')), { length: 1, times: 2 });
+});
+
+test('the same button in another row is another button', () => {
+  const orders = times(12, 'click "Status"', 'click "Shipped"');
+  assert.equal(until(orders, undefined, false, (n) => `row ${Math.floor(n / 2)}`), 24);
+  assert.equal(until(orders), 4, 'but not when it is always the same row');
+  assert.equal(until(times(30, 'click "Done"'), undefined, false, (n) => `row ${n}`), 30);
 });
 
 test('a round is found where it begins, with its number', () => {
   const found = (text: string, at = 0) => Object.values(roundFrom([...text], at));
   assert.deepEqual([found('abcd'), found('aaab'), found('ababab'), found('xabcabc', 1), found('abab', 3), found('aabaab')], [[1, 1], [1, 3], [2, 3], [3, 2], [1, 1], [3, 2]]);
-  const circle = (text: string) => circleAtEnd([...text]).join('');
-  assert.deepEqual([circle('mimnmnm'), circle('abcabc'), circle('aaaa'), circle('ababc'), circle('ab'), circle('')], ['nm', 'abc', '', '', '', '']);
+  const circle = (text: string) => circleAtEnd([...text]);
+  assert.deepEqual([circle('mimnmnm'), circle('abcabc'), circle('aaaa'), circle('ababc'), circle('ab'), circle('')], [2, 3, 0, 0, 0, 0]);
 });
 
 test('one line that is written on and on is held back too, unless a number behind it asked for that many', () => {
@@ -38,9 +47,9 @@ test('one line that is written on and on is held back too, unless a number behin
   assert.equal(until([...times(1, 'type "Bye"'), ...times(90, 'press enter')]), 4);
   assert.equal(until(times(90, 'press down')), 12);
   assert.equal(until(times(30, 'press enter'), undefined, true), 30);
-  const twenty = times(20, 'press down').map((line) => ({ line, kind: 'press', field: null, isCounted: true }));
-  assert.equal(roundBefore(twenty, 'press down'), null);
-  assert.deepEqual(roundBefore(times(12, 'press down').map((line) => ({ line, kind: 'press', field: null })), 'press down'), { length: 1, times: 12 });
+  const downs = (n: number, isCounted: boolean) => roundBefore(times(n, 'press down').map((line) => deed(line, null, isCounted)), deed('press down'));
+  assert.equal(downs(20, true), null);
+  assert.deepEqual(downs(12, false), { length: 1, times: 12 });
 });
 
 test('what people do many times in a row goes on', () => {

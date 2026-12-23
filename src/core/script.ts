@@ -251,7 +251,8 @@ export class ScriptReader {
 
   private scroll(tail: string): Step {
     const { careful, rest } = takeMark(tail);
-    const found = /["']?\b(up|down|left|right)\b["']?[\s,]*(\d{1,3})?/i.exec(rest);
+    // A thing may be called "Left pane".
+    const found = /["']?\b(up|down|left|right)\b["']?[\s,]*(\d{1,3})?/i.exec(rest.replace(QUOTED, (name) => (name.includes(' ') ? '_'.repeat(name.length) : name)));
     if (!found) throw new Unclear('scroll which way? For example: scroll #3 down 5');
     const place = (rest.slice(0, found.index).trim() || rest.slice(found.index + found[0].length).trim()).replace(/^(?:at|in|on|,)\s*/i, '');
     const amount = Number(found[2] ?? 3);

@@ -479,6 +479,14 @@ describe('the practice desk', { skip: cannotOpen }, () => {
     assert.equal(await desk.page('window.wasRun === undefined'), true);
   });
 
+  test('a page that ends while it loads is loaded again, and later its window goes with it', async () => {
+    const other = desks.desk('ko', true);
+    await other.crash('loading');
+    assert.equal((await other.front()).app, (await desk.front()).app);
+    await other.crash('now');
+    for (const call of [() => other.look(), () => other.front()]) await assert.rejects(call(), { code: 'blocked' });
+  });
+
   test('a closed desk says so and lets nobody wait', async () => {
     const other = desks.desk('ko');
     await other.look();

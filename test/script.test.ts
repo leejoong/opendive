@@ -169,6 +169,7 @@ test('a name can stand for the thing itself', () => {
   assert.deepEqual(steps('click "Save"'), [click({ at: named('Save'), label: 'Save' })]);
   assert.deepEqual(steps('double "report (2).txt" !'), [click({ at: named('report (2).txt'), label: 'report (2).txt', count: 2, careful: true })]);
   assert.deepEqual(steps('drag "photo" -> "Album"'), [{ do: 'drag', from: named('photo'), to: named('Album'), label: 'photo to Album', careful: false }]);
+  assert.deepEqual(steps('scroll #6 "Left pane" down 5'), steps('scroll #6 down 5'));
   assert.deepEqual(steps('scroll "Mails" down 5'), [{ do: 'scroll', at: named('Mails'), direction: 'down', notches: 5, careful: false }]);
   assert.deepEqual(steps('point "Help"'), [{ do: 'point', at: named('Help'), text: 'Help' }]);
 });

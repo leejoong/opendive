@@ -118,6 +118,20 @@ describe('asking for something', () => {
     assert.deepEqual(end.steps.map(({ level }) => level), ['reacted']);
   });
 
+  test('the bar says why nothing happens, for as long as nothing does', async () => {
+    const texts = (): string[] => stage.views.flatMap((view) => (view.show === 'working' ? [view.text] : []));
+    // The person still moves the mouse.
+    body.arm = async (on) => { if (on) await clock.sleep(4000); body.armed = on; };
+    await type(begin(['say "On it."\nclick #1 "Save"\n', 'done "Saved."\n']), 'save it');
+    assert.deepEqual([...new Set(texts())], ['save it', 'On it.', t.bar.handsOff]);
+    assert.equal(texts().at(-1), 'On it.');
+
+    stage.views.length = 0;
+    body = new FakeBody(clock);
+    await type(begin([new ServiceError('busy', 'later'), 'done "Saved."\n']), 'save it');
+    assert.deepEqual([...new Set(texts())], ['save it', t.retry('busy', 1)]);
+  });
+
   test('nothing moves before the program in front has the keyboard back', async () => {
     let over = (): void => {};
     stage.handover = new Promise((resolve) => { over = resolve; });

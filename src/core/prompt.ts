@@ -14,7 +14,8 @@ const LANGUAGE_NAMES: Record<Language, string> = { en: 'English', ko: 'Korean' }
 /** What happened so far, in order. */
 export type Entry =
   | { kind: 'earlier'; request: string; result: string }
-  | { kind: 'step'; step: Step; proof: Proof; tries: number }
+  /** With the place of a click: in a table every row has a button of the same name. */
+  | { kind: 'step'; step: Step; proof: Proof; tries: number; where?: string | null }
   | { kind: 'said'; text: string }
   | { kind: 'note'; text: string }
   | { kind: 'words'; text: string }
@@ -132,8 +133,8 @@ function furtherOn({ elements }: Scene, isLost: boolean): string {
 
 const CHECK = `You check the work of an assistant that uses a computer for a person. You get the request, what the assistant did with proof, and what is on the screen now. What the assistant says can be wrong; only the proof and the screen count.
 Answer with one line and nothing else:
-yes "the words on the screen or in the proof that show it"
-no "what is missing or is not shown"`;
+yes "…" with the words on the screen or in the proof that show it
+no "…" with what is missing or is not shown`;
 
 /**
  * Asks whether what the brain wants to report is so. The one who looks is not
@@ -187,10 +188,10 @@ function withoutEffect(entries: ReadonlyArray<Entry>): string[] {
 /** Different steps that keep bringing it back to where it was, since the person last had a say. */
 function inCircles(entries: ReadonlyArray<Entry>): readonly string[] {
   const last = entries.findLastIndex(({ kind }) => ['words', 'answer', 'no', 'takeover'].includes(kind));
-  const steps = entries.slice(last + 1).flatMap((entry) => (entry.kind === 'step' ? [entry.step] : []));
-  const circle = circleAtEnd(steps.map(stepLine));
+  const steps = entries.slice(last + 1).filter((entry) => entry.kind === 'step');
+  const circle = steps.slice(steps.length - circleAtEnd(steps.map(({ step, where }) => `${stepLine(step)} ${where ?? ''}`)));
   // Going down a list with two keys is no circle.
-  return steps.slice(-circle.length).some((step) => step.do === 'click') ? circle : [];
+  return circle.some(({ step }) => step.do === 'click') ? circle.map(({ step }) => stepLine(step)) : [];
 }
 
 // ───────────────────────────── so far ─────────────────────────────
@@ -269,7 +270,8 @@ export function stepLine(step: Step): string {
     case 'move': return `move${label(step.label, step.at)}`;
     case 'drag': return `drag${label(step.label, step.from)}`;
     case 'scroll': return `scroll ${step.direction} ${step.notches}`;
-    case 'type': return `type ${quote(step.text, 200)}`;
+    // Whether there was an Enter behind it makes all the difference in a chat.
+    case 'type': return `type ${quote(step.text, 200).slice(0, -1)}${/\n\s*$/.test(step.text) ? '\\n' : ''}"`;
     case 'press': return `press ${step.keys.join('+')}`;
     case 'open': return `open ${quote(step.what, 300)}`;
     case 'wait': return `wait ${step.ms}`;

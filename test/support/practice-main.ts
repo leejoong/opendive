@@ -69,10 +69,15 @@ async function answer({ language, visible, call, args }: Question): Promise<unkn
     await rm(file);
     return { ...result, written, printed: printed.join('\n') };
   }
+  if (call === 'crash' && args[0] === 'loading') {
+    app.once('web-contents-created', (_event, page) => page.once('did-start-navigation', () => setImmediate(() => page.forcefullyCrashRenderer())));
+    return undefined;
+  }
   const key = `${language} ${visible}`;
   if (!desks.has(key)) desks.set(key, openPractice({ visible, language }));
   const desk = await desks.get(key)!;
   if (call === 'page') return desk.window.webContents.executeJavaScript(args[0] as string);
+  if (call === 'crash') return desk.window.webContents.forcefullyCrashRenderer();
   if (call === 'command') return desk.window.webContents.debugger.sendCommand(args[0] as string, args[1]);
   if (call === 'shownAt') return [...shown, ...BrowserWindow.getAllWindows().filter((window) => window.isVisible()).map((window) => window.getBounds())];
   if (call === 'failToDraw') {

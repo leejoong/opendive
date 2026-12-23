@@ -33,6 +33,9 @@ test('a new line behind or before a path is still one', () => {
   for (const [written, meant] of [
     [raw`C:\temp\a.txt\nD:\news\b.txt\nthird line`, 'C:\\temp\\a.txt\nD:\\news\\b.txt\nthird line'],
     [raw`It is in C:\Users\Kim\nPlease have a look`, 'It is in C:\\Users\\Kim\nPlease have a look'],
+    [raw`Group C:\n1. Korea\n2. Mexico`, 'Group C:\n1. Korea\n2. Mexico'],
+    [raw`Option D:\n- wait`, 'Option D:\n- wait'],
+    [raw`C:\n1.txt`, 'C:\\n1.txt'],
     [raw`위치는 C:\temp\n확인해 주세요`, '위치는 C:\\temp\n확인해 주세요'],
     [raw`cd C:\new\n\ndir\n`, 'cd C:\\new\n\ndir\n'],
     [raw`Q:\nwho is it?\nA:\nnobody`, 'Q:\nwho is it?\nA:\nnobody'],

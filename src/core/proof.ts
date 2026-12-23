@@ -10,6 +10,7 @@
 
 import type { Clock } from './clock.ts';
 import { isQuiet, mayAsk } from './keys.ts';
+import { opening } from './open.ts';
 import type { Body, Deed, Element, Fingerprint, Proof, Scene, Spot } from './types.ts';
 
 // ───────────────────────────── pictures ─────────────────────────────
@@ -92,6 +93,9 @@ export function sameName(a: string, b: string): boolean {
   return [...short].length >= 2 && ` ${long} `.includes(` ${short} `);
 }
 
+/** So much is read in front of the caret: 400 letters, of which a program may count some in another way. */
+const READ_AT_MOST = 380;
+
 /**
  * Does the field hold what was typed? 'almost' when only the signs differ: the
  * program may have made 1,250 of 1250, or have lost the point of 12.50. Null
@@ -106,13 +110,17 @@ export function holds(field: Element | null, typed: string): boolean | 'almost' 
     if (wanted === '') return false;
     if (field.beforeCaret !== undefined) {
       const there = reduce(field.beforeCaret);
-      // Only the last few hundred letters before the caret are read, so of a long text we see the end.
-      if (there.endsWith(wanted) || (there.length >= 40 && wanted.endsWith(there))) return true;
+      // Of a long text only the end is read. When less than that is there, the beginning got lost.
+      if (there.endsWith(wanted) || (field.beforeCaret.length >= READ_AT_MOST && wanted.endsWith(there))) return true;
     }
     return field.value !== undefined && reduce(field.value).includes(wanted);
   };
   return isIn(signs) || (isIn(letters) && 'almost');
 }
+
+/** A title without what moves in it by itself: the time, a percentage, the little wheel that turns. */
+export const calm = (title: string): string =>
+  title.replace(/(?<!\d)\d{1,2}(?::\d{2}){1,2}(?!\d)|\d+(?:[.,]\d+)?\s?%|[\u2800-\u28ff\u25d0-\u25d3\u25f4-\u25f7]/g, '').trim();
 
 // ───────────────────────────── watching ─────────────────────────────
 
@@ -130,6 +138,10 @@ const LOOK_EVERY_MS = 30;
 const REACTION_MS = 1500;
 const OPENING_MS = 8000;
 const TYPED_MS = 900;
+/** After this long, words that an Enter has sent off will not come back into their field. */
+const SENT_MS = 300;
+/** A text that is still growing gets more time, but not without an end: some fields fill up by themselves. */
+const LONGEST_TYPING_MS = 30_000;
 const STILL_MS = 90;
 const SETTLE_MS = 700;
 
@@ -151,9 +163,13 @@ const PRESSABLE = new Set(['button', 'split button', 'link', 'menu item', 'check
 const contains = (element: Element, at: Spot): boolean =>
   at.x >= element.box.x && at.x <= element.box.x + element.box.w && at.y >= element.box.y && at.y <= element.box.y + element.box.h;
 
+/** The same field, also when it has grown while somebody wrote into it. */
+const isSameThing = (a: Element, b: Element): boolean => a.role === b.role && a.name === b.name
+  && a.box.x < b.box.x + b.box.w && b.box.x < a.box.x + a.box.w && a.box.y < b.box.y + b.box.h && b.box.y < a.box.y + a.box.h;
+
 /** What the program itself says is different now, in words. Null when it says nothing new. */
 function sceneNews(before: Scene, now: Scene): string | null {
-  if (now.app !== before.app || now.title !== before.title) return `now in front: ${inFront(now)}`;
+  if (now.app !== before.app || calm(now.title) !== calm(before.title)) return `now in front: ${inFront(now)}`;
   const [a, b] = [before.focus, now.focus];
   if (!b) return null;
   if (!a || a.role !== b.role || a.name !== b.name || Math.abs(a.box.x - b.box.x) > 0.002 || Math.abs(a.box.y - b.box.y) > 0.002) {
@@ -264,24 +280,35 @@ async function proveTyping(text: string, watching: Watching): Promise<Proof> {
   const { body, clock, signal, before, restless } = watching;
   const start = clock.now();
   const limit = TYPED_MS + Math.min(3000, text.length);
+  const longest = TYPED_MS + Math.min(LONGEST_TYPING_MS, 10 * text.length);
   const old = before.scene.focus;
-  const isAsBefore = (now: Element): boolean => now.beforeCaret === old?.beforeCaret && now.value === old?.value;
+  const isElsewhere = (now: Element): boolean => old !== null && !isSameThing(old, now);
+  const isAsBefore = (now: Element): boolean => now.beforeCaret === old?.beforeCaret && now.value === old?.value && !isElsewhere(now);
+  const changed = async (): Promise<number> => countCells(without(compare(before.print, await body.glance()), restless));
   let field: Element | null = null;
   let arrived: ReturnType<typeof holds> = null;
+  let last = '';
+  /** When the field looked different from the look before. A heavy editor takes its time with a long text. */
+  let grewAt: number | null = null;
   for (;;) {
     field = (await body.front()).focus;
     arrived = holds(field, text);
     // A field that already held these words has got nothing when it is as it was.
     if (arrived && !isAsBefore(field!)) break;
-    const waited = clock.now() - start;
-    if (waited >= limit || (arrived === null && waited >= 150)) break;
+    const now = clock.now();
+    const there = JSON.stringify([field?.beforeCaret, field?.value]);
+    if (there !== last && last !== '') grewAt = now;
+    last = there;
+    const isOver = grewAt === null ? now - start >= limit : now - grewAt >= TYPED_MS;
+    if (isOver || now - start >= longest || (arrived === null && now - start >= 150)) break;
+    if (text.endsWith('\n') && field && isAsBefore(field) && now - start >= SENT_MS && await changed() >= 2) break;
     await clock.sleep(LOOK_EVERY_MS, signal);
   }
 
   if (arrived === null) {
     // This program does not let its text be read, so only the picture can speak.
     for (;;) {
-      if (countCells(without(compare(before.print, await body.glance()), restless)) >= 1) {
+      if (await changed() >= 1) {
         return { level: 'reacted', detail: 'the screen changed, but this program does not let its text be read; look whether it is there' };
       }
       if (clock.now() - start >= limit) break;
@@ -297,12 +324,20 @@ async function proveTyping(text: string, watching: Watching): Promise<Proof> {
   if (isAsBefore(field!)) {
     // The same number once more. Nothing tells whether it was written anew, but it is there.
     if (signs(field!.value ?? '') === signs(text)) return { level: 'reacted', detail: `${what}, as it did before` };
+    // A chat takes the words at the Enter, and then its field is as empty as it was.
+    if (text.endsWith('\n') && await changed() >= 2) return { level: 'reacted', detail: `after the Enter, ${what}; look whether the text was taken` };
     return { level: 'nothing', detail: `the text did not arrive; ${what}` };
   }
-  // Enter sends a message in one program, and only starts a new line in another.
+  // Enter sends a message in one program, and only starts a new line in another. Tab and Enter lead to the next field of a form.
+  if (/[\n\t]$/.test(text) && isElsewhere(field!)) return { level: 'reacted', detail: `after the ${text.endsWith('\n') ? 'Enter' : 'Tab'}, the keyboard focus is on ${place}` };
   if (text.endsWith('\n')) return { level: 'reacted', detail: `after the Enter, ${what}` };
   if (arrived === 'almost') return { level: 'reacted', detail: what };
-  if (!arrived) return { level: 'failed', detail: `the text did not arrive as written; ${what}` };
+  if (!arrived) {
+    // On the way the text went on into another field, or its first line was sent.
+    const isRest = there !== '' && signs(text).endsWith(signs(there)) && (isElsewhere(field!) || signs(text.split(/[\n\t]/).at(-1)!) === signs(there));
+    if (isRest) return { level: 'reacted', detail: `${what}, the end of the text; look where the rest of it went` };
+    return { level: 'failed', detail: `the text did not arrive as written; ${what}` };
+  }
   const words = plain(text);
   const rest = there.endsWith(words) ? there.slice(0, there.length - words.length).trim() : '';
   return { level: 'shown', detail: `${place} holds the text${rest && `, behind "${rest.slice(-40)}"`}` };
@@ -312,13 +347,18 @@ async function proveOpening(what: string, watching: Watching): Promise<Proof> {
   const { body, clock, signal, before } = watching;
   const start = clock.now();
   const wanted = plain(what).toLowerCase().replace(/^https?:\/\/(www\.)?/, '').replace(/[/?#].*$/, '');
-  const isIt = (scene: Scene): boolean => {
-    const app = scene.app.replace(/\.exe$/, '');
-    return sameName(wanted, scene.title) || sameName(wanted, app) || app === wanted.replace(/\s+/g, '');
+  const place = opening(what);
+  /** It comes up in a window of its own. An address opens in the browser that may be in front already. */
+  const isApp = place.kind === 'app' && place.address === null;
+  const isIt = ({ app, title }: Scene): boolean => {
+    const program = app.replace(/\.exe$/, '');
+    // A page about Excel has that name in its title as well. The name of the program itself stands at the end.
+    return sameName(wanted, isApp ? title.split(/\s[-–—|]\s/).at(-1)! : title) || sameName(wanted, program) || program === wanted.replace(/\s+/g, '');
   };
   for (;;) {
     const scene = await body.front();
-    if (scene.app !== before.scene.app || scene.title !== before.scene.title) {
+    const isNew = scene.app !== before.scene.app || scene.window !== before.scene.window || (!isApp && calm(scene.title) !== calm(before.scene.title));
+    if (isNew) {
       const now = (await settle(watching, await body.glance())).scene;
       return isIt(now)
         ? { level: 'shown', detail: `in front: ${inFront(now)}` }

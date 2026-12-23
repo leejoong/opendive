@@ -6,7 +6,7 @@
 
 import type { Clock } from './clock.ts';
 import { nameOf } from './proof.ts';
-import type { Body, Element, Proof } from './types.ts';
+import { BodyError, type Body, type Element, type Proof } from './types.ts';
 
 /** More presses than this take too long to watch. The number then probably counts something else than the slider does. */
 const MOST_PRESSES = 250;
@@ -30,12 +30,15 @@ export interface Hand {
 
 /** Moves the slider that has the keyboard focus, and tells where it stands in the end. */
 export async function slide(typed: string, { body, clock, signal }: Hand): Promise<Proof> {
+  const { app, window, focus } = await body.front();
+  /** A window that comes to the front in the middle of it must not get the rest of the keys. */
   const slider = async (): Promise<Element | null> => {
-    const { focus } = await body.front();
-    return focus?.role === 'slider' ? focus : null;
+    const now = await body.front();
+    if (now.app !== app || now.window !== window) throw new BodyError('blocked', 'another window came to the front in the middle of it, so the slider was not moved any further');
+    return now.focus?.role === 'slider' ? now.focus : null;
   };
   const wanted = amountIn(typed);
-  const first = await slider();
+  const first = focus?.role === 'slider' ? focus : null;
   let at = amountIn(first?.value);
   if (!first || at === null || wanted === null) {
     return { level: 'failed', detail: 'this slider does not say where it stands. Use press right or press left, and look where it goes' };
@@ -53,6 +56,7 @@ export async function slide(typed: string, { body, clock, signal }: Hand): Promi
     left -= Math.abs(presses);
     for (let n = 0; n < Math.abs(presses); n++) {
       signal.throwIfAborted();
+      await slider();
       await body.act({ do: 'press', keys: [presses > 0 ? 'right' : 'left'] });
     }
     const now = await settled(async () => amountIn((await slider())?.value), at, clock, signal);

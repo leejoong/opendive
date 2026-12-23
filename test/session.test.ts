@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { beforeEach, describe, test } from 'node:test';
 import { Session, type SessionOptions } from '../src/core/session.ts';
-import { ServiceError, type ApprovalRequest, type SessionEvent, type Usage } from '../src/core/types.ts';
+import { BodyError, ServiceError, type ApprovalRequest, type SessionEvent, type Usage } from '../src/core/types.ts';
 import { element, FakeBody, FakeBrain, FakeClock, type Answer } from './support/fakes.ts';
 
 let clock: FakeClock;
@@ -285,11 +285,23 @@ describe('a screen that changes under our hands', () => {
       approve: async ({ title }) => { asked.push(title); body.title = 'Order 1002 - Shop'; return asked.length === 1; },
     }).run();
     assert.deepEqual([asked, deeds()], [['Order 1001 - Shop', 'Order 1002 - Shop'], []]);
-    // But a new mail in the count of the title makes no other window of it.
-    body.title = '(3) Inbox';
-    asked.length = 0;
-    await start(['click #1 "Delete"\n', 'done "x"'], { approve: async ({ title }) => { asked.push(title); body.title = '(4) Inbox *'; return true; } }).run();
-    assert.deepEqual([asked, deeds()], [['(3) Inbox'], ['click']]);
+    // But a new mail in the count of the title makes no other window of it, and neither does a clock.
+    for (const [before, after] of [['(3) Inbox', '(4) Inbox *'], ['24:59 - Timer', '24:56 - Timer'], ['10% uploaded', '12% uploaded']] as const) {
+      body.title = before;
+      asked.length = body.deeds.length = 0;
+      await start(['click #1 "Delete"\n', 'done "x"'], { approve: async ({ title }) => { asked.push(title); body.title = after; return true; } }).run();
+      assert.deepEqual([asked, deeds()], [[before], ['click']]);
+    }
+  });
+
+  test('a yes for one field is none for the next', async () => {
+    body.things = [{ ...field(), name: 'Card number' }, { ...field(), name: 'Message to the seller', y: 0.6 }];
+    body.focus = body.things[0]!;
+    const asked: string[] = [];
+    await start(['type "4111 1111 1111 1111"\n', 'done "x"'], {
+      approve: async () => { asked.push(body.focus!.name); body.focus = body.things[1]!; return asked.length === 1; },
+    }).run();
+    assert.deepEqual([asked, deeds()], [['Card number', 'Message to the seller'], []]);
   });
 
   test('something with another name is not pressed, however often it is tried', async () => {
@@ -330,6 +342,37 @@ describe('a screen that changes under our hands', () => {
     assert.equal(outcome.state, 'stuck');
     assert.deepEqual(deeds(), ['click']);
     assert.match(told(2), /another window is in front now: "Chat with Kim" \(chat\.exe\)/);
+  });
+
+  test('nor to one that jumps there while a step is still being looked at', async () => {
+    const goTo = (app: string, title: string) => () => { void clock.sleep(30).then(() => { body.app = app; body.title = title; body.paint(0.5, 0.5, 8); }); };
+    for (const [name, app, title, goesOn] of [
+      ['Bold', 'chat.exe', 'Kim', false], ['Open the invoice', 'chrome.exe', 'Invoice 7 - Google Chrome', false],
+      ['Calculator', 'calc.exe', 'Calculator', true], ['plan.docx', 'winword.exe', 'plan.docx - Word', true],
+    ] as const) {
+      body = new FakeBody(clock);
+      body.things = [{ role: 'button', name, x: 0.5, y: 0.5, onPress: goTo(app, title) }];
+      await start([`click #1 "${name}"\ntype "my secret plan"\n`, 'done "ok"']).run();
+      assert.deepEqual(deeds(), goesOn ? ['click', 'type'] : ['click'], name);
+    }
+    // The Start menu is what this key is for.
+    for (const [app, goesOn] of [['searchhost.exe', true], ['chat.exe', false]] as const) {
+      body = new FakeBody(clock);
+      body.beforeDeed = (deed) => { if (deed.do === 'press') goTo(app, 'Search')(); };
+      await start(['press win\ntype "notes"\n', 'done "ok"']).run();
+      assert.deepEqual(deeds(), goesOn ? ['press', 'type'] : ['press'], app);
+    }
+  });
+
+  test('a notice that went away while the brain was thinking hides nothing', async () => {
+    let lamps = 0;
+    const notice = (): void => { body.paint(0.9, 0.9, 0); body.paint(0.85, 0.9, 0); };
+    body.things = [{ role: 'button', name: 'Add', x: 0.3, y: 0.5 }];
+    body.dead.add('Add');
+    body.beforeDeed = () => { lamps++; notice(); void clock.sleep(2500).then(notice); };
+    const add: Answer = () => (async function* () { await clock.sleep(5000); yield 'click #1 "Add"\n'; return { inputTokens: 1, outputTokens: 1 }; })();
+    await start([add, add, 'done "Two lamps"']).run();
+    assert.deepEqual([lamps, levels()], [2, ['reacted', 'reacted']]);
   });
 
   test('a second window of the same program gets them only when our step has just opened it', async () => {
@@ -835,6 +878,13 @@ describe('trouble with the service', () => {
     assert.deepEqual([outcome.state, outcome.why, brain.turns.length], ['failed', 'network', 1]);
   });
 
+  test('also when all it had said by then was said before', async () => {
+    const breaks: Answer = () => (async function* () { yield 'say "On it."\n'; throw new ServiceError('network', 'socket hang up'); })();
+    const outcome = await start(['say "On it."\nlook\n', breaks, 'done "ok"']).run();
+    assert.deepEqual([outcome.state, outcome.turns], ['done', 3]);
+    assert.equal((await start(['say "On it."\nlook\n', ...Array<Answer>(9).fill(breaks)]).run()).why, 'silent');
+  });
+
   test('an answer that breaks off inside its first line is asked for again', async () => {
     body.things = [field()];
     const broken = async function* () {
@@ -953,6 +1003,41 @@ describe('limits', () => {
     assert.deepEqual([hopeless.state, hopeless.why, hopeless.turns], ['stuck', 'circles', 5]);
   });
 
+  test('but going through a list ends when the list does', async () => {
+    const row = (n: number): string => `click #${n + 1} "Status"\nclick #13 "Shipped"\n`;
+    const orders = () => [
+      ...Array.from({ length: 12 }, (_, i) => ({ role: 'button', name: 'Status', x: 0.3, y: 0.05 + i * 0.075 })),
+      { role: 'list item', name: 'Shipped', x: 0.7, y: 0.5 },
+    ];
+    for (const answers of [[Array.from({ length: 12 }, (_, i) => row(i)).join('')], Array.from({ length: 12 }, (_, i) => row(i))]) {
+      body = new FakeBody(clock);
+      body.things = orders();
+      body.dead = new Set(['Status', 'Shipped']);
+      body.beforeDeed = () => body.paint(0.95, 0.05, 1);
+      assert.equal((await start([...answers, 'done "ok"']).run()).state, 'done');
+      assert.equal(body.deeds.length, 24);
+      for (const { text } of brain.turns) assert.doesNotMatch(text, /again and again|held back/);
+    }
+    // The end of each mail is told five times and more, and is no trouble as long as the next one opens.
+    for (const step of ['scroll down 5', 'press esc']) {
+      body = new FakeBody(clock);
+      body.things = Array.from({ length: 10 }, (_, i) => ({ role: 'list item', name: `Mail ${i}`, x: 0.3, y: 0.05 + i * 0.09 }));
+      const mails = Array.from({ length: 10 }, (_, i) => `click "Mail ${i}"\n${step}\n`);
+      assert.deepEqual((await start([...mails, 'done "ok"']).run()).turns, 11, step);
+      assert.equal((await start(Array(9).fill(`${step}\n`)).run()).why, 'no-effect', step);
+    }
+  });
+
+  test('a key without effect that is not even pressed, and lines that only wait', async () => {
+    body.things = [field()];
+    body.beforeDeed = (deed) => { if (deed.do === 'press') throw new BodyError('blocked', 'the Ctrl key is held down'); };
+    const outcome = await start(Array(9).fill('press ctrl+c\nclick #1 "Subject"\npress ctrl+v\n')).run();
+    assert.deepEqual([outcome.why, outcome.turns, deeds()], ['no-effect', 5, []], 'nothing is pasted that was not copied');
+
+    const waiting = await start([`${'wait 10000\n'.repeat(200)}`, 'done "ok"']).run();
+    assert.deepEqual([waiting.turns, waiting.milliseconds < 40_000], [2, true]);
+  });
+
   test('the same line that cannot be read', async () => {
     const outcome = await start(Array.from({ length: 9 }, () => 'say "Now"\nclick the file\n')).run();
     assert.deepEqual([outcome.why, outcome.turns], ['no-effect', 5]);
@@ -1019,6 +1104,11 @@ test('a click on a whole list goes nowhere, because it would hit whatever is in 
   await start(['click #4 "Mails"\n', 'scroll #4 down 5\nclick #1 "Mina"\n', 'click #1 "Mina"\n', 'done "ok"\n']).run();
   assert.match(told(2), /click "Mails": that is the whole list, and a click there would hit #2 "Daniel"\. Give the number/);
   assert.deepEqual(deeds(), ['scroll', 'click']);
+  body.deeds.length = 0;
+  await start(['drag #1 "Mina" -> #4 "Mails"\n', 'drag #4 "Mails" -> #1 "Mina"\n', 'done "ok"\n']).run();
+  assert.match(told(2), /that is the whole list, and it would be dropped onto #2 "Daniel"/);
+  assert.match(told(3), /that is the whole list, and that would drag #2 "Daniel"/);
+  assert.deepEqual(deeds(), []);
 
   // Beside its things it is like any other place.
   body = new FakeBody(clock);

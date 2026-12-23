@@ -96,13 +96,17 @@ model can be used and swapped.
    1. `still.ts` compares the target with the picture the brain saw. If it looks
       different there, or stands among other things, the line is dropped and the
       brain gets a fresh look. A name alone proves nothing: when a list has moved up
-      by one row, every "Delete" finds another "Delete" in its place.
+      by one row, every "Delete" finds another "Delete" in its place. A video or a
+      clock is no reason to stop. What moves by itself is found by watching the
+      screen while the brain thinks.
    2. The rules in `approvals.ts` decide: go, ask the person, or refuse. After a
       yes, the target is compared again, now with the picture the person saw.
    3. The body acts.
    4. `proof.ts` compares before and after.
    5. If nothing happened or the step failed, the rest of the answer is dropped,
-      because it was written for a screen that does not exist.
+      because it was written for a screen that does not exist. The same goes when
+      another program has come to the front and the step did not bring it there:
+      what was meant for one window never goes into another.
 4. When the lines are used up, the next turn starts, until `done`, `stuck`, or
    the person stops it. `done` right after steps that nobody has looked at yet is
    not believed: the brain gets one more look and has to say it again.

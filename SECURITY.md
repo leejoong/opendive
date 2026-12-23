@@ -28,9 +28,10 @@ It waits as long as it takes, and anything but a plain yes is a no. The model ca
 add a question. It cannot remove one, and neither can a web page.
 
 **A yes counts for what you saw.** When something else stands at that place by the
-time you have answered, you are asked again. When a program does not say in time
-what stands next to a button called OK, you are asked as well. Before files or mails
-are deleted, the question names all that are chosen, not only the one that was meant.
+time you have answered, or the keyboard has gone to another field, you are asked
+again. When a program does not say in time what stands next to a button called OK,
+you are asked as well. Before files or mails are deleted, the question names all that
+are chosen, not only the one that was meant.
 
 **You always win.** Every movement OpenDive makes carries a private stamp. What
 comes without it is yours, whether from the mouse, the keyboard, a touch screen or

@@ -71,7 +71,9 @@ export async function openPractice(options: { visible: boolean; language: Langua
   const page = window.webContents;
   page.setWindowOpenHandler(() => ({ action: 'deny' }));
   page.on('will-navigate', (event) => event.preventDefault());
-  await window.loadFile(PAGE, { query: { language } });
+  const open = (): Promise<void> => window.loadFile(PAGE, { query: { language } });
+  // Its process may end while it loads, when the computer has too much to do. That deserves a second try.
+  await open().catch((error: unknown) => { if (window.isDestroyed()) throw error; return open(); });
 
   // The keyboard works on the desk also while another window is the active one, or none is.
   page.debugger.attach('1.3');
@@ -118,6 +120,8 @@ class Practice implements PracticeBody {
       window.once('closed', () => reject(new BodyError('blocked', 'the practice window is closed')));
     });
     this.gone.catch(() => {});
+    // Without its page the window shows nothing and never answers.
+    window.webContents.once('render-process-gone', () => setImmediate(() => { if (!window.isDestroyed()) window.destroy(); }));
   }
 
   // ───────────── seeing ─────────────
@@ -174,7 +178,12 @@ class Practice implements PracticeBody {
 
   private ask<T>(code: string): Promise<T> {
     if (this.window.isDestroyed()) return this.gone;
-    return Promise.race([this.window.webContents.executeJavaScript(code) as Promise<T>, this.gone]);
+    const page = this.window.webContents;
+    const answer = (page.executeJavaScript(code) as Promise<T>).catch((error: unknown) => {
+      if (page.isDestroyed() || page.isCrashed()) return this.gone;
+      throw error;
+    });
+    return Promise.race([answer, this.gone]);
   }
 
   /**
