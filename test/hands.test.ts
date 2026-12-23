@@ -56,12 +56,15 @@ const click = (x: number, y: number, more: Partial<Extract<Deed, { do: 'click' }
 /** What a program says about its parts, and how long it thinks about each question. */
 let parts: Map<number, Array<Partial<RawElement> & { name: string }>>;
 let thinks: number;
+/** And how much longer when it is to tell all that is in its window. */
+let listing: number;
 /** How often somebody has asked. */
 let questions: number;
 /** Plays the reader thread, which needs the real Windows. */
 function giveReader(): void {
   parts = new Map();
   thinks = 1;
+  listing = 0;
   questions = 0;
   const inside = hands as unknown as { reader: { postMessage(question: ReaderQuestion): void }; readerCalls: Map<number, { resolve(value: unknown): void }> };
   const whole = (window: number): RawElement[] => (parts.get(window) ?? []).map((part) => ({
@@ -74,7 +77,7 @@ function giveReader(): void {
       const value = call.call === 'elements' ? { list: whole(call.window), complete: true }
         : call.call === 'focused' ? whole(win.front).find(({ focused }) => focused) ?? null
           : whole(win.at(call.x, call.y)).find(({ left, top, right, bottom }) => call.x >= left && call.x < right && call.y >= top && call.y < bottom) ?? null;
-      setTimeout(() => inside.readerCalls.get(id)?.resolve(value), thinks);
+      setTimeout(() => inside.readerCalls.get(id)?.resolve(value), thinks + (call.call === 'elements' ? listing : 0));
     },
   };
 }
@@ -89,6 +92,19 @@ describe('what a program says about itself', () => {
     assert.deepEqual([(await hands.front(20)).late, await hands.under({ x: 0.5, y: 0.5 }, 20)], [true, undefined]);
     parts.set(editor, [{ name: 'Password', secret: true, focused: true }]);
     assert.equal((await hands.front(2000)).focus?.name, 'Password');
+  });
+
+  test('a list that does not come in time is not an empty window', async () => {
+    const told = async (budgetMs: number): Promise<unknown[]> => {
+      const { focus, late, complete, elements } = await hands.read(budgetMs);
+      return [focus?.name, late, complete, elements.length];
+    };
+    assert.deepEqual(await told(1000), [undefined, undefined, true, 0]);
+    parts.set(editor, [{ name: 'File name:', focused: true }]);
+    assert.deepEqual(await told(1000), ['File name:', undefined, true, 1]);
+    // Some know what has the focus while they are still building the rest.
+    listing = 5000;
+    assert.deepEqual(await told(500), ['File name:', true, false, 0]);
   });
 
   test('is asked of the window that will be pressed, not of the one in front', async () => {

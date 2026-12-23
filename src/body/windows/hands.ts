@@ -619,6 +619,7 @@ export class Hands {
       list.push(...(found?.list ?? []));
       scene.complete &&= found?.complete ?? false;
     }
+    if (list.length === 0 && !scene.complete) scene.late = true;
     // An open menu is a window of its own, and hangs from its name in the menu bar as well.
     const told = new Set<string>();
     const isNews = ({ type, name, left, top, right, bottom }: RawElement): boolean => told.size < told.add([type, name, left, top, right, bottom].join()).size;

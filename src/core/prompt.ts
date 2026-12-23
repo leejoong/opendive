@@ -212,7 +212,7 @@ function situation({ request, entries, scene, frame, reader: { measure } }: Turn
   parts.push(`SCREEN\n${screen(scene, frame, measure)}`);
   const all = elementLines(scene, frame, measure);
   const lines = whatFits(all);
-  parts.push(`ELEMENTS${scene.complete && lines === all ? '' : ' (not all of them)'}\n${lines.join('\n') || (measure ? '(this window gives no list; use the picture)' : '(this window tells nothing about itself)')}`);
+  parts.push(`ELEMENTS${lines.length === 0 || (scene.complete && lines === all) ? '' : ' (not all of them)'}\n${lines.join('\n') || (measure ? '(this window gives no list; use the picture)' : '(this window tells nothing about itself)')}`);
   parts.push(question);
 
   return { text: parts.join('\n\n'), picture: measure ? frame.picture : null };

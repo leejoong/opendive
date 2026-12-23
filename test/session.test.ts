@@ -372,6 +372,47 @@ describe('a brain that calls things done too early', () => {
     }
   });
 
+  test('does not write words that stand there already, unless it says so again', async () => {
+    const page = (value = ''): void => {
+      body = new FakeBody(clock);
+      body.things = [{ ...field(), value, beforeCaret: value }];
+      body.focus = body.things[0]!;
+    };
+    page();
+    await hasty(['type "48,200"\n', 'type "48,200"\npress ctrl+s\ndone "Saved"\n', 'press ctrl+s\n', 'stuck "no"']).run();
+    assert.match(told(3), /\(type "48,200": not carried out, the edit "Subject" holds "48,200" already\. Go on with what is still missing, or write this line again/);
+    assert.deepEqual([body.focus?.value, deeds()], ['48,200', ['type', 'press']]);
+
+    page('Your name');
+    await hasty(['type "Your name"\n', 'type "Your name"\n', 'stuck "no"']).run();
+    assert.equal(body.focus?.value, 'Your nameYour name');
+
+    // The end of a word is not the word, one figure says nothing, and one that sees knows what it does.
+    for (const [value, text, isHasty] of [['Mississippi', 'pi', true], ['Room 5', '5', true], ['ha', 'ha', false], ['Dear Mina,', 'Mina', true]] as const) {
+      page(value);
+      await (isHasty ? hasty : start)([`type "${text}"\n`, 'stuck "no"']).run();
+      assert.equal(body.focus?.value, value + text);
+    }
+  });
+
+  test('does not turn off what is on already, unless it says so again', async () => {
+    const press = 'click #1 "Wi-Fi"\n';
+    const pressed = async (thing: { role: string; value: string }, isHasty: boolean, answers: string[]): Promise<number> => {
+      body = new FakeBody(clock);
+      body.things = [{ name: 'Wi-Fi', x: 0.3, y: 0.3, ...thing }];
+      await (isHasty ? hasty : start)([...answers, 'stuck "no"']).run();
+      return deeds().length;
+    };
+    const isOn = { role: 'check box', value: 'on' };
+    assert.equal(await pressed(isOn, true, [`say "I turn it on."\n${press}done "It is on"\n`]), 0);
+    assert.match(told(2), /\(click "Wi-Fi": not carried out, the check box "Wi-Fi" is "on" already and this would turn it off\. Go on with/);
+    assert.equal(await pressed(isOn, true, [press, press]), 1);
+    // One that sees knows what it does, and only a switch is turned by a click.
+    assert.equal(await pressed(isOn, false, [press]), 1);
+    for (const other of [{ role: 'check box', value: 'off' }, { role: 'edit', value: 'on' }]) assert.equal(await pressed(other, true, [press]), 1);
+    assert.equal(await pressed(isOn, true, [press.replace('click', 'right')]), 1);
+  });
+
   test('one click takes an entry of an open list, and a second one would press what was under it', async () => {
     for (const [open, count] of [[true, 1], [undefined, 2]] as const) {
       body = new FakeBody(clock);

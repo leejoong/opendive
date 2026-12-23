@@ -789,6 +789,14 @@ export class Session {
       if (isWordless && !granted && this.isFirst(`wordless: ${line}`)) {
         return this.trouble(named, `not carried out, nothing stands before the caret in the ${nameOf(focus)}. Write the text first, or this line again when nothing belongs there`);
       }
+      // A hasty one writes its words again before it has seen that they are there.
+      if (this.options.brain.hasty && named.do === 'type' && !granted && standsThere(named.text, focus) && this.isFirst(`twice: ${line}`)) {
+        return this.trouble(named, `not carried out, the ${nameOf(focus!)} holds ${quote(plain(named.text), 80)} already. Go on with what is still missing, or write this line again when it should be there twice`);
+      }
+      // It says "to turn it on" and presses a switch that is on.
+      if (this.options.brain.hasty && !granted && wouldTurnOff(named, element) && this.isFirst(`off: ${line}`)) {
+        return this.trouble(named, `not carried out, the ${nameOf(element!)} is "on" already and this would turn it off. Go on with what is still missing, or write this line again when it should be off`);
+      }
       // Nobody should have to think about a button that does nothing.
       if (verdict.kind === 'ask' && !granted && named.do === 'click' && element?.enabled === false && this.isFirst(`disabled: ${line}`)) {
         return this.trouble(named, `not carried out, the ${nameOf(element)} is disabled and would do nothing. Look what has happened already, or what is still missing`);
@@ -1185,6 +1193,19 @@ function misnamed({ at, label }: Extract<Step, { do: 'click' }>, scene: Scene): 
   const [said, there] = [words(label), words(`${element.name} ${element.value ?? ''} ${element.role}`)];
   if (said.some((word) => there.some((other) => other.includes(word) || word.includes(other)))) return null;
   return `because #${element.id} is ${nameOf(element)} and nothing on the list is called ${quote(label, 80)}`;
+}
+
+const TOGGLES = new Set(['check box', 'button', 'split button', 'menu item']);
+
+function wouldTurnOff(step: DeedStep, element: Element | null): boolean {
+  return step.do === 'click' && step.button === 'left' && step.count === 1 && element?.value === 'on' && TOGGLES.has(element.role);
+}
+
+/** Whether these words stand right before the caret, so that they would be there twice. */
+function standsThere(text: string, focus: Element | null): boolean {
+  const [there, wanted] = [plain(focus?.beforeCaret ?? focus?.value ?? ''), plain(text)];
+  // The last letters of a word are not the word, and a single one says nothing.
+  return wanted.length > 1 && there.endsWith(wanted) && !/[\p{L}\p{N}]$/u.test(there.slice(0, -wanted.length));
 }
 
 /** Whoever names a whole list gets what lies in its middle. */

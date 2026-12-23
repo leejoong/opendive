@@ -90,7 +90,7 @@ export interface Scene {
   elevated: boolean;
   /** The element with the keyboard focus. */
   focus: Element | null;
-  /** The program has not said in time what has the focus. That is not the same as nothing. */
+  /** The program has not said in time what has the focus, or what is in its window. That is not the same as nothing. */
   late?: boolean;
   elements: Element[];
   /** False when reading took too long or the list was cut. */
