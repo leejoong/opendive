@@ -128,6 +128,8 @@ export const ROLES: Readonly<Record<number, string>> = {
 /** Kinds a person would click or type into. The rest is scenery. */
 const USEFUL = new Set([50000, 50002, 50003, 50004, 50005, 50007, 50011, 50013, 50015, 50016, 50019, 50024, 50029, 50030, 50031, 50035]);
 
+const TEXT = 50020;
+
 export interface RawElement {
   type: number;
   name: string;
@@ -185,8 +187,8 @@ export class Automation {
     this.walker = fetchObject((out) => invoke(uia, AUTOMATION.controlViewWalker, shape.out, out));
   }
 
-  /** Everything clickable in a window that is on the screen, in the order the program lists it. */
-  elements(window: number, limit: number): { list: RawElement[]; complete: boolean } {
+  /** Everything clickable in a window that is on the screen, in the order the program lists it. With texts, also what can only be read. */
+  elements(window: number, limit: number, withTexts: boolean): { list: RawElement[]; complete: boolean } {
     const root = fetchObject((out) => invoke(this.uia, AUTOMATION.elementFromHandle, shape.handleCacheOut, window, this.cache, out));
     if (!root) return { list: [], complete: false };
     try {
@@ -200,7 +202,8 @@ export class Automation {
           const element = fetchObject((out) => invoke(found, 4, shape.intOut, i, out));
           if (!element) continue;
           try {
-            if (!USEFUL.has(fetchInt(element, ELEMENT.controlType))) continue;
+            const type = fetchInt(element, ELEMENT.controlType);
+            if (!USEFUL.has(type) && !(withTexts && type === TEXT)) continue;
             if (list.length >= limit) { complete = false; break; }
             list.push(this.describe(element));
           } finally {

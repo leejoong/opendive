@@ -1,0 +1,173 @@
+import assert from 'node:assert/strict';
+import { describe, test } from 'node:test';
+import { chord, keyName } from '../src/core/keys.ts';
+import { ScriptReader, type Line, type ReaderOptions } from '../src/core/script.ts';
+import type { Step } from '../src/core/types.ts';
+
+const OPTIONS: ReaderOptions = { measure: 'pixels', width: 1000, height: 500 };
+
+function read(text: string, options = OPTIONS): Line[] {
+  const reader = new ScriptReader(options);
+  return [...reader.push(text), ...reader.end()];
+}
+
+function steps(text: string, options = OPTIONS): Step[] {
+  return read(text, options).map((line) => {
+    assert.ok('step' in line, `not understood: ${JSON.stringify(line)}`);
+    return line.step;
+  });
+}
+
+function problem(text: string): Extract<Line, { problem: string }> {
+  const [line, ...more] = read(text);
+  assert.equal(more.length, 0);
+  assert.ok(line && 'problem' in line, `was understood: ${JSON.stringify(line)}`);
+  return line;
+}
+
+const click = (over: Partial<Extract<Step, { do: 'click' }>>): Step =>
+  ({ do: 'click', at: { by: 'element', id: 4 }, button: 'left', count: 1, mods: [], label: '', careful: false, ...over });
+
+describe('every step of the script', () => {
+  const cases: Array<[string, Step[]]> = [
+    ['say Opening the file menu', [{ do: 'say', text: 'Opening the file menu' }]],
+    ['click #4 "File"', [click({ label: 'File' })]],
+    ['click 500,250 "Save as"', [click({ at: { by: 'spot', spot: { x: 0.5, y: 0.5 } }, label: 'Save as' })]],
+    ['double #4', [click({ count: 2 })]],
+    ['triple #4', [click({ count: 3 })]],
+    ['right #4', [click({ button: 'right' })]],
+    ['ctrl+click #4', [click({ mods: ['ctrl'] })]],
+    ['ctrl+shift+click #4 "b.txt"', [click({ mods: ['ctrl', 'shift'], label: 'b.txt' })]],
+    ['click #4 "Send" !', [click({ label: 'Send', careful: true })]],
+    ['move #4', [{ do: 'move', at: { by: 'element', id: 4 }, label: '', careful: false }]],
+    ['drag #4 -> 500,250 "photo"', [{
+      do: 'drag', from: { by: 'element', id: 4 }, to: { by: 'spot', spot: { x: 0.5, y: 0.5 } }, label: 'photo', careful: false,
+    }]],
+    ['scroll #4 down 5', [{ do: 'scroll', at: { by: 'element', id: 4 }, direction: 'down', notches: 5, careful: false }]],
+    ['scroll up', [{ do: 'scroll', at: null, direction: 'up', notches: 3, careful: false }]],
+    ['type "a\\nb \\"c\\" 가"', [{ do: 'type', text: 'a\nb "c" 가', careful: false }]],
+    ['press ctrl+s', [{ do: 'press', keys: ['ctrl', 's'], careful: false }]],
+    ['press Tab x2', [{ do: 'press', keys: ['tab'], careful: false }, { do: 'press', keys: ['tab'], careful: false }]],
+    ['open "Notepad"', [{ do: 'open', what: 'Notepad', careful: false }]],
+    ['wait 700', [{ do: 'wait', ms: 700 }]],
+    ['look', [{ do: 'look' }]],
+    ['point #4 "this one"', [{ do: 'point', at: { by: 'element', id: 4 }, text: 'this one' }]],
+    ['note "total 48,200"', [{ do: 'note', text: 'total 48,200' }]],
+    ['ask "Which folder?"', [{ do: 'ask', question: 'Which folder?' }]],
+    ['done "Saved"', [{ do: 'done', text: 'Saved' }]],
+    ['stuck "It wants a password"', [{ do: 'stuck', text: 'It wants a password' }]],
+  ];
+  for (const [line, expected] of cases) test(line, () => assert.deepEqual(steps(line), expected));
+});
+
+test('a step is there as soon as its line is over, however the text is cut', () => {
+  const text = 'click #4 "File"\r\ntype "안녕 \\"하세요\\""\npress enter';
+  for (const size of [1, 2, 3, 7, 100]) {
+    const reader = new ScriptReader(OPTIONS);
+    const found: Array<{ step: string; after: number }> = [];
+    for (let at = 0; at < text.length; at += size) {
+      for (const line of reader.push(text.slice(at, at + size))) {
+        assert.ok('step' in line);
+        found.push({ step: line.step.do, after: at + size });
+      }
+    }
+    assert.deepEqual(found.map(({ step }) => step), ['click', 'type']);
+    assert.ok(found[0]!.after < text.indexOf('\n') + 1 + size);
+    assert.deepEqual(reader.end(), [{ step: { do: 'press', keys: ['enter'], careful: false } }]);
+  }
+});
+
+describe('small sloppiness is forgiven', () => {
+  const same: Array<[string, string]> = [
+    ['```\nclick #4 "File"\n```', 'click #4 "File"'],
+    ['```text\nclick #4 "File"\n```', 'click #4 "File"'],
+    ['1. click #4 "File"', 'click #4 "File"'],
+    ['- click #4 "File"', 'click #4 "File"'],
+    ['`click #4 "File"`', 'click #4 "File"'],
+    ['Click: # 4 "File"', 'click #4 "File"'],
+    ['click "File" #4', 'click #4 "File"'],
+    ['click (500, 250)', 'click 500,250'],
+    ['click [500, 250]', 'click 500,250'],
+    ['click 0.5,0.5', 'click 500,250'],
+    ['drag from #4 to #5', 'drag #4 -> #5'],
+    ['drag 10,10 500,250', 'drag 10,10 -> 500,250'],
+    ['scroll down 5 at #4', 'scroll #4 down 5'],
+    ['scroll down 300', 'scroll down 3'],
+    ['type "no closing quote', 'type "no closing quote"'],
+    ['type "two\nlines"', 'type "two\\nlines"'],
+    ['press Control+S', 'press ctrl+s'],
+    ['press ctrl-s', 'press ctrl+s'],
+    ['press "enter"', 'press enter'],
+    ['press Page Down', 'press pagedown'],
+    ['wait 2', 'wait 2000'],
+    ['wait 1.5s', 'wait 1500'],
+    ['Done.', 'done'],
+    ['click(500, 250)', 'click 500,250'],
+    ['click(500, 250, "Save (all)")', 'click 500,250 "Save (all)"'],
+    ['click(#4, "Send")!', 'click #4 "Send" !'],
+    ['drag(#4, #5)', 'drag #4 -> #5'],
+    ['scroll(#4, "down", 5)', 'scroll #4 down 5'],
+    ['type("a (b) c")', 'type "a (b) c"'],
+    ['press("ctrl+s")', 'press ctrl+s'],
+    ['look()', 'look'],
+    ['done("Saved")', 'done "Saved"'],
+  ];
+  for (const [sloppy, clean] of same) test(JSON.stringify(sloppy), () => assert.deepEqual(steps(sloppy), steps(clean)));
+});
+
+describe('what stays unclear is reported, not guessed', () => {
+  test('a step without a place', () => {
+    assert.match(problem('click the blue button').problem, /needs a place/);
+    assert.equal(problem('click the blue button').known, true);
+  });
+  test('a spot outside the picture', () => assert.match(problem('click 1400,200').problem, /outside the picture/));
+  test('text to type without quotes', () => assert.match(problem('type the message').problem, /double quotes/));
+  test('a key that does not exist', () => assert.match(problem('press the save button').problem, /is not a key/));
+  test('chatter around the script is told apart from a broken step', () => {
+    assert.equal(problem('Sure, here are the steps').known, false);
+    assert.equal(problem("I'll open the menu first").known, false);
+  });
+  test('a forgotten quote never types the rest of the script', () => {
+    const lines = read('type "Dear Jane\npress enter\ntype "Regards"\nclick #4');
+    assert.ok('problem' in lines[0]!);
+    assert.deepEqual(lines.slice(1).map((line) => 'step' in line && line.step.do), ['press', 'type', 'click']);
+  });
+  test('a text cut off in the middle is not typed', () => {
+    const [line] = read('type "Dear Jane,\nI hope this finds you');
+    assert.ok(line && 'problem' in line);
+  });
+});
+
+test('places are counted the way the model counts', () => {
+  const at = (line: string, measure: ReaderOptions['measure']) => {
+    const [step] = steps(line, { ...OPTIONS, measure });
+    return step!.do === 'click' && step.at.by === 'spot' ? step.at.spot : null;
+  };
+  assert.deepEqual(at('click 250,250', 'pixels'), { x: 0.25, y: 0.5 });
+  assert.deepEqual(at('click 250,250', 'thousand'), { x: 0.25, y: 0.25 });
+  assert.deepEqual(at('click 1000,1000', 'thousand'), { x: 0.9999, y: 0.9999 });
+});
+
+test('an exclamation mark inside the text is only a character', () => {
+  assert.deepEqual(steps('type "Hello!"'), [{ do: 'type', text: 'Hello!', careful: false }]);
+  assert.deepEqual(steps('type "Hello!" !'), [{ do: 'type', text: 'Hello!', careful: true }]);
+  assert.deepEqual(steps('click #4 "Buy now!"'), [click({ label: 'Buy now!' })]);
+});
+
+test('Windows paths survive', () => {
+  assert.deepEqual(steps(String.raw`type "C:\\Users\\Kim\\notes.txt"`), [{ do: 'type', text: String.raw`C:\Users\Kim\notes.txt`, careful: false }]);
+  assert.deepEqual(steps(String.raw`open "C:\Users\Kim"`), [{ do: 'open', what: String.raw`C:\Users\Kim`, careful: false }]);
+});
+
+test('key names', () => {
+  assert.equal(keyName('Return'), 'enter');
+  assert.equal(keyName('PageDown'), 'pagedown');
+  assert.equal(keyName('F12'), 'f12');
+  assert.equal(keyName('F25'), null);
+  assert.deepEqual(chord('s + Ctrl'), ['ctrl', 's']);
+  assert.deepEqual(chord('ctrl++'), ['ctrl', 'shift', '=']);
+  assert.deepEqual(chord('ctrl+-'), ['ctrl', '-']);
+  assert.deepEqual(chord('win'), ['win']);
+  assert.equal(chord('a+b'), null);
+  assert.equal(chord(''), null);
+});

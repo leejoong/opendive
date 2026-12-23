@@ -7,7 +7,7 @@ import { parentPort } from 'node:worker_threads';
 import { Automation, type RawElement } from './uia.ts';
 
 export type ReaderCall =
-  | { call: 'elements'; windows: number[]; limit: number }
+  | { call: 'elements'; windows: number[]; limit: number; withTexts: boolean }
   | { call: 'focused' }
   | { call: 'under'; x: number; y: number };
 
@@ -25,7 +25,7 @@ function answer(call: ReaderCall): ReaderResults[ReaderCall['call']] {
       const list: RawElement[] = [];
       let complete = true;
       for (const window of call.windows) {
-        const part = automation.elements(window, call.limit - list.length);
+        const part = automation.elements(window, call.limit - list.length, call.withTexts);
         list.push(...part.list);
         complete &&= part.complete;
         if (list.length >= call.limit) break;

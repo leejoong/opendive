@@ -30,6 +30,8 @@ const GLIDE_MS: Record<Pace, number> = { calm: 260, normal: 70, fast: 0 };
 const TYPING_BATCH = 8;
 const TYPING_PAUSE_MS = 4;
 const ELEMENT_LIMIT = 220;
+/** With texts the list is all a brain gets, so it may be longer. */
+const TEXTS_LIMIT = 500;
 
 export interface HandsOptions {
   talk: Chord | null;
@@ -47,6 +49,8 @@ export class Hands {
   private reader: Worker | null = null;
   private readerCalls = new Map<number, { resolve: (value: any) => void; reject: (error: Error) => void }>();
   private nextCall = 1;
+  /** Counts the calls of arm(). Always even; the lowest bit carries on or off. */
+  private wish = 0;
   private readonly down = { keys: new Set<number>(), buttons: new Set<Button>() };
 
   display: PixelRect = { left: 0, top: 0, width: 1, height: 1 };
@@ -116,13 +120,21 @@ export class Hands {
     if (thread) PostThreadMessageW(thread >>> 0, message, value, 0);
   }
 
-  /** Resolves once the guard really is on duty. */
+  /**
+   * Resolves once the guard really is on duty (or off). Going on duty takes as
+   * long as the person's hands are still moving. A later call replaces this one.
+   */
   async arm(on: boolean): Promise<void> {
-    this.wake(ARM_MESSAGE, on ? 1 : 0);
+    this.wish = (this.wish + 2) & 0x3ffffffe;
+    const wish = this.wish | (on ? 1 : 0);
+    this.wake(ARM_MESSAGE, wish);
     const deadline = Date.now() + 1000;
-    while (Atomics.load(this.shared, SHARED.armed) !== (on ? 1 : 0)) {
-      if (Date.now() > deadline) throw new BodyError('no-guard', 'the guard does not answer');
-      await sleep(2);
+    for (;;) {
+      if ((this.wish | (on ? 1 : 0)) !== wish) throw new BodyError('paused', 'the start was called off');
+      const heard = Atomics.load(this.shared, SHARED.wish) === wish;
+      if (heard && (!on || Atomics.load(this.shared, SHARED.armed) === 1)) return;
+      if (!this.guardIsAwake() || (!heard && Date.now() > deadline)) throw new BodyError('no-guard', 'the guard does not answer');
+      await sleep(4);
     }
   }
 
@@ -355,7 +367,7 @@ export class Hands {
     return {
       id,
       role: ROLES[raw.type] ?? 'custom',
-      name: raw.name.trim().slice(0, 200),
+      name: raw.name.trim().slice(0, 500),
       box: toBox(raw, this.display),
       ...(raw.value ? { value: raw.value.slice(0, 2000) } : {}),
       ...(raw.beforeCaret !== undefined ? { beforeCaret: raw.beforeCaret } : {}),
@@ -383,7 +395,7 @@ export class Hands {
     };
   }
 
-  async read(budgetMs: number): Promise<Scene> {
+  async read(budgetMs: number, withTexts = false): Promise<Scene> {
     const started = performance.now();
     const scene = await this.front(Math.min(250, budgetMs));
     const front = this.frontWindow();
@@ -396,7 +408,7 @@ export class Hands {
       if (window.pid === front.pid) windows.push(window.handle);
     }
     const left = Math.max(30, budgetMs - (performance.now() - started));
-    const found = await this.ask({ call: 'elements', windows, limit: ELEMENT_LIMIT }, left);
+    const found = await this.ask({ call: 'elements', windows, limit: withTexts ? TEXTS_LIMIT : ELEMENT_LIMIT, withTexts }, left);
     if (!found) return scene;
     scene.elements = found.list
       .filter((raw) => raw.right > raw.left && raw.bottom > raw.top)

@@ -48,20 +48,24 @@ export interface WatcherOptions {
   nudgeWindowMs?: number;
   /** Two presses of Esc within this time stop everything. */
   doubleEscMs?: number;
+  /** Hands that were still for this long are done with what they were doing. */
+  restMs?: number;
 }
 
 export class Watcher {
   private readonly nudge: number;
   private readonly nudgeWindowMs: number;
   private readonly doubleEscMs: number;
+  private readonly restMs: number;
   private talk: Chord | null;
 
+  private wanted = false;
   private armed = false;
   private travel: Array<{ at: number; distance: number }> = [];
-  /** Keys the person is holding. Kept while disarmed too: see arm(). */
+  private travelled = 0;
+  /** Last click, turn of the wheel or key of the person. */
+  private lastPress = -Infinity;
   private readonly held = new Set<number>();
-  /** Keys that were already down when the run began; their repeats and release mean nothing. */
-  private readonly stale = new Set<number>();
   private lastEsc = -Infinity;
   private talking = false;
 
@@ -70,6 +74,7 @@ export class Watcher {
     this.nudge = options.nudge ?? 40;
     this.nudgeWindowMs = options.nudgeWindowMs ?? 300;
     this.doubleEscMs = options.doubleEscMs ?? 1000;
+    this.restMs = options.restMs ?? 250;
   }
 
   setTalk(chord: Chord | null): void {
@@ -78,15 +83,25 @@ export class Watcher {
   }
 
   /**
-   * Start or stop looking for a takeover. The keys held at this moment are the
-   * tail of the person's last command (Enter in the bar, the talk key), not an
-   * attempt to stop us.
+   * Asks for a stretch of work to begin or end. It begins once the person's
+   * hands are at rest: they just pressed Enter or clicked "go on" and may still
+   * be moving, which is not an attempt to stop us. Waiting also keeps a key
+   * they still hold, such as Ctrl, from turning our letters into shortcuts.
    */
-  arm(on: boolean): void {
-    this.armed = on;
-    this.travel = [];
-    this.stale.clear();
-    if (on) for (const vk of this.held) this.stale.add(vk);
+  arm(on: boolean, at: number): boolean {
+    this.wanted = on;
+    this.armed = false;
+    return this.settle(at);
+  }
+
+  /** Called with every heartbeat. True while the watcher is on duty. */
+  settle(at: number): boolean {
+    if (this.armed || !this.wanted) return this.armed;
+    this.forgetTravel(at - this.restMs);
+    if (this.held.size > 0 || at - this.lastPress < this.restMs || this.travelled >= this.nudge / 4) return false;
+    this.armed = true;
+    this.forgetTravel(at);
+    return true;
   }
 
   get isArmed(): boolean {
@@ -104,6 +119,7 @@ export class Watcher {
 
   feed(event: RawEvent): Signal[] {
     if (event.ours) return [];
+    if (event.kind !== 'move') this.lastPress = event.at;
     switch (event.kind) {
       case 'move': return this.onMove(event);
       case 'button': return event.down ? this.takeover('mouse') : [];
@@ -113,14 +129,16 @@ export class Watcher {
   }
 
   private onMove(event: Extract<RawEvent, { kind: 'move' }>): Signal[] {
-    if (!this.armed) return [];
     const distance = Math.abs(event.dx) + Math.abs(event.dy);
     if (distance === 0) return [];
     this.travel.push({ at: event.at, distance });
-    const from = event.at - this.nudgeWindowMs;
-    while (this.travel.length > 0 && this.travel[0]!.at < from) this.travel.shift();
-    const sum = this.travel.reduce((total, step) => total + step.distance, 0);
-    return sum >= this.nudge ? this.takeover('mouse') : [];
+    this.travelled += distance;
+    this.forgetTravel(event.at - this.nudgeWindowMs);
+    return this.travelled >= this.nudge ? this.takeover('mouse') : [];
+  }
+
+  private forgetTravel(before: number): void {
+    while (this.travel.length > 0 && this.travel[0]!.at < before) this.travelled -= this.travel.shift()!.distance;
   }
 
   private onKey(event: Extract<RawEvent, { kind: 'key' }>): Signal[] {
@@ -130,11 +148,6 @@ export class Watcher {
 
     if (down) this.held.add(vk);
     else this.held.delete(vk);
-
-    if (this.stale.has(vk)) {
-      if (!down) this.stale.delete(vk);
-      return this.releaseTalk(vk, down);
-    }
 
     if (vk === ESC && down && !repeat) {
       if (at - this.lastEsc <= this.doubleEscMs) {
@@ -182,7 +195,7 @@ export class Watcher {
   private takeover(by: 'mouse' | 'wheel' | 'keyboard'): Signal[] {
     if (!this.armed) return [];
     this.armed = false;
-    this.travel = [];
+    this.wanted = false;
     return [{ type: 'takeover', by }];
   }
 }

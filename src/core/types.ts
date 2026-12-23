@@ -130,16 +130,20 @@ export interface Body {
   look(): Promise<Frame>;
   /** Only the fingerprint of the newest picture. Meant to be called many times a second. */
   glance(): Promise<Fingerprint>;
-  /** Program in front, focus and elements. Gives back what it has when the time is up. */
-  read(budgetMs: number): Promise<Scene>;
+  /**
+   * Program in front, focus and elements. Gives back what it has when the time
+   * is up. With texts, the list also holds what is only there to be read
+   * (role 'text'), for a brain that cannot look at the picture.
+   */
+  read(budgetMs: number, withTexts?: boolean): Promise<Scene>;
   /** Like read(), without the list of elements. Fast enough to call after every step. */
   front(): Promise<Scene>;
   /** The element under a spot, or null when the program does not say. */
   under(at: Spot): Promise<Element | null>;
   /** Carries one deed out. Rejects with a BodyError. */
   act(deed: Deed): Promise<void>;
-  /** From now on, a hand on the mouse or keyboard sends 'takeover'. */
-  arm(on: boolean): void;
+  /** Resolves once a hand on the mouse or keyboard really sends 'takeover' (or no longer does). */
+  arm(on: boolean): Promise<void>;
   /** Lets go of every key and button at once and ends the running deed. */
   letGo(): void;
   onSignal(listener: (signal: BodySignal) => void): () => void;
@@ -192,6 +196,11 @@ export interface Usage {
 export interface Brain {
   /** What the person sees, such as 'gpt-6-luna'. */
   readonly label: string;
+  /**
+   * Whether it can look at pictures. A language model that only reads gets the
+   * screen as a list of names and texts, and its turns carry no picture.
+   */
+  readonly sees: boolean;
   readonly measure: Measure;
   /** Dollars per million tokens, when known. */
   readonly price: { input: number; output: number } | null;
@@ -238,6 +247,8 @@ export interface Proof {
   level: ProofLevel;
   /** In plain English, for the brain. */
   detail: string;
+  /** Why a step failed, so that the app can say it in the person's language. */
+  code?: BodyErrorCode;
 }
 
 // ───────────────────────────── asking ─────────────────────────────
@@ -265,6 +276,9 @@ export interface ApprovalRequest {
 }
 
 // ───────────────────────────── the session ─────────────────────────────
+
+/** Languages the app speaks. */
+export type Language = 'en' | 'ko';
 
 export type SessionState =
   | 'working'
@@ -294,12 +308,23 @@ export type SessionEvent =
   | { type: 'aim'; at: Spot }
   | { type: 'approval'; request: ApprovalRequest }
   | { type: 'question'; question: string }
+  /** The service did not answer; the same question is asked again after a while. */
+  | { type: 'retry'; code: ServiceErrorCode; seconds: number }
   | { type: 'usage'; usage: Usage; dollars: number | null };
+
+/** Why a session ended without being done, when it was not the brain that said so. */
+export type EndReason =
+  | 'turns' | 'dollars' // a limit was reached
+  | 'no-effect' // the same step kept having no effect
+  | 'silent' // the brain sent no usable step
+  | 'body' // eyes or hands broke
+  | ServiceErrorCode;
 
 export interface Outcome {
   state: 'done' | 'stuck' | 'stopped' | 'failed';
-  /** The brain's closing sentence, or what went wrong. */
+  /** The brain's closing sentence, or the technical side of what went wrong. */
   text: string;
+  why: EndReason | null;
   steps: StepRecord[];
   milliseconds: number;
   /** From the request to the first deed. */

@@ -36,7 +36,7 @@ const calls: Record<string, (hands: Hands, ...args: any[]) => unknown> = {
   arm: (h, on) => h.arm(on),
   letGo: (h) => h.letGo(),
   front: (h, budget) => h.front(budget),
-  read: (h, budget) => h.read(budget),
+  read: (h, budget, withTexts) => h.read(budget, withTexts),
   under: (h, spot) => h.under(spot),
   windows: (h) => h.windows(),
   frontHandle: (h) => h.frontHandle(),

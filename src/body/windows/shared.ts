@@ -14,6 +14,8 @@ export const SHARED = {
   quit: 3,
   /** Windows' number of the guard's thread, to wake it. */
   thread: 4,
+  /** Number of the last wish of the hands (see Hands.arm) the guard has heard. */
+  wish: 5,
 } as const;
 
 export const SHARED_BYTES = 8 * 4;

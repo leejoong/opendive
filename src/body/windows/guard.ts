@@ -96,7 +96,10 @@ function readPacket(handle: number | bigint): RawEvent[] {
 
 function report(event: RawEvent): void {
   for (const signal of watcher.feed(event)) {
-    if (signal.type === 'takeover' || signal.type === 'stop') Atomics.store(shared, SHARED.taken, 1);
+    if (signal.type !== 'talk') {
+      Atomics.store(shared, SHARED.taken, 1);
+      Atomics.store(shared, SHARED.armed, 0);
+    }
     news({ type: 'signal', signal });
   }
 }
@@ -109,6 +112,7 @@ function beat(): void {
       report({ kind: 'key', vk, down: false, ours: false, at: performance.now() });
     }
   }
+  if (watcher.settle(performance.now())) Atomics.store(shared, SHARED.armed, 1);
 }
 
 function listen(window: number): boolean {
@@ -143,11 +147,11 @@ function run(): void {
     } else if (id === WM_TIMER) {
       beat();
     } else if (id === ARM_MESSAGE) {
-      const on = message.readBigUInt64LE(16) === 1n;
+      const wish = Number(message.readBigUInt64LE(16));
+      const on = (wish & 1) === 1;
       if (on) Atomics.store(shared, SHARED.taken, 0);
-      watcher.arm(on);
-      Atomics.store(shared, SHARED.armed, on ? 1 : 0);
-      Atomics.notify(shared, SHARED.armed);
+      Atomics.store(shared, SHARED.armed, watcher.arm(on, performance.now()) ? 1 : 0);
+      Atomics.store(shared, SHARED.wish, wish);
     } else if (id === TALK_MESSAGE) {
       watcher.setTalk(unpackChord(message.readBigUInt64LE(16)));
     }

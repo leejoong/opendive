@@ -15,6 +15,8 @@ let clock = 0;
 const press = (vk: number, ours = false) => watcher.feed({ kind: 'key', vk, down: true, ours, at: clock });
 const release = (vk: number, ours = false) => watcher.feed({ kind: 'key', vk, down: false, ours, at: clock });
 const move = (dx: number, dy: number, ours = false) => watcher.feed({ kind: 'move', dx, dy, ours, at: clock });
+/** Arms after the hands have rested, as they have at the start of nearly every run. */
+const arm = () => { clock += 1000; assert.equal(watcher.arm(true, clock), true); };
 
 beforeEach(() => {
   clock = 1000;
@@ -29,7 +31,7 @@ describe('takeover', () => {
   });
 
   test('our own input never counts, however much of it there is', () => {
-    watcher.arm(true);
+    arm();
     const events: RawEvent[] = [
       { kind: 'move', dx: 900, dy: 900, ours: true, at: clock },
       { kind: 'button', down: true, ours: true, at: clock },
@@ -44,18 +46,18 @@ describe('takeover', () => {
 
   test('a click, the wheel and a key count at once, and only once', () => {
     for (const event of [
-      { kind: 'button', down: true, ours: false, at: clock },
-      { kind: 'wheel', ours: false, at: clock },
-      { kind: 'key', vk: A, down: true, ours: false, at: clock },
+      { kind: 'button', down: true, ours: false, at: 0 },
+      { kind: 'wheel', ours: false, at: 0 },
+      { kind: 'key', vk: A, down: true, ours: false, at: 0 },
     ] satisfies RawEvent[]) {
-      watcher.arm(true);
-      assert.equal(watcher.feed(event).length, 1, event.kind);
+      arm();
+      assert.equal(watcher.feed({ ...event, at: clock }).length, 1, event.kind);
       assert.deepEqual(move(400, 0), [], 'the second sign adds nothing');
     }
   });
 
   test('a bumped desk is not a hand on the mouse', () => {
-    watcher.arm(true);
+    arm();
     for (let i = 0; i < 200; i++) {
       clock += 100;
       assert.deepEqual(move(i % 2 ? 3 : -3, 1), []);
@@ -63,7 +65,7 @@ describe('takeover', () => {
   });
 
   test('reaching for the mouse counts within a few reports', () => {
-    watcher.arm(true);
+    arm();
     let reports = 0;
     for (;;) {
       clock += 8;
@@ -76,14 +78,54 @@ describe('takeover', () => {
 
   test('the Enter that sent the command does not stop the work it started', () => {
     press(ENTER);
-    watcher.arm(true);
-    for (let i = 0; i < 5; i++) assert.deepEqual(press(ENTER), [], 'auto-repeat');
+    assert.equal(watcher.arm(true, clock), false, 'waits for the key to come up');
+    for (let i = 0; i < 20; i++) { clock += 30; assert.deepEqual(press(ENTER), [], 'auto-repeat'); }
+    assert.equal(watcher.settle(clock), false);
     assert.deepEqual(release(ENTER), []);
+    clock += 100;
+    assert.equal(watcher.settle(clock), false, 'and for the hand to rest');
+    clock += 200;
+    assert.equal(watcher.settle(clock), true);
     assert.deepEqual(press(ENTER), [{ type: 'takeover', by: 'keyboard' }], 'a new press counts');
   });
 
+  test('a Ctrl that is still held would turn letters into shortcuts, so the work waits', () => {
+    press(CTRL);
+    watcher.arm(true, clock);
+    clock += 5000;
+    assert.equal(watcher.settle(clock), false);
+    release(CTRL);
+    clock += 300;
+    assert.equal(watcher.settle(clock), true);
+  });
+
+  test('the mouse still leaving the "go on" button does not stop the work', () => {
+    watcher.feed({ kind: 'button', down: true, ours: false, at: clock });
+    watcher.arm(true, clock);
+    for (let i = 0; i < 40; i++) { clock += 10; assert.deepEqual(move(12, 5), []); assert.equal(watcher.settle(clock), false); }
+    clock += 260;
+    assert.equal(watcher.settle(clock), true);
+    clock += 10;
+    assert.deepEqual(move(30, 20), [{ type: 'takeover', by: 'mouse' }]);
+  });
+
+  test('a mouse that trembles on its pad does not hold the work up', () => {
+    watcher.arm(true, clock);
+    for (let i = 0; i < 10; i++) { clock += 50; move(1, 0); }
+    assert.equal(watcher.settle(clock), true);
+  });
+
+  test('a start that was called off does not happen later', () => {
+    press(A);
+    watcher.arm(true, clock);
+    release(A);
+    assert.equal(watcher.arm(false, clock), false);
+    clock += 5000;
+    assert.equal(watcher.settle(clock), false);
+  });
+
   test('a modifier alone waits for the key that follows', () => {
-    watcher.arm(true);
+    arm();
     assert.deepEqual(press(CTRL), []);
     assert.deepEqual(press(A), [{ type: 'takeover', by: 'keyboard' }]);
   });
@@ -108,7 +150,7 @@ describe('stop', () => {
   });
 
   test('the first Esc already takes over while the hands work', () => {
-    watcher.arm(true);
+    arm();
     assert.deepEqual(press(ESC), [{ type: 'takeover', by: 'keyboard' }]);
     release(ESC);
     clock += 200;
@@ -119,7 +161,7 @@ describe('stop', () => {
 describe('the talk shortcut', () => {
   test('is not a takeover, and ends when any part of it is let go', () => {
     for (const first of [SPACE, CTRL, ALT]) {
-      watcher.arm(true);
+      arm();
       assert.deepEqual([...press(CTRL), ...press(ALT)], []);
       assert.deepEqual(press(SPACE), [{ type: 'talk', down: true }]);
       assert.deepEqual(press(SPACE), [], 'auto-repeat');
@@ -130,7 +172,7 @@ describe('the talk shortcut', () => {
   });
 
   test('needs exactly its own modifiers', () => {
-    watcher.arm(true);
+    arm();
     press(CTRL);
     assert.deepEqual(press(SPACE), [{ type: 'takeover', by: 'keyboard' }]);
   });
