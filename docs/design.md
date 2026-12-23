@@ -217,6 +217,10 @@ it had gone wrong, and on others at which it must not change anything.
   "on" already and this would turn it off.* At the recorded moment seven of eight
   answers pressed that switch, and none of eight after this sentence. Asked to turn
   the Wi-Fi off, it wrote the same line again every time.
+- **It types a number behind another one.** It clicks the 7 of a calculator and then
+  types 37, which makes 737, or it types 3 into a field that holds a 1. The proof says
+  that this failed: *it was joined to the "7" that stood there, and the screen shows
+  "737" now.* All of eight answers cleared it then, and none before.
 - **It finds the basket empty after a purchase** and takes that for a failure. So
   what the person has said yes to, and what came of it, is told once more at the end.
 - **It does the same again.** Told not to, it does it all the more. So what had no

@@ -225,6 +225,8 @@ function withoutEffect(entries: ReadonlyArray<Entry>): string[] {
     // Once, a line may just have been written badly, and a field may have had the focus already.
     if (entry.kind === 'trouble') return entry.line && (entry.tries ?? 0) > 1 ? [entry.line] : [];
     if (entry.kind !== 'step' || (entry.proof.idle && entry.tries < 2)) return [];
+    // What arrived in another form than it was typed has had an effect, only not the right one.
+    if (entry.step.do === 'type' && entry.proof.level === 'failed' && !entry.proof.code) return [];
     return entry.step.do === 'press' && isQuiet(entry.step.keys) ? [] : [stepLine(entry.step)];
   });
   return [...new Set(vain)].slice(-4);

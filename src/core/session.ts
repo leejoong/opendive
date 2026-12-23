@@ -13,7 +13,7 @@ import { aboutOf, judge, keepsTabs, needsSurroundings } from './approvals.ts';
 import { realClock, type Clock } from './clock.ts';
 import { isQuiet } from './keys.ts';
 import { buildCheck, buildTurn, CUT_SHORT, missingIn, openedList, quote, stepLine, type Entry, type TurnInput } from './prompt.ts';
-import { calm, compare, isExactly, nameOf, plain, prove, sameName } from './proof.ts';
+import { calm, compare, isExactly, joinedInField, joinedOnScreen, nameOf, plain, prove, sameName } from './proof.ts';
 import { roundBefore, type Done, type Round } from './rounds.ts';
 import { ScriptReader, type Line } from './script.ts';
 import { isAmount, slide } from './slider.ts';
@@ -1038,8 +1038,16 @@ export class Session {
     // Another program may have jumped to the front just now, and the next line was not meant for that one.
     this.hasNew = front.app !== before.scene.app && !hasBrought(step, element, proof, front);
     const { sees, hasty } = this.options.brain;
-    if ((sees && !hasty) || proof.level === 'nothing' || proof.level === 'failed') return proof;
+    if (proof.level === 'nothing' || proof.level === 'failed') return proof;
+    // The rest of the answer would count or buy with a number that nobody meant.
+    const number = step.do === 'type' && !told && !isNextDigit(step.text, this.steps.at(-2)) ? step.text : '';
+    const inField = joinedInField(number, before.scene.focus, front.focus);
+    if (inField) return inField;
+    if (sees && !hasty) return proof;
+    const { listed } = this;
     const { fresh, first, isWhole } = await this.news(signal);
+    const onScreen = joinedOnScreen(number, listed, fresh.map(({ name }) => name));
+    if (onScreen) return onScreen;
     // A hasty one writes on without knowing what is in the menu, and presses something of the page behind it.
     // Letters change a title at most, and words that can only be read are told with the proof.
     if (hasty && step.do !== 'type') {
@@ -1199,6 +1207,13 @@ function misnamed({ at, label }: Extract<Step, { do: 'click' }>, scene: Scene): 
   const [said, there] = [words(label), words(`${element.name} ${element.value ?? ''} ${element.role}`)];
   if (said.some((word) => there.some((other) => other.includes(word) || word.includes(other)))) return null;
   return `because #${element.id} is ${nameOf(element)} and nothing on the list is called ${quote(label, 80)}`;
+}
+
+/** Digits that are entered one after the other are meant to stand together. */
+function isNextDigit(text: string, last: StepRecord | undefined): boolean {
+  const step = last?.step;
+  const entered = step?.do === 'type' ? step.text.slice(-1) : step?.do === 'press' ? step.keys.at(-1) : step?.do === 'click' ? last!.target : '';
+  return /^\d$/.test(text) && /^\d$/.test(entered ?? '');
 }
 
 const TOGGLES = new Set(['check box', 'button', 'split button', 'menu item']);

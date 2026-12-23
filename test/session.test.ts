@@ -69,6 +69,31 @@ describe('working', () => {
     assert.match(told(2), /click "File" {2}=> reacted: now in front: "Open"/);
   });
 
+  test('a number that lands behind another one has not arrived, and nothing is bought with it', async () => {
+    body.things = [{ role: 'edit', name: 'Quantity', x: 0.3, y: 0.3, value: '1', beforeCaret: '1' }, { role: 'button', name: 'Add to cart', x: 0.6, y: 0.3 }];
+    await start(['click #1 "Quantity"\ntype "3"\nclick #2 "Add to cart"\n', 'done']).run();
+    assert.deepEqual(deeds(), ['click', 'type']);
+    assert.match(told(2), /type "3" {2}=> failed: it was joined to the "1" that stood there, and the edit "Quantity" holds "13" now\./);
+  });
+
+  test('nor in a program that only shows its text, unless one digit is entered after the other', async () => {
+    const counts = (first: string, then: string, more: string): Promise<string> => {
+      const total = { role: 'text', name: 'Total 0', x: 0.8, y: 0.8 };
+      const display = { role: 'text', name: 'Display is 0', x: 0.5, y: 0.1 };
+      const digit = { role: 'button', name: first, x: 0.3, y: 0.5, onPress: (screen: FakeBody) => { display.name = `Display is ${first}`; screen.paint(0.5, 0.1); } };
+      body.things = [digit, { role: 'button', name: '=', x: 0.6, y: 0.5 }, display, total];
+      body.beforeDeed = (deed) => { if (deed.do === 'type') { display.name = more; total.name = 'Total 1,037'; body.paint(0.5, 0.1); } };
+      const session = start([`click #1 "${first}"\ntype "${then}"\nclick #2 "="\n`, 'done']);
+      brain.sees = false;
+      return session.run().then(() => /\ntype .*/.exec(told(2))![0].trim());
+    };
+    assert.equal(await counts('7', '37', 'Display is 737'), 'type "37"  => failed: it was joined to the "7" that stood there, and the screen shows "Display is 737" now.');
+    assert.equal(await counts('1,234', '567', 'Display is 1,234,567'), 'type "567"  => failed: it was joined to the "1,234" that stood there, and the screen shows "Display is 1,234,567" now.');
+    assert.match(await counts('4', '8', 'Display is 48'), /^type "8" {2}=> reacted: .*; new on the screen: .*"Display is 48"/);
+    // The total grows with the number and happens to end like it.
+    assert.match(await counts('C', '37', 'Display is 37'), /^type "37" {2}=> reacted: .*; new on the screen: .*"Display is 37", "Total 1,037"\.$/);
+  });
+
   test('the first step does not wait for the end of the answer', async () => {
     body.things = [field()];
     let done = false;

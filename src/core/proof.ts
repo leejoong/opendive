@@ -121,6 +121,40 @@ export function holds(field: Element | null, typed: string): boolean | 'almost' 
 export const calm = (title: string): string =>
   title.replace(/(?<!\d)\d{1,2}(?::\d{2}){1,2}(?!\d)|\d+(?:[.,]\d+)?\s?%|[\u2800-\u28ff\u25d0-\u25d3\u25f4-\u25f7]/g, '').trim();
 
+// ───────────────────────────── numbers ─────────────────────────────
+//
+// A number that is typed right behind another one becomes a third: "1" and then
+// "37" is 137. It has arrived letter by letter, and still nobody wanted that.
+
+const joined = (left: string, now: string): Proof => ({ level: 'failed', detail: `it was joined to the "${left.slice(0, 40)}" that stood there, and ${now} now` });
+
+/** The number that another one was typed behind. Many programs put the commas into a number by themselves. */
+function numberBefore(before: string, typed: string, now: string): string {
+  const [old, number, all] = [before, typed, now].map((text) => plain(text).replace(/,/g, '')) as [string, string, string];
+  return /^\d/.test(number) && all === old + number ? /(?:\d[\d.,]*)?\d$/.exec(plain(before))?.[0] ?? '' : '';
+}
+
+/** In a field the caret may stand in front of a number as well, above all where amounts are written on the right. */
+export function joinedInField(typed: string, before: Element | null, now: Element | null): Proof | null {
+  if (!before || !now || now.secret) return null;
+  const [old, there] = [before, now].map((field) => field.beforeCaret ?? field.value ?? '') as [string, string];
+  const next = now.value?.startsWith(there) ? now.value.slice(there.length) : '';
+  const isInFront = /\d$/.test(plain(typed)) && /^\d/.test(next) && before.value?.endsWith(next);
+  const left = isInFront ? /^[\d.,]*/.exec(next)![0] : numberBefore(old, typed, there);
+  return left ? joined(left, `the ${nameOf(now)} holds "${plain(`${there.slice(-60)}${next.slice(0, 60)}`)}"`) : null;
+}
+
+/** A program that does not let its text be read may still show it. */
+export function joinedOnScreen(typed: string, before: Iterable<string>, now: string[]): Proof | null {
+  if (!/^\d/.test(typed)) return null;
+  const numbers = [...before].filter((name) => /\d$/.test(name));
+  for (const name of now) {
+    const left = numbers.map((old) => numberBefore(old, typed, name)).find(Boolean);
+    if (left) return joined(left, `the screen shows "${plain(name).slice(0, 120)}"`);
+  }
+  return null;
+}
+
 // ───────────────────────────── watching ─────────────────────────────
 
 export interface Watching {

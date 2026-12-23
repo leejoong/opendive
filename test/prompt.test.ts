@@ -74,6 +74,10 @@ test('what had no effect is put as a question at the end, until something has on
   assert.equal(asked(...vain, { kind: 'said', text: 'Hm' }), `press f3; press f4: no effect. What else can fulfil the request?\n${END}`);
   assert.equal(asked(...vain, tried(['f5'], 'reacted')), END);
   assert.equal(asked(), 'Next steps:');
+  // Words that arrived in another form have had an effect.
+  const typed = (proof: Partial<Proof>): Entry => ({ kind: 'step', step: { do: 'type', text: '3', careful: false }, proof: { level: 'failed', detail: 'x', ...proof }, tries: 1 });
+  assert.equal(asked(typed({})), END);
+  for (const lost of [typed({ level: 'nothing' }), typed({ code: 'elevated' })]) assert.match(asked(lost), /^type "3": no effect\./);
 });
 
 test('a line that is written again and again is told once, with its number', () => {

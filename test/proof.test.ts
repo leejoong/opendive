@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { beforeEach, describe, test } from 'node:test';
 import { aim, type Aim } from '../src/core/aim.ts';
-import { changedNear, compare, countCells, holds, prove, sameName } from '../src/core/proof.ts';
+import { changedNear, compare, countCells, holds, joinedInField, joinedOnScreen, prove, sameName } from '../src/core/proof.ts';
 import type { Box, Deed, Element, Fingerprint, Proof, Scene } from '../src/core/types.ts';
 import { FakeBody, FakeClock, element } from './support/fakes.ts';
 
@@ -61,6 +61,34 @@ describe('does the field hold the text?', () => {
     assert.equal(holds(field({ value: '...' }), '...'), true);
     assert.equal(holds(field({ value: '..' }), '...'), false);
   });
+});
+
+test('a number that is typed behind a digit is another number', () => {
+  for (const [before, typed, now, left] of [
+    ['1', '37', '137', '1'], ['Display is 37', '48', 'Display is 3748', '37'], ['in 3', '7 days', 'in 37 days', '3'], ['1,234', '567', '1,234,567', '1,234'], ['7', '1,000', '71000', '7'],
+    ['', '37', '37', ''], ['1 ', '37', '1 37', ''], ['2026-12-', '24', '2026-12-24', ''], ['3.', '5', '3.5', ''], ['', '1000', '1,000', ''], ['Hel', 'lo', 'Hello', ''], ['1', '37', '37', ''],
+    ['1', '.5', '1.5', ''], ['Total 1', '48', 'Total 1,148', ''],
+  ] as const) {
+    const detail = joinedOnScreen(typed, ['Clear', before], ['Clear all', now])?.detail;
+    assert.equal(detail, left ? `it was joined to the "${left}" that stood there, and the screen shows "${now}" now` : undefined, `${typed} behind ${before}`);
+  }
+});
+
+test('and so is one that is typed in front of a digit', () => {
+  const field = (value: string, beforeCaret?: string): Element => element(1, 'edit', 'Quantity', 0.5, 0.5, { value, ...(beforeCaret === undefined ? {} : { beforeCaret }) });
+  for (const [before, typed, now, left] of [
+    [field('1', '1'), '3', field('13', '13'), '1'], [field('1', ''), '3', field('31', '3'), '1'], [field('100,000', ''), '3', field('3,100,000', '3,'), '100,000'],
+    [field('1'), '3', field('13'), '1'],
+    // What was chosen is replaced, and what a search completes was not there before.
+    [field('1', ''), '3', field('3', '3'), ''], [field('', ''), '20', field('2026 calendar', '20'), ''], [field(' days', ''), '3', field('3 days', '3'), ''],
+    // Words may stand next to a number.
+    [field('3', '3'), 'rd', field('3rd', '3rd'), ''], [field('12', ''), 'Room', field('Room12', 'Room'), ''],
+    [field('1', '1'), '3', { ...field('13', '13'), secret: true }, ''],
+  ] as const) {
+    const detail = joinedInField(typed, before, now)?.detail;
+    assert.equal(detail, left ? `it was joined to the "${left}" that stood there, and the edit "Quantity" holds "${now.value}" now` : undefined, `${typed} into ${before.value}`);
+  }
+  assert.equal(joinedInField('3', null, field('3')), null);
 });
 
 describe('what a step showed', () => {
