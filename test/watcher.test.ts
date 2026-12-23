@@ -6,6 +6,8 @@ const ESC = 0x1b;
 const ENTER = 0x0d;
 const CTRL = 0x11;
 const ALT = 0x12;
+const SHIFT = 0x10;
+const WINDOWS = 0x5b;
 const SPACE = 0x20;
 const A = 0x41;
 const CAPS_LOCK = 0x14;
@@ -138,10 +140,28 @@ describe('takeover', () => {
     assert.equal(watcher.settle(clock), false);
   });
 
-  test('a modifier alone waits for the key that follows', () => {
+  test('Ctrl, Alt or Shift alone waits for the key that follows', () => {
+    for (const vk of [CTRL, ALT, SHIFT]) {
+      arm();
+      assert.deepEqual([...press(vk), ...release(vk), ...press(vk)], []);
+      assert.deepEqual(press(A), [{ type: 'takeover', by: 'keyboard' }]);
+      release(A); release(vk);
+    }
+  });
+
+  test('the Windows key opens the Start menu, so it counts by itself', () => {
     arm();
-    assert.deepEqual(press(CTRL), []);
-    assert.deepEqual(press(A), [{ type: 'takeover', by: 'keyboard' }]);
+    assert.deepEqual(press(WINDOWS), [{ type: 'takeover', by: 'keyboard' }]);
+    release(WINDOWS);
+    // As a part of the talk shortcut it could be the beginning of that, until it is let go.
+    watcher.setTalk({ mods: ['ctrl', 'win'], vk: SPACE });
+    arm();
+    assert.deepEqual([...press(WINDOWS), ...press(CTRL)], []);
+    assert.deepEqual(press(SPACE), [{ type: 'talk', down: true }]);
+    for (const vk of [SPACE, CTRL, WINDOWS]) release(vk);
+    arm();
+    assert.deepEqual(press(WINDOWS), []);
+    assert.deepEqual(release(WINDOWS), [{ type: 'takeover', by: 'keyboard' }]);
   });
 });
 

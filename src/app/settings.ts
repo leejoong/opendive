@@ -8,6 +8,7 @@ import {
   type BrainSetup, type ModelInfo, type ServiceGroup, type ServiceInfo, type TryOut,
 } from '../brains/index.ts';
 import { isNamed, originOf } from '../core/addresses.ts';
+import { texts } from '../core/i18n.ts';
 import { ServiceError, type Language, type ServiceErrorCode } from '../core/types.ts';
 import { EARS } from '../ears/index.ts';
 import { keyFor, keyName, keyUnasked, variableOf, type Keyed } from './keys.ts';
@@ -29,6 +30,8 @@ export interface ServiceView {
   baseUrl: string;
   /** Everybody reaches it at another address. */
   ownAddress: boolean;
+  /** It hands each question on to another company. */
+  handsOn: boolean;
   models: string[];
 }
 
@@ -51,6 +54,7 @@ export interface Draft {
   baseUrl: string;
 }
 
+/** The words are in the person's language, unless they came from the service. */
 export type Problem = { code: ServiceErrorCode; words: string };
 
 export type ToSettings =
@@ -80,6 +84,8 @@ export interface SettingsHost {
   openApps(): Promise<string[]>;
   /** Something was changed. Resolves with false when the talk shortcut is taken. */
   apply(settings: Settings): Promise<boolean | null>;
+  /** The first model of all was chosen. Whoever did that may not know yet how one asks for something. */
+  begin(): void;
   practise(): void;
   /** What was changed counts, but only until OpenDive ends, because it could not be written to the disk. */
   unsaved(error: unknown): void;
@@ -190,7 +196,7 @@ export class SettingsWindow {
         try {
           this.page?.send({ do: 'models', service, baseUrl, models: await this.list(setup), problem: null });
         } catch (error) {
-          const problem = problemOf(error);
+          const problem = this.problemOf(error);
           // It got no key, although there is one. Whether it takes that one shows when the person presses the button.
           if (problem.code === 'key' && setup.key === '') return;
           this.page?.send({ do: 'models', service, baseUrl, models: [], problem });
@@ -247,26 +253,30 @@ export class SettingsWindow {
       await this.show();
       this.page?.send({ do: 'checked', about, result, problem: null });
     } catch (error) {
-      if (!checking.signal.aborted) this.page?.send({ do: 'checked', about, result: null, problem: problemOf(error) });
+      if (!checking.signal.aborted) this.page?.send({ do: 'checked', about, result: null, problem: this.problemOf(error) });
     }
   }
 
+  private problemOf(error: unknown): Problem {
+    return { code: error instanceof ServiceError ? error.code : 'network', words: texts(this.host.language).details(error) };
+  }
+
   private use(brain: ChosenBrain): void {
+    const isFirst = this.store.settings.brain === null;
     this.doubtful = null;
     this.save(() => this.store.change({ brain }));
+    if (isFirst) this.host.begin();
   }
 }
 
-function describe(service: Keyed & Pick<ServiceInfo, 'name' | 'group' | 'keyPage'> & { models: ReadonlyArray<{ id: string }> }, kept: readonly string[]): ServiceView {
-  const { id, name, group, baseUrl, ownAddress = false } = service;
+function describe(service: Keyed & Pick<ServiceInfo, 'name' | 'group' | 'keyPage' | 'handsOn'> & { models: ReadonlyArray<{ id: string }> }, kept: readonly string[]): ServiceView {
+  const { id, name, group, baseUrl, ownAddress = false, handsOn = false } = service;
   const found = variableOf(service);
   return {
-    id, name, group, baseUrl, ownAddress, models: service.models.map((model) => model.id),
+    id, name, group, baseUrl, ownAddress, handsOn, models: service.models.map((model) => model.id),
     keptFor: ownAddress ? kept.filter((one) => one.startsWith(`${id} `)).map((one) => one.slice(id.length + 1)) : kept.includes(id) ? [originOf(baseUrl)] : [],
     key: found ? { variable: found } : service.keyPage ? 'missing' : 'not needed',
     variable: service.variables[0] ?? null, keyPage: service.keyPage !== null,
   };
 }
 
-const problemOf = (error: unknown): Problem =>
-  error instanceof ServiceError ? { code: error.code, words: error.message } : { code: 'network', words: error instanceof Error ? error.message : String(error) };

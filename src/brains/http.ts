@@ -7,11 +7,12 @@
 
 import { withProtocol } from '../core/addresses.ts';
 import { realClock } from '../core/clock.ts';
-import { ServiceError, type ServiceErrorCode } from '../core/types.ts';
+import { texts } from '../core/i18n.ts';
+import { ServiceError, type Hint, type ServiceErrorCode } from '../core/types.ts';
 
 /** Who is asked, with which key and for which model. */
 export interface Endpoint {
-  /** For messages: 'OpenAI', or 'The server at localhost:11434'. */
+  /** For messages: 'OpenAI', or 'localhost:11434'. */
   name: string;
   baseUrl: string;
   key: string;
@@ -78,7 +79,7 @@ export function endpoint(service: Reachable, setup: { key: string; model?: strin
   const baseUrl = service.path && URL.parse(address)?.pathname === '/' ? address + service.path : address;
   const key = setup.key.trim();
   return {
-    name: service.keyPage ? service.name : `The server at ${URL.parse(baseUrl)?.host ?? baseUrl}`,
+    name: (service.keyPage ? '' : URL.parse(baseUrl)?.host) || service.name,
     baseUrl,
     key,
     keyPage: service.keyPage,
@@ -135,10 +136,10 @@ export async function* send(question: Question, to: Endpoint, signal: AbortSigna
     if (error instanceof ServiceError) throw error;
     if (connected) throw brokenOff(to);
     const { cause } = error as { cause?: { code?: string } };
-    const hint = to.keyPage ? 'Is this computer online?' : 'Is it running?';
+    const noLine = advice('network', to, to.keyPage ? 'offline' : 'not-running', cause?.code);
     // A server at home that is not running will not run in a second either.
-    const passing = to.keyPage !== null || cause?.code !== 'ECONNREFUSED';
-    throw new ServiceError('network', `${to.name} cannot be reached (${cause?.code ?? 'no connection'}). ${hint}`, null, passing);
+    noLine.passing = to.keyPage !== null || cause?.code !== 'ECONNREFUSED';
+    throw noLine;
   } finally {
     clearTimeout(timer);
   }
@@ -176,17 +177,17 @@ export function understand<Said, Answer>(json: string, to: Endpoint, read: (said
   try {
     return read(JSON.parse(json));
   } catch (error) {
-    throw error instanceof ServiceError ? error : trouble('network', to, 'what it sent cannot be read');
+    throw error instanceof ServiceError ? error : advice('network', to, 'unreadable');
   }
 }
 
 /** These would fail anyway, but with a message that quotes the key or helps nobody. */
 function checkSetup(to: Endpoint): void {
-  if (!/^https?:$/.test(URL.parse(to.baseUrl)?.protocol ?? '') || to.baseUrl.includes('{')) {
-    throw new ServiceError('request', to.baseUrl === '' || to.baseUrl.includes('{') ? `${to.name} needs your own address` : 'The address of the server has to begin with http:// or https://');
-  }
-  if (to.key === '' && to.keyPage) throw new ServiceError('key', `${to.name} needs a key. You get one at ${to.keyPage}`);
-  if (/[^\x21-\x7e]/.test(to.key)) throw new ServiceError('key', `The key for ${to.name} has characters in it that no key has. Copy it again`);
+  // A service has told the person where it is. Of a server of their own they have to know that themselves.
+  if (to.keyPage && (to.baseUrl === '' || to.baseUrl.includes('{'))) throw advice('request', to, 'needs-address');
+  if (!/^https?:$/.test(URL.parse(to.baseUrl)?.protocol ?? '')) throw advice('request', to, 'no-address');
+  if (to.key === '' && to.keyPage) throw advice('key', to, 'needs-key', to.keyPage);
+  if (/[^\x21-\x7e]/.test(to.key)) throw advice('key', to, 'broken-key');
 }
 
 // ───────────────────────────── what went wrong ─────────────────────────────
@@ -200,8 +201,9 @@ export class Complaint extends ServiceError {
   readonly noRoom: boolean;
   /** At home nobody comes to repair what breaks down with every try, and each one may load the model anew. */
   readonly staysBroken: boolean;
-  constructor({ code, message, retryAfter }: ServiceError, said: string, status: number, isHome: boolean) {
+  constructor({ code, message, retryAfter, details }: ServiceError, said: string, status: number, isHome: boolean) {
     super(code, message, retryAfter);
+    this.details = details;
     this.said = said;
     this.noRoom = NO_ROOM.test(said);
     this.staysBroken = isHome && status === BROKE_DOWN;
@@ -213,7 +215,9 @@ export class Complaint extends ServiceError {
 /** The line is open, but nothing comes. A model may be thinking all the time, and the service does not say so. */
 export class Silence extends ServiceError {
   constructor(to: Endpoint, ms: number) {
-    super('network', trouble('network', to, `nothing came for ${Math.round(ms / 1000)} seconds`).message, null, to.keyPage !== null);
+    const { message, details } = advice('network', to, 'silent', String(Math.round(ms / 1000)));
+    super('network', message, null, to.keyPage !== null);
+    this.details = details;
     this.taken = true;
   }
 }
@@ -221,8 +225,16 @@ export class Silence extends ServiceError {
 /** The model only reads. It can still work, with the screen as text. */
 export class NoPictures extends ServiceError {
   constructor(to: Endpoint) {
-    super('model', `${to.model} cannot look at pictures`);
+    const { message, details } = advice('request', { name: to.model }, 'only-reads');
+    super('request', message);
+    this.details = details;
   }
+}
+
+/** An error we know something about that helps. */
+function advice(code: ServiceErrorCode, { name: who }: Pick<Endpoint, 'name'>, is: Hint['is'], more = ''): ServiceError {
+  const details: Hint = { is, who, more };
+  return Object.assign(new ServiceError(code, texts('en').hint(details)), { details });
 }
 
 /** An error in our words, with some of the service's behind them. */
@@ -237,13 +249,14 @@ export function trouble(code: ServiceErrorCode, to: Endpoint, words = '', retryA
     request: 'did not accept the request',
   }[code];
   const quoted = withoutKey(words, to).replace(/\s+/g, ' ').trim().slice(0, 300);
-  return new ServiceError(code, `${to.name} ${what}${quoted === '' ? '' : `: ${quoted}`}`, retryAfter);
+  const error = new ServiceError(code, `${to.name} ${what}${quoted === '' ? '' : `: ${quoted}`}`, retryAfter);
+  return Object.assign(error, { details: quoted === '' ? '' : `${to.name}: ${quoted}` });
 }
 
 /** Some services repeat the key in their complaint. A very short one is made up for a server at home, and stands in the middle of other words. */
 const withoutKey = (words: string, { key }: Endpoint): string => (key.length < 8 ? words : words.replaceAll(key, '(key)'));
 
-export const brokenOff = (to: Endpoint): ServiceError => Object.assign(trouble('network', to, 'it broke off in the middle'), { taken: true });
+export const brokenOff = (to: Endpoint): ServiceError => Object.assign(advice('network', to, 'broken-off'), { taken: true });
 
 /**
  * Names that tell more than the status does. Each service puts them in another
@@ -287,17 +300,14 @@ function inOurWords(text: string, words: string, status: number, to: Endpoint, r
   const kind = status === 402 && wait !== null ? 'busy' : NAMES.find(([, names]) => names.test(text))?.[0] ?? kindOf(status);
   if (kind === 'key' && status !== 403) {
     // Quoting the service is no option: some repeat a part of the key.
-    return trouble(kind, to, to.keyPage ? `check it, or make a new one at ${to.keyPage}` : to.key === '' ? 'there is none' : 'check it');
+    return to.key === '' ? advice(kind, to, 'needs-key') : advice(kind, to, 'check-key', to.keyPage ?? '');
   }
   // Whoever has no such model says so. Whoever does not say so has nothing at all at this address, unless we know the address.
   if (kind === 'model' && to.ownAddress && !/model|endpoints|deployment/i.test(text)) {
-    return trouble('request', to, `there is nothing at this address${to.makesRoom ? '' : '. Many of them end with /v1'}`);
+    return advice('request', to, 'nothing-there', to.makesRoom ? '' : '/v1');
   }
-  if (kind === 'request' && NO_ROOM.test(text)) {
-    if (to.keyPage) return trouble(kind, to, 'the screen does not fit into this model. It needs a context of 16,000 tokens');
-    // Ollama was told how much room to make, so nobody could start it any better.
-    return trouble(kind, to, to.makesRoom ? 'there is more text on this screen than the model can read at once' : 'the screen does not fit into the model. Start it with a context of at least 16,384 tokens');
-  }
+  // Ollama was told how much room to make, so nobody could start it any better.
+  if (kind === 'request' && NO_ROOM.test(text)) return advice(kind, to, to.keyPage ? 'small-model' : to.makesRoom ? 'long-screen' : 'small-room');
   // An error page made for browsers says less than its number.
   const helpful = words.trim() !== '' && !/^\s*</.test(words);
   return trouble(kind, to, helpful ? words : response ? `status ${status}` : '', wait, status);

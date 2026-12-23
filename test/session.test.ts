@@ -848,7 +848,7 @@ describe('the person at the computer', () => {
     const outcome = await running;
     assert.equal(outcome.state, 'done');
     assert.match(told(2), /the person used the computer themselves/);
-    assert.match(told(2), /cut short by the person/);
+    assert.match(told(2), /=> cut short by the person, and perhaps done already\./);
   });
 
   test('a step that was over when they stepped in is not said to be undone', async () => {

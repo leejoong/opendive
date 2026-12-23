@@ -3,6 +3,7 @@
  * wrong. It offers `window.desk` to the program that shows it.
  */
 
+import { languageFor } from '../../core/i18n.ts';
 import { calculator } from './calculator.ts';
 import { files } from './files.ts';
 import { mail } from './mail.ts';
@@ -34,7 +35,7 @@ declare global {
   interface Window { desk: DeskPage }
 }
 
-const language = new URLSearchParams(location.search).get('language') === 'ko' ? 'ko' : 'en';
+const language = languageFor(new URLSearchParams(location.search).get('language'));
 const desk = new Desk(language, { notes, mail, files, settings, shop, calculator });
 const { words } = desk;
 document.documentElement.lang = language;

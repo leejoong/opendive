@@ -33,6 +33,8 @@ export interface ServiceInfo {
   baseUrl: string;
   /** Everybody reaches it at another address: that of an account, a region or a machine of their own. */
   ownAddress?: boolean;
+  /** It hands each question on to another company, which runs the model. */
+  handsOn?: boolean;
   /** What follows the name of the machine, for people who type only that. */
   path?: string;
   /** Environment variables people usually keep the key in. */
@@ -238,7 +240,7 @@ export const SERVICES: readonly ServiceInfo[] = [
 
   // ───────────────────────────── hosts of open models ─────────────────────────────
   {
-    id: 'openrouter', name: 'OpenRouter', group: 'hosts', protocol: 'chat', baseUrl: 'https://openrouter.ai/api/v1',
+    id: 'openrouter', name: 'OpenRouter', group: 'hosts', protocol: 'chat', baseUrl: 'https://openrouter.ai/api/v1', handsOn: true,
     variables: ['OPENROUTER_API_KEY'], keyPage: 'https://openrouter.ai/keys', list: '/models?endpoints=/api/v1/chat/completions',
     calm: REASONING, picture: { detail: 'high' },
     // The quickest of the companies behind it, and only those that do not keep what they get.
@@ -286,7 +288,7 @@ export const SERVICES: readonly ServiceInfo[] = [
     models: [model('nvidia/NVIDIA-Nemotron-3.5-Super-VL', 0.15, 0.5), model('Qwen/Qwen3.5-9B', 0.17, 0.25), model('deepseek-ai/DeepSeek-V4.1-Flash-1214', 0.24, 0.96)],
   },
   {
-    id: 'huggingface', name: 'Hugging Face', group: 'hosts', protocol: 'chat', baseUrl: 'https://router.huggingface.co/v1',
+    id: 'huggingface', name: 'Hugging Face', group: 'hosts', protocol: 'chat', baseUrl: 'https://router.huggingface.co/v1', handsOn: true,
     variables: ['HF_TOKEN'], keyPage: 'https://huggingface.co/settings/tokens', calm: EFFORT, fields: COUNT,
     models: [
       model('nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-BF16:deepinfra', 0.15, 0.5), model('google/gemma-4-26B-A4B-it:coreweave', 0.1, 0.3),
@@ -299,7 +301,7 @@ export const SERVICES: readonly ServiceInfo[] = [
     models: [model('qwen/qwen4-35b-a3b'), model('nvidia/nemotron-3.5-super-vl-120b-a12b'), model('nvidia/nemotron-3.5-lightning-30b-a3b')],
   },
   {
-    id: 'vercel', name: 'Vercel AI Gateway', group: 'hosts', protocol: 'chat', baseUrl: 'https://ai-gateway.vercel.sh/v1',
+    id: 'vercel', name: 'Vercel AI Gateway', group: 'hosts', protocol: 'chat', baseUrl: 'https://ai-gateway.vercel.sh/v1', handsOn: true,
     variables: ['AI_GATEWAY_API_KEY'], keyPage: 'https://vercel.com/d?to=%2F%5Bteam%5D%2F%7E%2Fai-gateway%2Fapi-keys', calm: REASONING, picture: { detail: 'high' },
     models: [model('alibaba/qwen4-35b-a3b', 0.06, 0.36), model('openai/gpt-6-luna', 0.1, 0.5), model('anthropic/claude-haiku-5.5', 0.1, 0.5), model('nvidia/nemotron-3.5-super-vl', 0.2, 0.5)],
   },

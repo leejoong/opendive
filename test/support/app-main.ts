@@ -121,9 +121,12 @@ const answers = {
       const target = document.querySelector(${JSON.stringify(selector)});
       target.scrollIntoView({ block: 'center' });
       const { x, y, width, height } = target.getBoundingClientRect();
+      window.isPressed = new Promise((done) => { addEventListener('mouseup', () => setTimeout(done), { once: true, capture: true }); });
       return { x: Math.round(x + width / 2), y: Math.round(y + height / 2) };
     })()`) as { x: number; y: number };
     for (const type of ['mouseDown', 'mouseUp'] as const) window.webContents.sendInputEvent({ type, ...at, button: 'left', clickCount: 1 });
+    // Text takes another way into the page than a press, and could be there first.
+    await window.webContents.executeJavaScript('window.isPressed');
   },
   /** What Alt+F4 and the cross in the corner do. */
   closeWindow: (part: Part) => windowOf(part)?.close(),
@@ -135,6 +138,7 @@ const answers = {
   brought: () => front.brought,
   later: (ms: number) => { ahead += ms; },
   spelling: () => BrowserWindow.getAllWindows().flatMap(({ webContents }) => webContents.session.getSpellCheckerLanguages()),
+  again: (flags: string[]) => { app.emit('second-instance', {}, [process.argv[0]!, main, ...flags]); },
   /** As often as an impatient person clicks. */
   quit: (times: number) => { for (let i = 0; i < times; i++) app.quit(); },
 } satisfies Record<AppQuestion['call'], (...args: any[]) => unknown>;

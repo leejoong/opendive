@@ -3,9 +3,9 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { app, dialog, Menu, nativeTheme, safeStorage, Tray } from 'electron';
-import { makeBrain, SERVICES } from '../brains/index.ts';
+import { makeBrain, SERVICES, type ServiceInfo } from '../brains/index.ts';
 import { demoRequests, makeScriptedBrain } from '../brains/scripted.ts';
-import { texts } from '../core/i18n.ts';
+import { languageFor, texts } from '../core/i18n.ts';
 import { readable } from '../core/keys.ts';
 import type { Brain, Ears } from '../core/types.ts';
 import { EARS, makeEars } from '../ears/index.ts';
@@ -26,7 +26,7 @@ const wants = (flag: string, argv: readonly string[] = process.argv): boolean =>
 
 function defaults(): Settings {
   return {
-    language: app.getPreferredSystemLanguages()[0]?.startsWith('ko') ? 'ko' : 'en',
+    language: languageFor(app.getPreferredSystemLanguages()[0]),
     brain: null,
     ears: null,
     talk: ['ctrl', 'alt', 'space'],
@@ -49,13 +49,16 @@ async function start(): Promise<void> {
   let conversation: Conversation;
   let satDownAt = 0;
   let quitting = false;
+  /** Whether the talk shortcut works. Another program may have been faster. */
+  let hasShortcut = false;
   /** What was in use when somebody asked for a demo without a model. A model they have picked since then is meant to be seen. */
   let demoInsteadOf: ChosenBrain | null = null;
 
+  /** That of the model in use. A newer or an older OpenDive may have known other services. */
+  const serviceInUse = (): ServiceInfo | undefined => SERVICES.find(({ id }) => id === store.settings.brain?.service);
   const brain = (): Brain | null => {
     const chosen = store.settings.brain;
-    // A newer or an older OpenDive may have known other services.
-    const service = SERVICES.find(({ id }) => id === chosen?.service);
+    const service = serviceInUse();
     if (!desk.real && (!service || chosen === demoInsteadOf)) return makeScriptedBrain(language);
     if (!chosen || !service) return null;
     return makeBrain({ ...chosen, key: keyFor(store, service, chosen.baseUrl) }, {
@@ -81,6 +84,7 @@ async function start(): Promise<void> {
 
   const settings = new SettingsWindow(store, {
     language, openApps: () => desk.openApps(), apply: () => apply(),
+    begin: () => { if (desk.real) greet(); },
     practise: () => void practise(store.settings.brain),
     unsaved: (error) => conversation.tell(t.bar.unsaved(error), { isLasting: true }),
     trouble: (error) => trouble(error),
@@ -113,7 +117,8 @@ async function start(): Promise<void> {
       app.relaunch({ args: [...process.argv.slice(1).filter((arg) => arg !== '--settings'), '--settings'] });
       app.quit();
     }
-    return desk.apply(store.settings);
+    hasShortcut = await desk.apply(store.settings);
+    return hasShortcut;
   };
 
   const sitDownAt = async (next: Desk): Promise<void> => {
@@ -136,7 +141,14 @@ async function start(): Promise<void> {
       // Whoever has closed the practice desk knows what has ended.
       else void move(newHands, next.real ? t.bar.handsEnded : '');
     });
-    if (!await next.apply(store.settings)) conversation.tell(t.bar.shortcutTaken(readable(store.settings.talk)), { inSettings: true });
+    hasShortcut = await next.apply(store.settings);
+    if (!hasShortcut) conversation.tell(t.bar.shortcutTaken(readable(store.settings.talk)), { inSettings: true });
+  };
+  /** Nobody should have to guess what comes next. On the real desk there is nothing else to be seen of OpenDive. */
+  const greet = (): void => {
+    if (!desk.real) conversation.askForKeyboard();
+    else if (!serviceInUse()) void settings.open();
+    else if (hasShortcut) conversation.tell(t.bar.ready(readable(store.settings.talk), ears() !== null));
   };
   /** Without them there is nothing OpenDive could still do here. */
   const newHands = (): Promise<Desk> => windowsDesk(store.settings).catch((error: unknown) => {
@@ -159,6 +171,8 @@ async function start(): Promise<void> {
       await old.close();
       await sitDownAt(next);
       if (isCut && why !== '') conversation.tell(why, { isLasting: true });
+      // Whoever has closed the practice desk is at the real one from now on.
+      else if (next.real && !old.real) greet();
     }).catch(trouble).finally(() => { isMoving = false; });
     return moved;
   };
@@ -188,7 +202,7 @@ async function start(): Promise<void> {
 
   app.on('second-instance', (_event, argv) => {
     if (wants('practice', argv)) void practise();
-    else if (wants('settings', argv)) void settings.open();
+    else if (wants('settings', argv) || !serviceInUse()) void settings.open();
     else ask();
   });
 
@@ -201,8 +215,8 @@ async function start(): Promise<void> {
     void Promise.race([tidyUp, sleep(LONGEST_TIDYING_MS)]).catch(console.error).finally(() => app.exit());
   });
 
-  if (wants('settings') || (desk!.real && !brain())) await settings.open();
-  else if (!desk!.real) conversation!.askForKeyboard();
+  if (wants('settings')) await settings.open();
+  else greet();
 }
 
 /** Dark on a light task bar, light on a dark one. */

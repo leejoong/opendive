@@ -101,6 +101,7 @@ export function makeScriptedBrain(language: Language): Brain {
   };
 
   return {
+    id: 'script',
     label: lines.label,
     sees: false,
     measure: 'thousand',

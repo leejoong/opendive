@@ -58,7 +58,9 @@ export type FromBar =
   | { do: 'close' }
   /** The mouse is over the bar, or left it. */
   | { do: 'hover'; on: boolean }
-  | { do: 'settings' };
+  | { do: 'settings' }
+  /** The person has something else to ask for. */
+  | { do: 'ask' };
 
 /** Places are fractions of the overlay. */
 export type ToOverlay =

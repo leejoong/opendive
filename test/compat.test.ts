@@ -123,7 +123,7 @@ describe('a server that does not take everything', () => {
     ]) {
       service.asked = [];
       service.rule = () => complaint(400, said);
-      assert.match((await failure(answer())).message, /does not fit into the model\. Start it with a context of at least 16,384 tokens$/, JSON.stringify(said));
+      assert.match((await failure(answer())).message, /does not fit into the model\. Load it again with a context of at least 16,384 tokens\.$/, JSON.stringify(said));
       assert.equal(service.asked.length, 1, 'without its other fields the screen would be just as long');
     }
   });
@@ -367,8 +367,8 @@ test('a model that a service does not have is not taken for a wrong address', as
     ['azure', complaint(404, { error: { code: 'DeploymentNotFound', message: 'The API deployment for this resource does not exist.' } }), 'model', /has no model "some-model": The API deployment/],
     ['nvidia', plain('404 page not found'), 'model', /NVIDIA.* has no model "some-model"/],
     ['nvidia', complaint(404, { status: 404, title: 'Not Found', detail: "Function '9b96341b': Not found for account 'abc'" }), 'model', /has no model "some-model"/],
-    ['custom', plain('404 page not found'), 'request', /there is nothing at this address/],
-    ['azure', plain('Resource not found'), 'request', /there is nothing at this address/],
+    ['custom', plain('404 page not found'), 'request', /^There is nothing at this address/],
+    ['azure', plain('Resource not found'), 'request', /^There is nothing at this address/],
   ] as const) {
     service.replies = [reply];
     const error = await failure(answer({ service: id }));
@@ -479,7 +479,7 @@ describe('a model on this computer', () => {
 
   test('is only told to be started with more room when somebody can do that', async () => {
     service.rule = () => complaint(400, { error: 'the request exceeds the available context size, try increasing it' });
-    assert.match((await failure(answer())).message, /Start it with a context of at least 16,384 tokens/);
+    assert.match((await failure(answer())).message, /Load it again with a context of at least 16,384 tokens/);
     assert.match((await failure(answer({ service: 'ollama', baseUrl: service.url }))).message, /more text on this screen than the model can read/);
   });
 
@@ -541,8 +541,8 @@ describe('an address', () => {
   });
 
   test('that is still missing is asked for', async () => {
-    assert.match((await failure(answer({ service: 'azure', baseUrl: '' }))).message, /Azure OpenAI needs your own address/);
-    assert.match((await failure(answer({ service: 'cloudflare', baseUrl: '' }))).message, /needs your own address/);
+    assert.match((await failure(answer({ service: 'azure', baseUrl: '' }))).message, /Azure OpenAI needs the address/);
+    assert.match((await failure(answer({ service: 'cloudflare', baseUrl: '' }))).message, /needs the address/);
   });
 });
 
@@ -790,7 +790,10 @@ describe('a list of models', () => {
       { id: 'a', type: 'embeddings' }, { id: 'b', architecture: { output_modalities: ['image'] } }, { id: 'c', endpoints: ['/api/v1/embeddings'] },
       { name: 'models/d', supportedGenerationMethods: ['embedContent'] },
     ] }), []);
-    assert.deepEqual(await listed({ data: [{ id: 'too-small', context_length: 4096 }] }), [], 'it could not even hold the rules and a window');
+    const small = { id: 'too-small', context_length: 4096 };
+    assert.deepEqual((await listed({ data: [small, { id: 'm', context_length: 16384 }] })).map(({ id }) => id), ['m'], 'the other could not even hold the rules and a window');
+    // Whoever has only this one needs to hear why it cannot be used.
+    assert.deepEqual((await listed({ data: [small] })).map(({ id, cramped }) => [id, cramped]), [['too-small', true]]);
   });
 
   test('of a program on this computer tells what it passes on to others, and what cannot write', async () => {

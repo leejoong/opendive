@@ -1,7 +1,7 @@
 /** Starts Electron with a hidden practice desk and lets a test use it from outside. */
 
 import { spawn } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import type { BenchOptions, BenchResult } from '../../src/bench/run.ts';
@@ -54,10 +54,21 @@ export function electronPath(): string | null {
   }
 }
 
+/** Since 23.10, Ubuntu only lets a program build a sandbox when its helper belongs to root. */
+function hasNoSandbox(): boolean {
+  try {
+    const isRestricted = readFileSync('/proc/sys/kernel/apparmor_restrict_unprivileged_userns', 'utf8').trim() === '1';
+    return isRestricted && statSync(path.join(path.dirname(electronPath()!), 'chrome-sandbox')).uid !== 0;
+  } catch {
+    return false;
+  }
+}
+
 /** Why the desk cannot be opened here, or false when it can. Made for the `skip` option of a test. */
 export const cannotOpen: string | false = electronPath() === null ? 'Electron is not here yet, get it with: npx install-electron'
   : process.platform === 'linux' && !process.env.DISPLAY && !process.env.WAYLAND_DISPLAY ? 'Electron needs a display on Linux, use xvfb-run'
-    : false;
+    : hasNoSandbox() ? 'Ubuntu does not let Electron build its sandbox yet, CONTRIBUTING.md says how to change that'
+      : false;
 
 export interface Desks {
   /** The desk in this language, opened at the first call. The one for people is a common window, kept off the screen. */

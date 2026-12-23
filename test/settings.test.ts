@@ -25,6 +25,8 @@ let window: InstanceType<typeof SettingsWindow>;
 let page: FakePage;
 let troubles: unknown[];
 let unsaved: unknown[];
+/** How often the person was told how one begins. */
+let greetings: number;
 /** What the desk was told to hide, each time that something was changed. */
 let hidden: string[][];
 
@@ -36,9 +38,10 @@ beforeEach(async () => {
   canLock = true;
   troubles = [];
   unsaved = [];
+  greetings = 0;
   hidden = [];
   store = new Store(folder, { isEncryptionAvailable: () => canLock, encryptString: (text) => Buffer.from(text), decryptString: String }, defaults);
-  window = new SettingsWindow(store, { language: 'en', openApps: async () => ['editor.exe'], apply: async (settings) => { hidden.push(settings.hidden); return true; }, practise: () => {}, unsaved: (error) => unsaved.push(error), trouble: (error) => troubles.push(error) });
+  window = new SettingsWindow(store, { language: 'en', openApps: async () => ['editor.exe'], apply: async (settings) => { hidden.push(settings.hidden); return true; }, begin: () => { greetings++; }, practise: () => {}, unsaved: (error) => unsaved.push(error), trouble: (error) => troubles.push(error) });
   await window.open();
   page = pages.at(-1)!;
 });
@@ -126,9 +129,9 @@ describe('a model', () => {
     assert.equal(store.settings.brain, null);
     // Another name was typed meanwhile.
     await ask({ do: 'use-anyway', about: at(service, 'strong') }, 'show');
-    assert.equal(store.settings.brain, null);
+    assert.deepEqual([store.settings.brain, greetings], [null, 0]);
     await ask({ do: 'use-anyway', about: at(service, 'weak') }, 'show');
-    assert.equal((store.settings as Settings).brain?.model, 'weak');
+    assert.deepEqual([(store.settings as Settings).brain?.model, greetings], ['weak', 1]);
   });
 
   test('whose test was called off does not get into use', async () => {
@@ -154,6 +157,7 @@ describe('a model', () => {
       await ask({ do: 'use-anyway', about }, 'show');
       assert.deepEqual([store.settings.brain?.model, store.settings.brain?.away], [model, true]);
     }
+    assert.equal(greetings, 1, 'whoever only takes another model knows how it goes');
   });
 
   test('of a program that has none yet is an empty list and no problem', async () => {

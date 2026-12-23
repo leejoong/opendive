@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { texts, withParticle, type Texts } from '../src/core/i18n.ts';
+import { languageFor, texts, withParticle, type Texts } from '../src/core/i18n.ts';
 import { instant } from '../src/core/instant.ts';
-import { ServiceError, type BodyErrorCode, type EndReason, type Outcome, type ProofLevel, type Reason, type ServiceErrorCode, type Step, type StepRecord, type Target } from '../src/core/types.ts';
+import { ServiceError, type BodyErrorCode, type EndReason, type Hint, type Outcome, type ProofLevel, type Reason, type ServiceErrorCode, type Step, type StepRecord, type Target } from '../src/core/types.ts';
 
 const [en, ko] = [texts('en'), texts('ko')];
 const HERE: Target = { by: 'spot', spot: { x: 0.5, y: 0.5 } };
@@ -19,6 +19,10 @@ const FAILURES = Object.keys({
 const ENDS = Object.keys({
   turns: 0, dollars: 0, 'no-effect': 0, circles: 0, declined: 0, unseen: 0, unanswered: 0, silent: 0, body: 0, key: 0, quota: 0, model: 0, busy: 0, network: 0, refused: 0, request: 0,
 } satisfies Record<EndReason, 0>) as EndReason[];
+const HINTS = Object.keys({
+  offline: 0, 'not-running': 0, 'needs-address': 0, 'no-address': 0, 'nothing-there': 0, 'needs-key': 0, 'check-key': 0, 'broken-key': 0,
+  silent: 0, 'broken-off': 0, unreadable: 0, 'only-reads': 0, 'small-model': 0, 'small-room': 0, 'long-screen': 0,
+} satisfies Record<Hint['is'], 0>) as Array<Hint['is']>;
 
 const careful = false;
 const click = (label: string, more: Partial<Extract<Step, { do: 'click' }>> = {}): Step => ({ do: 'click', at: HERE, button: 'left', count: 1, mods: [], label, careful, ...more });
@@ -116,9 +120,17 @@ test('the end says what came of it, and what it took', () => {
 });
 
 test('an end nobody wished for says why, and where to go from here', () => {
-  const said = 'Example AI has no model "x"';
-  assert.deepEqual(en.ending(outcome({ state: 'failed', why: 'model', text: said, steps: steps(2) })), { text: 'The service does not have this model.', detail: said, inSettings: true });
-  assert.equal(en.ending(outcome({ state: 'failed', why: 'request', text: 'x'.repeat(500) })).detail.length, 200);
+  const said = 'Example AI: there is no "x"';
+  const error = Object.assign(new ServiceError('model', 'Example AI has no model "x": there is no "x"'), { details: said });
+  const failed = (more: Partial<Outcome>): Outcome => outcome({ state: 'failed', why: 'model', text: 'for those who look for the fault', steps: steps(2), ...more });
+  assert.deepEqual(en.ending(failed({ error })), { text: 'The service does not have this model.', detail: said, inSettings: true });
+  assert.equal(ko.ending(failed({ error })).detail, said, 'a service speaks its own language');
+  assert.equal(en.ending(failed({ error: new Error('x'.repeat(500)) })).detail.length, 200);
+  assert.equal(en.ending(failed({ error: Object.assign(new ServiceError('busy', 'Example AI is busy'), { details: '' }) })).detail, '2 steps · 3.2 s', 'it said nothing that would help');
+  // What OpenDive knows itself, it says in the language of the person.
+  const details: Hint = { is: 'small-room', who: 'localhost:8080', more: '' };
+  assert.match(en.ending(failed({ error: Object.assign(new ServiceError('request', 'no room'), { details }) })).detail, /^The screen does not fit into the model\. Load it again/);
+  assert.match(ko.ending(failed({ error: Object.assign(new ServiceError('request', 'no room'), { details }) })).detail, /^화면 내용이 모델에 다 들어가지 않아요\. .+16,384토큰/);
   // The proof is written for the model. A person who reads Korean has nothing from it.
   assert.deepEqual(ko.ending(outcome({ state: 'stuck', why: 'no-effect', text: 'nothing on the screen changed', steps: steps(3) })), {
     text: '같은 동작을 되풀이해도 변화가 없어서 멈췄어요.', detail: '3단계 · 3.2초', inSettings: false,
@@ -137,6 +149,12 @@ test('trouble with the microphone and the words has a reason', () => {
   assert.equal(en.bar.noMicrophone('AbortError'), 'The microphone does not work. (AbortError)');
   assert.equal(en.bar.notUnderstood(new ServiceError('key', 'whatever')), 'I could not write down what you said. The service did not accept the key.');
   assert.equal(en.bar.notUnderstood('whatever'), 'I could not write down what you said.');
+  const details: Hint = { is: 'needs-key', who: 'OpenAI', more: 'https://example.com/keys' };
+  assert.equal(ko.bar.notUnderstood(Object.assign(new ServiceError('key', 'whatever'), { details })), '말씀을 받아 적지 못했어요. OpenAI를 쓰려면 키가 필요해요. 여기서 만들 수 있어요: https://example.com/keys');
+});
+
+test('a person gets the language they speak, or English', () => {
+  assert.deepEqual(['ko', 'ko-KR', 'en-GB', 'de-DE', 'kok-IN', '', null, undefined].map(languageFor), ['ko', 'ko', 'en', 'en', 'en', 'en', 'en', 'en']);
 });
 
 test('the words on the buttons also work when they are spoken', () => {
@@ -153,10 +171,12 @@ test('the words on the buttons also work when they are spoken', () => {
 
 /** Every text there is, under the name of its place. */
 function everything(t: Texts): Map<string, string> {
-  const { talkHint, shortcutTaken, steps: soFar, noMicrophone, notUnderstood, unsaved, ...plain } = t.bar;
+  const { talkHint, ready, lastStep, shortcutTaken, steps: soFar, noMicrophone, notUnderstood, unsaved, ...plain } = t.bar;
   return new Map(Object.entries({
     ...plain, ...Object.fromEntries(Object.entries(t.tray).map(([name, text]) => [`tray ${name}`, text])),
-    talkHint: talkHint('F2'), shortcutTaken: shortcutTaken('F2'), 'steps 0': soFar(0), 'steps 1': soFar(1), 'steps 2': soFar(2),
+    talkHint: talkHint('F2'), 'ready to hear': ready('F2', true), 'ready to read': ready('F2', false), lastStep: lastStep(plain.leftUndone),
+    ...Object.fromEntries(HINTS.flatMap((is) => ['', '28'].map((more) => [`hint ${is} ${more}`, t.hint({ is, who: 'OpenDive', more })]))),
+    shortcutTaken: shortcutTaken('F2'), 'steps 0': soFar(0), 'steps 1': soFar(1), 'steps 2': soFar(2),
     ...Object.fromEntries(['NotAllowedError', 'NotFoundError', 'NotReadableError', 'AbortError'].map((problem) => [problem, noMicrophone(problem)])),
     notUnderstood: notUnderstood(null), unsaved: unsaved(28),
     ...Object.fromEntries(REASONS.flatMap((reason) => Object.entries(t.approval(reason)).map(([part, text]) => [`${part} ${reason}`, text]))),
@@ -176,7 +196,7 @@ test('each text exists in both languages, and in one voice', () => {
   for (const [place, text] of korean) {
     assert.match(text, /[가-힣]/, place);
     // Names stay as they are, everything else is translated.
-    assert.doesNotMatch(text.replace(/OpenDive|Windows|F2|AbortError/g, ''), /[A-Za-z]/, place);
+    assert.doesNotMatch(text.replace(/OpenDive|Windows|F2|AbortError|https?:/g, ''), /[A-Za-z]/, place);
     assert.doesNotMatch(text, /니다|니까|십시오|시오/, place);
     for (const sentence of text.match(/[^.?]+[.?]/g) ?? []) assert.match(sentence, /[요][.?]$/, place);
   }

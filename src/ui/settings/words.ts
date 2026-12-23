@@ -1,5 +1,7 @@
 /** What the settings page says. */
 
+import type { Language } from '../../core/types.ts';
+
 const en = {
   model: 'Model',
   intro: 'OpenDive sees and thinks with the help of an AI model. Which one should it use?',
@@ -7,6 +9,7 @@ const en = {
   choose: 'Choose…',
   groups: { commercial: 'Model makers', hosts: 'Hosts of open models', here: 'On this computer', china: 'In mainland China', other: 'Another server' },
   leaves: (name: string) => `Pictures of your screen and your requests go to ${name}.`,
+  leavesTwice: (name: string) => `Pictures of your screen and your requests go to ${name}, and from there to the company that runs the model.`,
   stays: 'Pictures of your screen and your requests stay on this computer.',
   passesOn: (name: string) => `This model does not run on this computer. ${name} sends pictures of your screen and your requests on.`,
   open: 'This address is not encrypted: anyone on the way can read along.',
@@ -24,6 +27,7 @@ const en = {
   modelName: 'Name of the model',
   reads: 'reads the screen as text',
   noneYet: (name: string) => `There is no model in ${name} yet. Get one there first.`,
+  cramped: 'There is a model, but it was loaded with too little room. Load it again with a context of at least 16,384 tokens.',
   elsewhere: 'runs elsewhere',
   check: 'Check and use',
   checkAgain: 'Check again',
@@ -57,7 +61,7 @@ const en = {
   aloud: 'Questions',
   readAloud: 'Read them aloud',
   hidden: 'Hidden apps',
-  hiddenMore: 'They are painted over before a picture leaves the computer, and OpenDive never touches them.',
+  hiddenMore: 'They are painted over before a picture leaves the computer. OpenDive opens one when you ask for it, but reads, presses and types nothing in it.',
   hide: 'Hide an open app…',
   show: (app: string) => `Stop hiding ${app}`,
   moving: 'Pace',
@@ -73,10 +77,11 @@ const ko: Words = {
   intro: 'OpenDive는 AI 모델의 도움을 받아 화면을 보고 생각해요. 어떤 모델을 쓸까요?',
   service: '서비스',
   choose: '고르세요',
-  groups: { commercial: '모델을 만드는 회사', hosts: '공개 모델을 빌려주는 곳', here: '이 컴퓨터', china: '중국 안에서 쓰는 주소', other: '다른 서버' },
-  leaves: (name) => `화면 그림과 요청을 ${name}에 보내요.`,
-  stays: '화면 그림과 요청이 이 컴퓨터 밖으로 나가지 않아요.',
-  passesOn: (name) => `이 컴퓨터에서 도는 모델이 아니에요. ${name}에서 화면 그림과 요청을 밖으로 보내요.`,
+  groups: { commercial: '모델을 만드는 회사', hosts: '공개 모델을 제공하는 서비스', here: '이 컴퓨터', china: '중국 본토용 서비스', other: '다른 서버' },
+  leaves: (name) => `화면 캡처와 요청을 ${name}에 보내요.`,
+  leavesTwice: (name) => `화면 캡처와 요청을 ${name}에 보내고, 거기서 다시 모델을 돌리는 회사로 넘어가요.`,
+  stays: '화면 캡처와 요청이 이 컴퓨터 밖으로 나가지 않아요.',
+  passesOn: (name) => `이 컴퓨터에서 도는 모델이 아니에요. ${name}에서 화면 캡처와 요청을 밖으로 보내요.`,
   open: '암호화되지 않은 주소라서 중간에서 누가 볼 수 있어요.',
   address: '주소',
   key: '키',
@@ -92,6 +97,7 @@ const ko: Words = {
   modelName: '모델 이름',
   reads: '화면을 글자로 읽음',
   noneYet: (name) => `${name}에 아직 모델이 없어요. 거기서 먼저 하나 받아 주세요.`,
+  cramped: '모델은 있는데 한 번에 읽을 수 있는 양이 너무 적어요. 컨텍스트 길이를 16,384토큰 이상으로 잡아 다시 불러와 주세요.',
   elsewhere: '다른 곳에서 돌아감',
   check: '확인하고 쓰기',
   checkAgain: '다시 확인하기',
@@ -102,13 +108,13 @@ const ko: Words = {
   result: {
     answers: '대답해요',
     firstWord: (seconds) => `첫 글자까지 ${seconds}초`,
-    follows: 'OpenDive가 알아듣는 말로 답해요',
-    strays: 'OpenDive가 알아듣는 말로 답하지 못해요',
+    follows: 'OpenDive가 알아듣는 형식으로 답해요',
+    strays: 'OpenDive가 알아듣는 형식으로 답하지 못해요',
     straysMore: '다른 말을 섞거나 할 일을 빠뜨려요. 부탁한 일을 대부분 해내지 못할 거예요.',
     sees: '화면을 볼 수 있어요',
     blind: '그림을 볼 수 없어요',
     lost: '화면을 보지만 누를 곳을 찾지 못해요',
-    asText: '그래서 화면에 있는 글자를 대신 읽어 줘요. 화면 읽기 프로그램이 읽을 수 있는 앱에서 쓸 수 있어요.',
+    asText: '그래서 화면 대신 창에 있는 글자와 버튼을 목록으로 보내요. 화면 읽기 프로그램이 읽을 수 있는 앱에서 쓸 수 있어요.',
     hits: '누를 곳을 잘 찾아요',
     misses: '누를 곳을 자주 놓쳐요',
     tries: (hits, tries) => `${tries}번 중 ${hits}번`,
@@ -116,8 +122,8 @@ const ko: Words = {
     looksAgain: '그래서 다 됐다고 알리기 전에 OpenDive가 화면을 한 번 더 확인해요.',
   },
   talking: '말하기',
-  hearing: '말 알아듣기',
-  off: '끄기',
+  hearing: '음성 인식',
+  off: '사용 안 함',
   recordings: (name) => `녹음한 말을 ${name}에 보내요. 마이크는 단축키를 누르고 있는 동안에만 켜져요.`,
   shortcut: '단축키',
   pressKeys: '새 단축키를 누르세요',
@@ -125,7 +131,7 @@ const ko: Words = {
   aloud: '질문',
   readAloud: '소리 내어 읽기',
   hidden: '숨길 앱',
-  hiddenMore: '화면 그림을 보내기 전에 가리고, OpenDive가 건드리지도 않아요.',
+  hiddenMore: '화면 캡처를 보내기 전에 가려요. 부탁하시면 열기는 하지만, 그 안의 내용을 읽거나 누르거나 입력하지는 않아요.',
   hide: '열려 있는 앱에서 고르기',
   show: (app) => `${app} 그만 숨기기`,
   moving: '속도',
@@ -134,4 +140,4 @@ const ko: Words = {
   language: '언어',
 };
 
-export const WORDS = { en, ko };
+export const WORDS: Record<Language, Words> = { en, ko };

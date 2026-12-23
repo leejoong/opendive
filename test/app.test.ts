@@ -88,6 +88,49 @@ describe('the whole app', { skip: cannotOpen, concurrency: false }, () => {
   });
 
   describe('away from the practice desk', { skip: process.platform !== 'win32' && 'only Windows has hands so far' }, () => {
+    const ready = /^Ready\. Press Ctrl\+Alt\+Space and type/;
+
+    test('says how to begin, also to whoever comes from the practice desk', async (context) => {
+      const app = startForReal(context);
+      await app.until('bar', '.text', ready);
+      await app.menu('practice');
+      await app.until('bar', '.examples button');
+      await app.closeWindow('practice');
+      await app.until('bar', '.text', ready);
+      await endWell(app);
+    });
+
+    test('says so too when the first model has been found', async (context) => {
+      const service = new FakeService();
+      await service.start();
+      context.after(() => service.stop());
+      service.rule = withoutEyes;
+      const app = new BoxedApp(context, { language: 'en' });
+      await app.until('settings', '#service');
+      await pick(app, '#service', 'custom');
+      await pick(app, '#address', service.url);
+      await app.until('settings', '#who-sees', /go to 127\.0\.0\.1/);
+      await pick(app, '#model', 'little-reader', 'input');
+      await app.click('settings', 'button.strong');
+      await app.until('bar', '.text', ready);
+      await endWell(app);
+    });
+
+    test('whoever has no model yet comes to the settings, however they start it', async (context) => {
+      const app = start(context);
+      await app.until('bar', '.examples button');
+      const settingsAreGone = async (): Promise<boolean> => await app.page('settings', '1').catch(() => null) !== 1;
+      assert.equal(await settingsAreGone(), true);
+      await app.again();
+      await app.until('settings', '#service');
+      await app.closeWindow('settings');
+      await app.untilTrue(settingsAreGone);
+      await app.closeWindow('practice');
+      await app.until('settings', '#service');
+      assert.equal(await app.hands(), 1);
+      await endWell(app);
+    });
+
     test('a click while one desk takes the place of another means the new one', async (context) => {
       const app = startForReal(context);
       await app.untilTrue(async () => await app.hands() === 1);
@@ -198,6 +241,7 @@ describe('the whole app', { skip: cannotOpen, concurrency: false }, () => {
     await app.until('settings', '#key-openai:enabled');
     await app.press('settings', '#key-openai');
     await app.type('settings', 'made-up-key');
+    await app.untilTrue(async () => await app.page('settings', 'document.querySelector("#key-openai").value') === 'made-up-key', 'the key is not in its field');
     await app.closeWindow('settings');
     await app.untilTrue(async () => await app.page('settings', '1').catch(() => null) !== 1, 'the settings are still open');
     await app.menu('settings');
@@ -272,6 +316,29 @@ describe('the whole app', { skip: cannotOpen, concurrency: false }, () => {
       await pick(app, '#service', 'ollama');
       await pick(app, '#address', service.url);
       assert.equal(await app.until('settings', '#model-hint', /./), 'There is no model in Ollama yet. Get one there first.');
+      await endWell(app);
+    });
+
+    test('what is there does better than a suggestion that is not, and a choice stays', async (context) => {
+      let models: object[] = [{ name: 'cramped', details: { context_length: 4096 } }];
+      service.rule = () => ({ headers: { 'content-type': 'application/json' }, parts: [JSON.stringify({ models })] });
+      const app = start(context, {}, '--settings');
+      const model = (): Promise<string> => app.page('settings', 'document.querySelector("#model").value');
+      await app.until('settings', '#service');
+      await pick(app, '#service', 'ollama');
+      await pick(app, '#address', service.url);
+      await app.until('settings', '#model-hint', /loaded with too little room/);
+      assert.equal(await model(), 'qwen3.5:4b');
+      models = [{ name: 'llama3.2:3b' }, { name: 'far-away', remote_host: 'https://ollama.com' }, { name: 'qwen3.5:9b' }];
+      await pick(app, '#address', service.url);
+      await app.untilTrue(async () => await model() === 'qwen3.5:9b', 'the other suggestion is not taken');
+      models = [{ name: 'far-away', remote_host: 'https://ollama.com' }, { name: 'llama3.2:3b' }, { name: 'watcher', capabilities: ['completion', 'vision'] }];
+      await pick(app, '#address', service.url);
+      await app.untilTrue(async () => await model() === 'watcher', 'one that sees is not taken');
+      await pick(app, '#model', 'my-own', 'input');
+      await pick(app, '#address', service.url);
+      await app.until('settings', '#models option[value="watcher"]', /(?:)/);
+      assert.equal(await model(), 'my-own');
       await endWell(app);
     });
 

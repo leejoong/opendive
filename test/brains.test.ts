@@ -387,7 +387,7 @@ type Mishap = [what: string, reply: Reply, code: ServiceErrorCode, words: RegExp
 const MISHAPS: Record<Service, Mishap[]> = {
   openai: [
     ['a wrong key', complaint(401, { error: { message: `Incorrect API key provided: ${KEY.slice(0, 8)}***${KEY.slice(-4)}.`, type: 'invalid_request_error', code: 'invalid_api_key' } }),
-      'key', /^OpenAI did not accept the key: check it, or make a new one at https:\/\/platform\.openai\.com\/\S+$/],
+      'key', /^Check the key for OpenAI, or make a new one at https:\/\/platform\.openai\.com\/\S+$/],
     ['a country it does not serve', complaint(403, { error: { message: 'Country, region, or territory not supported', code: 'unsupported_country_region_territory' } }), 'key', /: Country, region/],
     ['no credit', complaint(429, { error: { message: 'You exceeded your current quota.', type: 'insufficient_quota', code: 'insufficient_quota' } }), 'quota', /no credit left.*: You exceeded/],
     ['a spending limit', complaint(429, { error: { message: 'Limit.', code: 'project_spend_limit_exceeded' } }), 'quota', /Limit/],
@@ -432,11 +432,11 @@ const MISHAPS: Record<Service, Mishap[]> = {
     ['a blocked answer with a reason', reply(plain({ candidates: [{ finishReason: 'RECITATION', finishMessage: 'Too close to a text.' }] })), 'refused', /Too close to a text/],
   ],
   custom: [
-    ['a model that is not there', complaint(404, { error: { message: "model 'qwen3-vl:4b-instruct' not found", type: 'not_found_error' } }), 'model', /^The server at 127\.0\.0\.1:\d+ has no model "qwen3-vl:4b-instruct"/],
-    ['an address without /v1', { status: 404, headers: { 'content-type': 'text/plain' }, parts: ['404 page not found'] }, 'request', /there is nothing at this address\. Many of them end with \/v1$/],
+    ['a model that is not there', complaint(404, { error: { message: "model 'qwen3-vl:4b-instruct' not found", type: 'not_found_error' } }), 'model', /^127\.0\.0\.1:\d+ has no model "qwen3-vl:4b-instruct"/],
+    ['an address without /v1', { status: 404, headers: { 'content-type': 'text/plain' }, parts: ['404 page not found'] }, 'request', /^There is nothing at this address\. Many addresses end with \/v1\.$/],
     ['a complaint that looks like success', complaint(200, { error: 'Unexpected endpoint or method. (POST /chat/completions)' }), 'request', /Unexpected endpoint/],
-    ['a missing login', complaint(401, { error: { message: 'unauthorized', type: 'api_error' } }), 'key', /did not accept the key: check it$/],
-    ['a wrong key as xAI puts it', complaint(400, { code: 'Client specified an invalid argument', error: 'Incorrect API key provided: xa***zz. You can obtain an API key from https://console.x.ai.' }), 'key', /did not accept the key: check it$/],
+    ['a missing login', complaint(401, { error: { message: 'unauthorized', type: 'api_error' } }), 'key', /^Check the key for 127\.0\.0\.1:\d+$/],
+    ['a wrong key as xAI puts it', complaint(400, { code: 'Client specified an invalid argument', error: 'Incorrect API key provided: xa***zz. You can obtain an API key from https://console.x.ai.' }), 'key', /^Check the key for 127\.0\.0\.1:\d+$/],
     ['no credit', complaint(402, { error: { code: 402, message: 'This request requires more credits.' } }), 'quota', /more credits/],
     ['a flagged question', complaint(403, { error: { code: 403, message: 'Flagged.', metadata: { flagged_input: '...', reasons: ['violence'] } } }), 'refused', /Flagged/],
     ['a page for browsers', { status: 502, headers: { 'content-type': 'text/html' }, parts: ['<html><h1>Bad gateway</h1></html>'] }, 'busy', /status 502$/],
@@ -489,7 +489,7 @@ describe('an error', () => {
     gone.stop();
     const error = await failure(think('custom', { baseUrl }));
     assert.equal(error.code, 'network');
-    assert.match(error.message, /^The server at 127\.0\.0\.1:\d+ cannot be reached \(ECONNREFUSED\)\. Is it running\?$/);
+    assert.match(error.message, /^Nothing answers at 127\.0\.0\.1:\d+\. Is the program running\? \(ECONNREFUSED\)$/);
   });
 
   test('comes without a request when the setup cannot work', async () => {
@@ -497,8 +497,8 @@ describe('an error', () => {
       [{ key: ' ' }, 'key', /^OpenAI needs a key\. You get one at https:/],
       [{ key: `${KEY}가` }, 'key', /Copy it again/],
       [{ key: `${KEY} ${KEY}` }, 'key', /Copy it again/],
-      [{ baseUrl: 'ftp://models.example.com' }, 'request', /has to begin with http/],
-      [{ baseUrl: 'my server' }, 'request', /has to begin with http/],
+      [{ baseUrl: 'ftp://models.example.com' }, 'request', /^This needs the address of a server/],
+      [{ baseUrl: 'my server' }, 'request', /^This needs the address of a server/],
     ];
     for (const [setup, code, words] of setups) {
       const error = await failure(think('openai', setup));
@@ -653,7 +653,7 @@ describe('silence', () => {
     service.replies.push(reply(HOLD));
     const error = await failure(think('openai', {}, { first: 100, pauses: [] }));
     assert.equal(error.code, 'network');
-    assert.match(error.message, /nothing came for/);
+    assert.match(error.message, /^Nothing came from OpenAI for/);
     assert.equal(await service.asked[0]!.hungUp, true);
   });
 
@@ -663,7 +663,7 @@ describe('silence', () => {
     await words.next();
     const error = await failure(words.next());
     assert.equal(error.code, 'network');
-    assert.match(error.message, /nothing came for/);
+    assert.match(error.message, /^Nothing came from OpenAI for/);
     assert.equal(await service.asked[0]!.hungUp, true);
     assert.equal(service.asked.length, 1);
   });

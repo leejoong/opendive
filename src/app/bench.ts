@@ -10,7 +10,8 @@ import { makeBrain, SERVICES, tryOut } from '../brains/index.ts';
 import { demoRequests, makeScriptedBrain } from '../brains/scripted.ts';
 import { runBench } from '../bench/run.ts';
 import { TASKS } from '../bench/tasks.ts';
-import type { Brain, Language } from '../core/types.ts';
+import { languageFor } from '../core/i18n.ts';
+import type { Brain } from '../core/types.ts';
 
 const TRYING_MS = 5 * 60_000;
 
@@ -18,7 +19,7 @@ const TRYING_MS = 5 * 60_000;
 const flag = (name: string): string | undefined => process.argv.find((arg) => arg.startsWith(`--${name}=`))?.slice(name.length + 3);
 
 export async function bench(): Promise<void> {
-  const language: Language = flag('language') === 'ko' ? 'ko' : 'en';
+  const language = languageFor(flag('language'));
   const id = flag('service');
   const known: string[] = Object.values(demoRequests(language));
   const only = flag('only')?.split(',') ?? (id ? undefined : TASKS.filter(({ request }) => known.includes(request[language])).map((task) => task.id));

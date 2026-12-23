@@ -18,6 +18,8 @@ export interface ModelInfo {
   price: Price | null;
   /** The program on this computer passes everything on to one somewhere else. */
   away: boolean;
+  /** It was loaded with too little room for a screen. Such a model is only named where there is no other. */
+  cramped?: true;
 }
 
 /** In tokens. The rules, the list of a full window and a picture need this much room. */
@@ -34,7 +36,9 @@ export async function listModels(setup: Omit<BrainSetup, 'model'>, signal: Abort
   const rows = await rowsAt(service.list ?? '/models');
   // An older LM Studio has nothing to say where a newer one tells more.
   const all = rows.length > 0 || service.group !== 'here' || service.protocol !== 'chat' ? rows : await rowsAt('/models');
-  return all.flatMap((row) => describe(row) ?? []);
+  const models = all.flatMap((row) => describe(row) ?? []);
+  const roomy = models.filter(({ cramped }) => !cramped);
+  return roomy.length > 0 ? roomy : models;
 }
 
 /** The list itself, or whatever it is wrapped in. */
@@ -47,9 +51,11 @@ function describe(row: object): ModelInfo | null {
   const id = first(row, ['id', 'key', 'model', 'name']);
   if (typeof id !== 'string' || !canChat(row, id)) return null;
   const room = Number(first(row, ROOM) ?? NaN);
-  if (room > 0 && room < SMALLEST) return null;
   const name = id.replace(/^models\//, '');
-  return { id: name, sees: seesIn(row) ?? familyOf(name).sees ?? null, price: priceIn(row), away: isAway(row) };
+  return {
+    id: name, sees: seesIn(row) ?? familyOf(name).sees ?? null, price: priceIn(row), away: isAway(row),
+    ...(room > 0 && room < SMALLEST && { cramped: true }),
+  };
 }
 
 // ───────────────────────────── where to look ─────────────────────────────

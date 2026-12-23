@@ -326,6 +326,44 @@ describe('asking for something', () => {
     }
   });
 
+  test('a step that did nothing is named at the end, whatever the model says', async () => {
+    // Clicks come to nothing here.
+    body.beforeDeed = () => { throw new BodyError('blocked', 'the program did not take it'); };
+    await type(begin(['click #1 "Save"\n', 'done "The document is saved."\n']), 'save it');
+    const end = stage.views.findLast((view) => view.show === 'message');
+    assert.ok(end?.show === 'message' && end.text === 'The document is saved.');
+    assert.match(end.detail, /^Last step: Windows did not let me\. 1 step · /);
+    // An answer without any step has none that could have failed.
+    await type(begin(['done "It is five o\'clock."\n']), 'what time is it?');
+    assert.doesNotMatch(stage.views.findLast((view) => view.show === 'message')!.detail, /Last step/);
+  });
+
+  test('where nobody has work of their own, the way to the next example stays', async () => {
+    const conversation = begin(['done "Saved."\n'], { examples: () => ['save it', 'open the calendar'] });
+    await type(conversation, 'save it');
+    await clock.sleep(10 * 60_000);
+    const { view } = stage;
+    assert.ok(view.show === 'message' && view.text === 'Saved.');
+    assert.deepEqual(view.buttons.map(({ text }) => text), [t.bar.another]);
+    await conversation.fromBar(view.buttons[0]!.sends);
+    assert.ok(stage.view.show === 'typing' && stage.view.examples.length === 2);
+  });
+
+  test('whoever talks although nothing can hear them is told so, and can type', async () => {
+    const conversation = begin(['done "Open."\n'], { ears: () => null });
+    for (const isOpen of [false, true]) {
+      if (isOpen) { tap(conversation); tap(conversation); }
+      conversation.talk(true);
+      await clock.sleep(900);
+      conversation.talk(false);
+      assert.ok(stage.view.show === 'typing' && stage.view.detail === t.bar.noEars, String(isOpen));
+    }
+    // Whoever only taps the keys wants to type anyway.
+    tap(conversation);
+    tap(conversation);
+    assert.ok(stage.view.show === 'typing' && stage.view.detail === '');
+  });
+
   test('without a model it says so and shows the way to the settings', async () => {
     const conversation = begin([], { brain: () => null });
     tap(conversation);
@@ -350,6 +388,23 @@ describe('asking for something', () => {
     await type(conversation, 'scroll down');
     await type(conversation, 'now send it');
     assert.match(brain.turns[1]!.text, /the person asked "write a mail to Anna"/);
+  });
+
+  test('but no other model hears what one was told', async () => {
+    const own = new FakeBrain(clock, ['done "The letter says: call back on Monday."\n', 'done "Open."\n']);
+    const cloud = new FakeBrain(clock, ['done "Open."\n']);
+    own.id = 'the one on this computer';
+    let chosen = own;
+    const conversation = begin([], { brain: () => chosen });
+    await type(conversation, 'read me the letter from the clinic');
+    chosen = cloud;
+    await type(conversation, 'open the calculator');
+    assert.match(cloud.turns[0]!.text, /^REQUEST\nopen the calculator\n/);
+    assert.doesNotMatch(cloud.turns[0]!.text, /before this|clinic|Monday/);
+    // Back at the first one, only that is known which it has not heard, and that stays where it was said.
+    chosen = own;
+    await type(conversation, 'open the calendar');
+    assert.doesNotMatch(own.turns[1]!.text, /before this/);
   });
 
   test('after ten minutes it is forgotten', async () => {

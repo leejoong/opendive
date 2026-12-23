@@ -5,6 +5,7 @@ import type { Brain, Step } from '../core/types.ts';
 
 export function fixedBrain(steps: readonly Step[]): Brain {
   return {
+    id: 'nobody',
     label: 'OpenDive',
     // Nothing is sent anywhere, and the short list of elements is read faster than the long one.
     sees: true,

@@ -12,7 +12,7 @@ export type Part = 'bar' | 'overlay' | 'settings' | 'practice';
 
 export interface AppQuestion {
   id: number;
-  call: 'isShown' | 'page' | 'type' | 'press' | 'closeWindow' | 'menu' | 'hands' | 'endHands' | 'talk' | 'goTo' | 'brought' | 'later' | 'spelling' | 'quit';
+  call: 'isShown' | 'page' | 'type' | 'press' | 'closeWindow' | 'menu' | 'hands' | 'endHands' | 'talk' | 'goTo' | 'brought' | 'later' | 'spelling' | 'again' | 'quit';
   args: unknown[];
 }
 
@@ -82,6 +82,8 @@ export class BoxedApp {
   later(ms: number): Promise<void> { return this.ask('later', ms); }
   /** The languages in which its pages check the spelling. */
   spelling(): Promise<string[]> { return this.ask('spelling'); }
+  /** Somebody starts it once more, although it is running. */
+  again(...flags: string[]): Promise<void> { return this.ask('again', flags); }
   quit(times = 1): void { this.ask('quit', times).catch(() => {}); }
 
   /** Waits until the page shows something that fits, and gives its text. */

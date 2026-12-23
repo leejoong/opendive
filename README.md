@@ -5,7 +5,8 @@
 OpenDive uses your Windows PC for you. Hold a shortcut and say what you want. It
 looks at the screen, moves the mouse and types, and after every step it checks
 what the computer really did and shows you. It works with nearly any LLM:
-commercial, open, or running on your own PC.
+commercial, open, or running on your own PC. If you know OpenAI's Skydive, this is
+an open counterpart, written from scratch, and you choose the model.
 
 [한국어로 읽기](README.ko.md)
 
@@ -15,7 +16,9 @@ commercial, open, or running on your own PC.
 
 ## Start
 
-You need Windows 10 (2004) or later and [Node](https://nodejs.org) 22.18 or later.
+You need Windows 11, or Windows 10 version 2004 or later, with
+[Git](https://git-scm.com) and [Node](https://nodejs.org) 22.18 or later. Type
+these lines into the Command Prompt:
 
 ```
 git clone https://github.com/leejoong/opendive
@@ -24,7 +27,14 @@ npm install
 npm start
 ```
 
-The settings open. Pick a service, paste your key, press **Check and use**.
+The first start downloads Electron and takes a few minutes. Then the settings
+open. Pick a service, paste your key, press **Check and use**. A key is a password
+for programs, and **Get a key** opens the page where you make one. What you use is
+billed there, apart from any subscription you have.
+
+Now press `Ctrl+Alt+Space` and type something like *Open Notepad and write a
+shopping list*. From then on OpenDive waits next to the clock, perhaps behind the
+arrow. The menu of its icon has the settings and **Quit**.
 
 **No key yet?** `npm run practice` opens a make-believe desktop with three
 requests to press. It needs no model and touches nothing on your computer.
@@ -35,10 +45,16 @@ requests to press. It needs no model and touches nothing on your computer.
 |---|---|
 | Hold `Ctrl+Alt+Space` | talk, and let go when you have said it |
 | Tap it | type instead |
-| Touch the mouse or a key | OpenDive lets go at once and waits for you |
-| `Esc` | pauses; twice stops |
+| Touch the mouse or press a key | OpenDive lets go at once and waits for you. `Ctrl`, `Alt` and `Shift` count together with another key |
+| `Esc` | pauses; twice within a second stops |
 
-To talk, choose a service for speech in the settings. Typing works without one.
+Talking needs a service of its own, which you choose in the settings: OpenAI, Groq
+or Google, with a key. Your recordings go there. [Ollama](https://ollama.com) can
+do it on your own PC: run `ollama pull gemma4:e2b` and choose **Another server**
+under Talking. Typing works without any of this.
+
+Each request costs what your service charges. OpenDive stops one at half a dollar
+if it knows the price, and after sixty answers of the model in any case.
 
 ## What it promises
 
@@ -46,18 +62,20 @@ To talk, choose a service for speech in the settings. Typing works without one.
 each step OpenDive reads the screen again: is the text in the field, is the window
 in front, did anything change at all? You see the answer as a line of knots:
 ● it can be read back, ○ the screen reacted, ┈ nothing happened, ✕ it failed.
-The model gets the same answer, so it cannot build on a click that did nothing.
+The model gets the same answer, so it knows when a click did nothing. The sentence
+at the end is the model's own. The knots are the proof.
 
 **You always win.** Move the mouse and OpenDive lets go. It does not take the
 mouse back by itself. Sending, deleting, paying, publishing, installing and
 running commands wait for your yes, with no countdown. Passwords are yours to
 type: it refuses to.
 
-**Little leaves your computer.** The microphone is open only while you hold the
-shortcut. Apps you put on the hidden list are painted over before a picture is
-sent, and never touched. Pictures go to the model you picked, with your key, and
-to nobody else. With a model on your own PC they go nowhere. There is no account,
-no server of ours and no telemetry.
+**You decide what leaves your computer.** The microphone is open only while you
+hold the shortcut. Apps on your hidden list are painted over before a picture is
+sent. OpenDive opens one when you ask for it, but reads, presses and types nothing
+in it. Pictures go to the service you picked, with your key, and nowhere else. With
+a model on your own PC they stay there. There is no account, no server of ours and
+no telemetry.
 
 ## Which LLM
 
@@ -70,9 +88,9 @@ no server of ours and no telemetry.
 | Anything else | the address of any server that offers `/v1/chat/completions` |
 
 Any model of these services can be used, not only the ones in the list. Before a
-model is used, a test of a few seconds shows whether it keeps to the script, how
-it counts places on the screen, whether it hits what it should press, and whether
-it calls things done too early.
+model is used, a test of a few seconds shows whether it answers in a form that
+OpenDive understands, whether it sees the screen and hits what it should press, and
+whether it calls things done too early.
 
 **LLMs that cannot see pictures work too.** They get the window as a list of
 buttons, fields and texts. That works in programs that describe themselves to
@@ -81,36 +99,37 @@ screen readers, which most do.
 **LLMs made for screens** (UI-TARS, GUI-Owl, Holo, Fara, OpenCUA) tend to answer in
 the form they were trained in. OpenDive understands the usual ones.
 
-**On your own PC** nothing leaves it and no answer costs anything. With
-[Ollama](https://ollama.com) one command is enough, then choose Ollama in the
-settings:
+**On your own PC** an answer costs nothing and the screen stays where it is. With
+Ollama one command is enough, then choose Ollama in the settings:
 
 ```
 ollama pull qwen3.5:4b
 ```
 
 That model fits a graphics card with 6 GB. With 12 GB take `qwen3.5:9b`, with
-24 GB `qwen3.8:27b`. In other programs, load the model with room for at least
+24 GB `qwen3.8:27b`. In other programs, load the model with a context of at least
 16,384 tokens.
 
-A server that does not know one of our fields says so, and OpenDive leaves the
-field out, asks again and remembers it. That is why a service nobody has heard of
-usually works as well.
+A server that does not know something OpenDive sends along says so. OpenDive then
+leaves it out, asks again and remembers it. That is why a service nobody has heard
+of should work as well.
 
-OpenRouter passes a question on to other companies. OpenDive only lets it use those
-that do not collect what they get. A model that nobody else offers cannot be used
-there.
+OpenRouter, Hugging Face and Vercel pass a question on to other companies. Only at
+OpenRouter can OpenDive rule out those that collect what they get, so a model that
+only such companies offer cannot be used there.
 
 ## Limits
 
 - It is young. Watch it, and do not leave it alone with anything that matters.
-- Windows only. The practice desk also runs on macOS and Linux.
+- Windows only. The practice desk also runs on macOS and Linux. On Ubuntu, Electron
+  first has to be allowed to build its sandbox, see [CONTRIBUTING.md](CONTRIBUTING.md).
 - It looks at one display at a time: the one with the window in front.
 - A model sees whatever is on the screen, except hidden apps. Text on the screen
   is treated as information and never as an instruction, and the rules about
   asking are code that a web page cannot talk to. Still, no such defence is
   complete. [SECURITY.md](SECURITY.md) says what is covered.
 - Windows that run as administrator do not accept input from it.
+- A network that lets programs out only through a proxy is not supported yet.
 - The services in the table were set up from their own documentation and tested
   against imitations of them. If one misbehaves, please open an issue.
 
@@ -122,6 +141,6 @@ is one row in [`services.ts`](src/brains/services.ts). See
 
 ## License
 
-[MIT](LICENSE). OpenDive is an independent project. It is not affiliated with,
-endorsed by or built with code from OpenAI or any other company named here. The
-names belong to their owners.
+[MIT](LICENSE). OpenDive is an independent project. It is not affiliated with or
+endorsed by OpenAI or any other company named here, and it contains no code of the
+products named here. The names belong to their owners.

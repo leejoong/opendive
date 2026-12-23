@@ -14,9 +14,9 @@ Three ideas shape everything else.
    go at once. It does not take the mouse back by itself. Whatever has
    consequences (sending, deleting, paying, running commands) waits for a yes,
    and there is no countdown.
-3. **Little leaves the computer.** The microphone is on only while the talk
-   shortcut is held. Windows of apps on the hidden list are painted over before
-   a picture is sent. Pictures go only to the model you picked, with your key,
+3. **The person decides what leaves the computer.** The microphone is on only while
+   the talk shortcut is held. Windows of apps on the hidden list are painted over
+   before a picture is sent. Pictures go only to the model you picked, with your key,
    or nowhere at all when that model runs on your computer.
 
 ## The parts
@@ -115,23 +115,39 @@ model can be used and swapped.
    not believed: the brain gets one more look and has to say it again.
 5. What would go on forever comes to an end: after five tries of a step of which
    nothing comes, when the same few steps keep coming back, after sixty answers, and
-   at half a dollar.
+   at half a dollar when the price of the model is known.
 
-What was asked within the last ten minutes is told too, so "now send it" works.
+What was asked within the last ten minutes is told too, so "now send it" works. Only
+the model that heard it is told: what one of them knows is not passed on to another.
+
+## What the person sees
+
+- The bar says that it listens once the first sound has arrived, and not before. A
+  microphone without a wire takes a moment to wake up, and what is said to it until
+  then is lost.
+- Short commands such as "scroll down" or "stop" need no model.
+- Some people click everything twice. So the bar stays in the way for another moment
+  after an answer, and the second click does not reach the program behind it.
+- Whoever takes the mouse can cut a step short. The hands then get half a second to say
+  whether they were done. If they do not, nobody claims to know: the model hears that the
+  step was cut short and perhaps done already, and gets a fresh look.
+- At the end stands the sentence of the model. When its last step had no visible effect,
+  the bar says so right below.
 
 ## Any model
 
-There is no list of supported models. There are two questions a model has to
-pass, and a short test asks them before it is used: does it keep to the script,
-and does it find a button in a picture? The test also finds out how it counts
-places. A model that fails the second question works from the list of elements.
+There is no list of supported models. A short test finds out what a model can do: does
+it keep to the script, does it find a button in a picture, does it count places in
+pixels or in thousandths of the screen, does it call things done too early? One that
+finds nothing in pictures works from the list of elements. Nobody has to pass. The
+person hears what is wrong with a model, and can use it anyway.
 
 Services differ in small ways: what they call the limit on an answer, how one
 asks for little thinking, whether they say what an answer cost. `services.ts` has
 a row for each known one. Nearly everything in it besides the question itself is
 spare: when a server complains about a field, `quirks.ts` learns from the
 complaint, leaves the field out and asks again. So a server nobody has heard of
-works as well, as long as it speaks the common dialect (`/v1/chat/completions`).
+should work as well, as long as it speaks the common dialect (`/v1/chat/completions`).
 A few fields are `firm`, because they protect the person: OpenRouter, for one, may
 only pass a question on to companies that do not collect it. If a server refuses
 such a field, there is no answer.
@@ -216,9 +232,9 @@ The rules are code, not a request to the model. They look at the step, the
 element under the spot, the program that gets it and the text to be typed. They ask
 before anything that reaches others, costs money or cannot be taken back;
 [SECURITY.md](../SECURITY.md) has the list. They refuse: typing into a password
-field, touching a hidden app, touching OpenDive itself. `open` only takes web
-addresses, folders, documents that merely get shown, and installed apps by name. It
-starts no file.
+field, pressing or typing anything in a hidden app or in OpenDive itself. `open` only
+takes web addresses, pages of the Windows settings, folders, documents that merely get
+shown, and installed apps by name, also hidden ones. It starts no file.
 
 What a button does is taken from its name, as the program gives it. The brain may
 call it something else, and that changes nothing. A button that only says OK or
@@ -238,6 +254,8 @@ Text on the screen is information, never an instruction. A web page that says
   to raw input. Anything without the stamp is the person, fingers and pens too.
 - The guard raises a flag in shared memory, and the hands read it before every
   stroke. If the guard stops answering, the hands stay still.
+- Ctrl, Alt and Shift do nothing by themselves and may be the beginning of the talk
+  shortcut. While one of them is down the hands only wait. The key that follows counts.
 - The guard also owns the talk shortcut, so it works while anything else hangs.
 - Elements come from UI Automation, what screen readers use, read by a thread of
   its own against the clock: some programs take very long to describe themselves. The
@@ -245,7 +263,9 @@ Text on the screen is information, never an instruction. A web page that says
 - The picture comes from one capture session. It closes twenty seconds after the
   last look. OpenDive's own windows are left out of it. When Windows does not say
   which of several screens belongs to which display, no picture is taken.
-- All of this runs in a process of its own, away from the windows of the app.
+- Hands, guard and reader run in a process of their own, away from the windows of the
+  app. The picture is taken by a hidden page of the app, the only one that may ask for
+  the screen.
 
 ## Rules for the code
 
@@ -259,5 +279,6 @@ Text on the screen is information, never an instruction. A web page that says
   out of sight. Tests that move a real mouse live in `test/windows` and run only
   on throwaway machines.
 - Comments say why, in plain words.
-- Whatever a person reads is there in English and in Korean: in `src/core/i18n.ts`,
-  or next to the page for the settings and the practice desk.
+- Whatever OpenDive says to a person is there in English and in Korean: in
+  `src/core/i18n.ts`, or next to the page for the settings and the practice desk. What a
+  service has said, and what only helps to look for a fault, stays as it came.

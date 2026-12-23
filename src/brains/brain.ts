@@ -64,6 +64,8 @@ export function makeBrain(setup: BrainSetup, options: BrainOptions = {}): Brain 
   const warm = WARM[service.id];
   const free = staysHere(to.baseUrl, to.model) && !setup.away && service.group !== 'other';
   return {
+    // Some services hand the questions for each of their models to another company.
+    id: `${service.id} ${to.baseUrl} ${to.model}`,
     label: to.model,
     sees: setup.sees ?? family.sees ?? true,
     measure: setup.measure ?? family.measure ?? 'thousand',

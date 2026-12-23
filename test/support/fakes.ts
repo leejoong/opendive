@@ -169,6 +169,7 @@ export type Answer = string | Error | ((turn: Turn, signal: AbortSignal) => stri
 
 /** Gives its answers in order, piece by piece, 20 milliseconds apart. */
 export class FakeBrain implements Brain {
+  id = 'fake';
   readonly label = 'fake';
   readonly measure: Measure = 'pixels';
   sees = true;

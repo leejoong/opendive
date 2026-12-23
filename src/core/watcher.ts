@@ -185,9 +185,13 @@ export class Watcher {
     if (released.length > 0) return [...signals, ...released];
     if (this.talking) return signals;
 
-    // A modifier alone may be the start of the talk shortcut, so it waits for
-    // the key that follows. Releases never count: the press already did.
-    if (down && !repeat && MODIFIER_OF[vk] === undefined) signals.push(...this.takeover('keyboard'));
+    // Ctrl, Alt and Shift do nothing by themselves and may be the start of the
+    // talk shortcut, so they wait for the key that follows. The Windows key
+    // opens the Start menu when it is let go. No other release counts: the
+    // press already did.
+    const mod = MODIFIER_OF[vk];
+    const waits = mod !== undefined && (mod !== 'win' || this.talk?.mods.includes('win') === true);
+    if (down ? !repeat && !waits : mod === 'win') signals.push(...this.takeover('keyboard'));
     return signals;
   }
 

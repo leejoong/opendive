@@ -5,12 +5,12 @@ import type { Draft, FromSettings, Problem, ServiceView, SettingsView, ToSetting
 import type { Settings } from '../../app/store.ts';
 import type { ModelInfo, TryOut } from '../../brains/index.ts';
 import { isNamed, isNear, originOf, staysHere, withProtocol } from '../../core/addresses.ts';
-import { texts } from '../../core/i18n.ts';
+import { languageFor, texts } from '../../core/i18n.ts';
 import { keyName, MODIFIERS, readable } from '../../core/keys.ts';
 import { WORDS } from './words.ts';
 
 const bridge = (window as unknown as { bridge: Bridge<ToSettings, FromSettings> }).bridge;
-const language = new URLSearchParams(location.search).get('language') === 'ko' ? 'ko' : 'en';
+const language = languageFor(new URLSearchParams(location.search).get('language'));
 const w = WORDS[language];
 const t = texts(language);
 const root = document.querySelector<HTMLElement>('#settings')!;
@@ -18,6 +18,8 @@ document.documentElement.lang = language;
 
 let view: SettingsView;
 let draft: Draft = { service: '', model: '', baseUrl: '' };
+/** The model in it is only our suggestion, and nobody has touched it. */
+let isSuggested = false;
 /** What the services have said about their models, each at its address. */
 const lists = new Map<string, { models: ModelInfo[]; problem: Problem | null }>();
 /** What the test of the draft has shown. */
@@ -91,7 +93,7 @@ function whoSees(service: ServiceView): string {
   const address = draft.baseUrl || service.baseUrl;
   // Whatever answers here as "another server" may pass everything on, and nobody can tell.
   if (staysHere(address, '') && service.group !== 'other') return staysHere(address, draft.model) && !isAway(service) ? w.stays : w.passesOn(nameOf(service));
-  return w.leaves(receiver(service, address)) + warning(address);
+  return (service.handsOn ? w.leavesTwice : w.leaves)(receiver(service, address)) + warning(address);
 }
 
 /** Everybody on the way can read along. */
@@ -107,6 +109,7 @@ function setDraft(next: Partial<Draft>): void {
 function pickService(id: string): void {
   const service = view.services.find((one) => one.id === id)!;
   setDraft({ service: id, model: service.models[0] ?? '', baseUrl: service.baseUrl });
+  isSuggested = true;
   askForModels();
   draw();
 }
@@ -160,7 +163,8 @@ function fillModels(): void {
   const choices = document.getElementById('models');
   if (!service || !choices) return;
   const list = lists.get(placeOf(draft));
-  const known = new Map((list?.models ?? []).map((model) => [model.id, model]));
+  const known = new Map((list?.models ?? []).filter(({ cramped }) => !cramped).map((model) => [model.id, model]));
+  if (service.group === 'here' && isSuggested && check === null) suggest(service, known);
   choices.replaceChildren(...[...new Set([...service.models, ...known.keys()])].map((id) => {
     const choice = option(id, '');
     const traits = [known.get(id)?.sees === false && w.reads, known.get(id)?.away && w.elsewhere].filter((trait) => typeof trait === 'string');
@@ -169,7 +173,22 @@ function fillModels(): void {
   }));
   document.getElementById('who-sees')!.textContent = whoSees(service);
   const isEmpty = service.group === 'here' && list !== undefined && list.models.length === 0;
-  document.getElementById('model-hint')!.textContent = list?.problem ? t.problem(list.problem.code) : isEmpty ? w.noneYet(service.name) : '';
+  const isCramped = list !== undefined && list.models.length > 0 && known.size === 0;
+  document.getElementById('model-hint')!.textContent = list?.problem ? `${t.problem(list.problem.code)} ${list.problem.words}`
+    : isCramped ? w.cramped : isEmpty ? w.noneYet(service.name) : '';
+}
+
+/** What is on this computer already does better than a suggestion that would have to be fetched first. */
+function suggest(service: ServiceView, known: ReadonlyMap<string, ModelInfo>): void {
+  if ([...known.keys()].some((id) => isNamed(id, draft.model))) return;
+  const here = [...known.values()].filter(({ away }) => !away);
+  const model = service.models.find((id) => known.has(id)) ?? (here.find(({ sees }) => sees) ?? here[0])?.id;
+  if (model === undefined) return;
+  setDraft({ model });
+  const field = document.getElementById('model') as HTMLInputElement;
+  field.placeholder = model;
+  if (field !== document.activeElement) field.value = model;
+  drawCheck();
 }
 
 function modelField(service: ServiceView): HTMLElement {
@@ -186,6 +205,7 @@ function modelField(service: ServiceView): HTMLElement {
     const model = field.value.trim();
     if (model === '' || model === draft.model) return;
     setDraft({ model });
+    isSuggested = false;
     document.getElementById('who-sees')!.textContent = whoSees(service);
     drawCheck();
   });

@@ -40,13 +40,16 @@ window.
 
 **You always win.** Every movement OpenDive makes carries a private stamp. What
 comes without it is yours, whether from the mouse, the keyboard, a touch screen or
-a pen, and the hands stop before the next stroke. If the part that watches for you
-stops answering, they stop as well.
+a pen, and the hands stop before the next stroke. `Ctrl`, `Alt` and `Shift` do nothing
+by themselves, so OpenDive only holds still while one of them is down, and lets go
+with the key that follows. If the part that watches for you stops answering, the hands
+stop as well.
 
 **Some things it never does.** It does not type into password fields, also not when
-a text that fills in a form comes to one. It does not touch apps on your hidden list,
-or itself. `open` starts an installed app by its name, shows a web address, a folder
-or a document of this computer, and nothing else.
+a text that fills in a form comes to one. It does not press or type anything in the
+apps on your hidden list, or in itself. `open` starts an installed app by its name,
+also a hidden one, and shows a web address, a page of the Windows settings, a folder or
+a document of this computer. It does nothing else.
 
 **Text on the screen is information.** The model is told so, and what is read from
 the screen is handed over apart from what you said.
@@ -62,8 +65,9 @@ pressed **Check and use** there.
 | What | To whom | When |
 |---|---|---|
 | Your request, the steps so far, a picture of one display and the list of what is in its front window. A model that cannot see gets the list alone | the model you chose | on every turn of a task |
+| Your last request and what came of it | the same model, and no other | with what you ask for within the next ten minutes |
 | A recording | the speech service you chose | when you let go of the talk shortcut |
-| The question which models there are, with your key | the service open in the settings | when you choose it, or give it a key or an address |
+| The question which models there are, with your key | the service open in the settings | when you choose it, give it a key or an address, click into the field for the model, or press **Check and use** |
 | A made-up picture and a few questions | the model you are trying | when you press **Check and use** |
 | The request to load the model | Ollama or LM Studio, if you use one of them | when you press the talk shortcut or open the typing field |
 

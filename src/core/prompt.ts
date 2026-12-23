@@ -11,8 +11,8 @@ import type { Element, Frame, Language, Measure, Proof, Scene, Spot, Step, Targe
 
 const LANGUAGE_NAMES: Record<Language, string> = { en: 'English', ko: 'Korean' };
 
-/** What the proof of a step says that the person did not let happen. */
-export const CUT_SHORT = 'cut short by the person';
+/** What the proof says of a step in which the person took the mouse, when nobody knows how far it came. */
+export const CUT_SHORT = 'cut short by the person, and perhaps done already';
 
 /** What happened so far, in order. */
 export type Entry =
@@ -259,7 +259,7 @@ function folded(entries: ReadonlyArray<Entry>): Told[] {
 
 function entryLine(entry: Entry): string {
   switch (entry.kind) {
-    case 'step': return `${stepLine(entry.step)}  => ${entry.proof.level}: ${entry.proof.detail}.`;
+    case 'step': return `${stepLine(entry.step)}  => ${entry.proof.detail === CUT_SHORT ? '' : `${entry.proof.level}: `}${entry.proof.detail}.`;
     case 'earlier': return `(before this, the person asked ${quote(entry.request, 1000)}, and it ended with ${quote(entry.result, 500)})`;
     case 'said': return `say ${quote(entry.text, 200)}`;
     case 'note': return `note ${quote(entry.text, 2000)}`;

@@ -21,7 +21,7 @@ import { findAgain, isSolid, standing, stirAround } from './still.ts';
 import {
   BodyError, ServiceError,
   type ApprovalRequest, type Body, type Box, type Brain, type Deed, type Element, type EndReason, type Fingerprint, type Frame,
-  type Language, type Outcome, type Proof, type Reason, type Scene, type SessionEvent, type SessionState, type Spot, type Step,
+  type Hint, type Language, type Outcome, type Proof, type Reason, type Scene, type SessionEvent, type SessionState, type Spot, type Step,
   type StepRecord, type Target, type Turn, type Usage, type Verdict,
 } from './types.ts';
 import { Unrest } from './unrest.ts';
@@ -229,7 +229,7 @@ export class Session {
       outcome = await this.work();
     } catch (error) {
       outcome = this.whole.signal.aborted ? this.end('stopped', '')
-        : this.end('failed', error instanceof Error ? error.message : String(error), error instanceof ServiceError ? error.code : 'body');
+        : { ...this.end('failed', error instanceof Error ? error.message : String(error), error instanceof ServiceError ? error.code : 'body'), error };
     } finally {
       quiet();
       this.answering?.abort();
@@ -483,7 +483,8 @@ export class Session {
     const done = new AbortController();
     const late = this.clock.sleep(limitMs, AbortSignal.any([signal, done.signal])).then(() => {
       // Whoever has said nothing for so long before the first word will not do better the next time.
-      throw Object.assign(new ServiceError('network', `no answer for ${Math.round(limitMs / 1000)} seconds`, null, limitMs < FIRST_WORD_MS), { taken: true });
+      const details: Hint = { is: 'silent', who: this.options.brain.label, more: String(Math.round(limitMs / 1000)) };
+      throw Object.assign(new ServiceError('network', `no answer for ${details.more} seconds`, null, limitMs < FIRST_WORD_MS), { taken: true, details });
     });
     late.catch(() => {});
     try {

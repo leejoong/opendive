@@ -17,7 +17,7 @@ import type {
   ApprovalRequest, Body, Brain, Ears, Language, Outcome, SessionEvent, StepRecord,
 } from '../core/types.ts';
 import { fixedBrain } from './fixed.ts';
-import { TWICE_MS, type BarView, type FromBar, type StepView, type ToOverlay } from './views.ts';
+import { TWICE_MS, type BarView, type ButtonView, type FromBar, type StepView, type ToOverlay } from './views.ts';
 
 /** A press shorter than this asks for the keyboard and not for the microphone. */
 const TAP_MS = 300;
@@ -112,7 +112,8 @@ export class Conversation {
   /** Stays after the work until it is closed or its time is up. */
   private ending: Message | null = null;
   private closing: AbortController | null = null;
-  private last: { request: string; result: string; at: number } | null = null;
+  /** What was asked for last, what came of it, and who has read that. After a short command nobody has. */
+  private last: { request: string; result: string; at: number; reader: string | null } | null = null;
 
   private shown: { view: BarView; microphone: boolean } | null = null;
   private hasKeyboard = false;
@@ -224,10 +225,12 @@ export class Conversation {
     if (this.input === 'recording' && held >= TAP_MS) {
       this.turnTo('hearing');
       this.render();
-    } else if (this.tapCloses) {
+    } else if (this.tapCloses && held < TAP_MS) {
       this.turnTo('none');
       this.render();
     } else {
+      // Whoever holds the keys that long has said something, and nobody was there to hear it.
+      if (held >= TAP_MS) this.notice = this.texts.bar.noEars;
       this.openField();
     }
   }
@@ -281,6 +284,7 @@ export class Conversation {
       case 'close': return this.close();
       case 'hover': if (message.on) this.keepOpen(); else if (this.ending) this.closeAfter(SHORT_STAYS_MS); return;
       case 'settings': this.dismiss(); this.stage.openSettings(); return;
+      case 'ask': return this.askForKeyboard();
       case 'height': return;
     }
   }
@@ -446,7 +450,10 @@ export class Conversation {
     this.said = this.waiting = '';
     this.steps = [];
     const { body, language, clock } = this.options;
-    const earlier = this.last && this.clock.now() - this.last.at < REMEMBERED_MS ? this.last : undefined;
+    const { last } = this;
+    const isFresh = last !== null && this.clock.now() - last.at < REMEMBERED_MS;
+    // Whoever has gone over to another model since does not want it to hear what the first one was told.
+    const earlier = isFresh && (last.reader === null || last.reader === brain.id) ? last : undefined;
     this.session = new Session({
       body, brain, request, language, ...(earlier ? { earlier } : {}), hidden: this.options.hidden(),
       approve: (approval, signal) => this.ask<boolean>(signal, (answer) => ({ kind: 'approval', request: approval, answer }), this.texts.approval(approval.reason).question),
@@ -462,7 +469,10 @@ export class Conversation {
     const { next } = this;
     this.next = '';
     // "Now send it" does not mean the scrolling in between.
-    if (!isShort || next !== '') this.last = { request, result: outcome.text || this.setback(outcome.steps.at(-1)) || outcome.state, at: this.clock.now() };
+    if (!isShort || next !== '') {
+      const result = outcome.text || this.setback(outcome.steps.at(-1)) || outcome.state;
+      this.last = { request, result, at: this.clock.now(), reader: isShort ? null : brain.id };
+    }
     if (next !== '') return this.undertake(next);
     this.end(outcome);
   }
@@ -520,12 +530,22 @@ export class Conversation {
   // ───────────────────────────── afterwards ─────────────────────────────
 
   private end(outcome: Outcome): void {
-    const { text, detail, inSettings } = this.texts.ending(outcome);
-    // A short command has no model behind it that could say what came of it.
-    const isShort = outcome.state === 'done' && outcome.text === '';
+    const t = this.texts;
+    let { text, detail, inSettings } = t.ending(outcome);
+    const last = outcome.steps.at(-1);
+    const setback = outcome.state === 'done' ? this.setback(last) : null;
+    // A short command has no model behind it that could say what came of it. And what a model says at the end is its own word.
+    if (setback !== null && outcome.text === '') text = setback;
+    else if (setback !== null && last) detail = `${t.bar.lastStep(setback)} ${detail}`;
+    // Where there are examples, nobody has work of their own, and the way to the next one stays.
+    const hasExamples = this.options.examples().length > 0;
     // What went wrong stays until it was seen.
-    const stays = outcome.state === 'done' ? MESSAGE_STAYS_MS : outcome.state === 'stopped' ? SHORT_STAYS_MS : null;
-    this.conclude((isShort && this.setback(outcome.steps.at(-1))) || text, detail, this.steps, inSettings, stays);
+    const stays = hasExamples ? null : outcome.state === 'done' ? MESSAGE_STAYS_MS : outcome.state === 'stopped' ? SHORT_STAYS_MS : null;
+    this.conclude(text, detail, this.steps, inSettings ? [this.toSettings()] : hasExamples ? [{ text: t.bar.another, sends: { do: 'ask' } }] : [], stays);
+  }
+
+  private toSettings(): ButtonView {
+    return { text: this.texts.bar.settings, sends: { do: 'settings' }, strong: true };
   }
 
   /** What to say when a step did not work, and null when it did. */
@@ -542,16 +562,13 @@ export class Conversation {
       this.notice = text;
       this.render();
     } else {
-      this.conclude(text, '', [], inSettings, isLasting ? null : MESSAGE_STAYS_MS);
+      this.conclude(text, '', [], inSettings ? [this.toSettings()] : [], isLasting ? null : MESSAGE_STAYS_MS);
     }
   }
 
-  private conclude(text: string, detail: string, steps: StepView[], inSettings: boolean, stays: number | null): void {
+  private conclude(text: string, detail: string, steps: StepView[], buttons: ButtonView[], stays: number | null): void {
     this.keepOpen();
-    this.ending = {
-      show: 'message', text, detail, steps,
-      buttons: inSettings ? [{ text: this.texts.bar.settings, sends: { do: 'settings' }, strong: true }] : [],
-    };
+    this.ending = { show: 'message', text, detail, steps, buttons };
     this.render();
     if (stays !== null) this.closeAfter(Math.max(stays, text.length * LETTER_STAYS_MS));
   }

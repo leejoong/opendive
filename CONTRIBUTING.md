@@ -8,16 +8,28 @@ showed.
 
 ```
 npm install
-npm run practice     the practice desk, without a model
+npm run practice     the practice desk, which needs no model
 npm run check        types
-npm test             everything that needs no screen, no network and no key
+npm test             everything that needs no real mouse, no network and no key
 ```
 
 [docs/design.md](docs/design.md) explains the parts. `src/core/types.ts` holds the
 words they share. Start with those two.
 
-`npm run test:windows` moves the real mouse. Run it only on a machine you do not
-need, or let the pull request do it: every push runs it on a fresh one.
+On Ubuntu 23.10 and later, Electron only starts when the helper for its sandbox
+belongs to root:
+
+```
+sudo chown root node_modules/electron/dist/chrome-sandbox
+sudo chmod 4755 node_modules/electron/dist/chrome-sandbox
+```
+
+The tests open windows that nobody sees. On a Linux machine without a display, run
+them with `xvfb-run -a npm test`.
+
+`npm run test:windows` moves the real mouse, but only with `OPENDIVE_TEST_DESKTOP=yes`
+in the environment. Without that it tests nothing. Run it only on a machine you do
+not need, or let the pull request do it: every push runs it on a fresh one.
 
 ## Adding a service
 
@@ -30,16 +42,18 @@ name and good defaults, add a row to
 - `models`: two or three that see and answer quickly, the quickest first, with
   their price.
 
-Only write down what differs from the others. Then
-`npm run bench -- --service=yours` tries it on the practice desk. Please put the
-table it prints into the pull request.
+Only write down what differs from the others. Then put your key into the environment
+variable you have named there, and `npm run bench -- --service=yours` tries the service
+on the practice desk. Please put the table it prints into the pull request.
 
 ## Adding a language
 
-`src/core/i18n.ts` has every sentence of the bar, `src/ui/settings/words.ts` those
-of the settings, `src/ui/practice/words.ts` those of the practice desk. TypeScript
-tells what is missing. The words that make OpenDive ask first are in
-`src/core/words.ts`, and there a missing one means a missing question, so take
+Add it to `Language` in `src/core/types.ts`, and TypeScript tells what is missing:
+`src/core/i18n.ts` has every sentence of the bar and `languageFor`, which picks the
+language, `src/ui/settings/words.ts` those of the settings, `src/ui/practice/words.ts`
+those of the practice desk. Two lists cannot tell that something is missing.
+`src/core/instant.ts` has the words for yes, no and stop. `src/core/words.ts` has those
+that make OpenDive ask first, and there a missing one means a missing question, so take
 care with them.
 
 ## What makes a good change

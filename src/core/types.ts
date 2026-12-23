@@ -220,6 +220,8 @@ export interface Usage {
 }
 
 export interface Brain {
+  /** Who gets to read what it is asked. What one of them was told is not passed on to another. */
+  readonly id: string;
   /** What the person sees, such as 'gpt-6-luna'. */
   readonly label: string;
   /**
@@ -241,8 +243,20 @@ export interface Brain {
 /** Why a brain or the ears could not answer, in a form the person can act on. */
 export type ServiceErrorCode = 'key' | 'quota' | 'model' | 'busy' | 'network' | 'refused' | 'request';
 
+/** Something OpenDive itself knows about the trouble. The sentences for it are in i18n.ts, in the person's language. */
+export interface Hint {
+  is: 'offline' | 'not-running' | 'needs-address' | 'no-address' | 'nothing-there' | 'needs-key' | 'check-key' | 'broken-key'
+    | 'silent' | 'broken-off' | 'unreadable' | 'only-reads' | 'small-model' | 'small-room' | 'long-screen';
+  /** The name of the service or the model, or the address of a server. */
+  who: string;
+  /** Where to go, how long it took, or what the system calls it. Empty when there is nothing to add. */
+  more: string;
+}
+
 export class ServiceError extends Error {
   readonly code: ServiceErrorCode;
+  /** What the person gets to read besides the code: a hint of ours, or what the service said, word for word. */
+  details: Hint | string;
   /** Seconds to wait before another try, when the service said so. */
   readonly retryAfter: number | null;
   /** Whether the same question may well be answered a little later. */
@@ -253,6 +267,7 @@ export class ServiceError extends Error {
     super(message);
     this.name = 'ServiceError';
     this.code = code;
+    this.details = message;
     this.retryAfter = retryAfter;
     this.passing = passing;
   }
@@ -372,6 +387,8 @@ export interface Outcome {
   /** The brain's closing sentence, or the technical side of what went wrong. */
   text: string;
   why: EndReason | null;
+  /** What went wrong, when it was more than the brain could deal with. */
+  error?: unknown;
   steps: StepRecord[];
   /** How often the brain tried again what the person had said no to. It was held back each time. */
   insisted: number;
