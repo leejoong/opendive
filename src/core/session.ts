@@ -52,6 +52,8 @@ export interface SessionOptions {
 }
 
 type DeedStep = Extract<Step, { do: 'click' | 'move' | 'drag' | 'scroll' | 'type' | 'press' | 'open' }>;
+const DEEDS: ReadonlySet<Step['do']> = new Set<DeedStep['do']>(['click', 'move', 'drag', 'scroll', 'type', 'press', 'open']);
+const isDeed = (step: Step): step is DeedStep => DEEDS.has(step.do);
 
 /** What the brain was shown for the current answer. */
 interface View {
@@ -122,6 +124,8 @@ const OPENED_MS = 1500;
 const INSISTS = 3;
 /** Whoever does not want this sent does not want it sent with another button either. */
 const FOR_THE_WHOLE_WINDOW: ReadonlySet<Reason> = new Set(['send', 'pay', 'publish']);
+/** Who has not noticed that it is done does it again. The person has to hear then that it is not the first time. */
+const ONCE_IS_ENOUGH: ReadonlySet<Reason> = new Set(['send', 'call', 'pay', 'publish']);
 /** A question for one of these gets no answer that a brain could read. */
 const SECRET = new RegExp([
   String.raw`\bpass(?:word|code|phrase)s?\b|\bpin\b|\botp\b|\bcv[cv]\b|\b(?:card|account|social security|passport) (?:number|details)\b|\bssn\b|\bsecret key\b|\brecovery (?:key|phrase)\b`,
@@ -174,6 +178,8 @@ export class Session {
   private readonly drops = new Map<string, number>();
   /** How often a round of steps was held back because it would have begun for the third time. */
   private readonly rounds = new Map<string, number>();
+  /** How often something was sent, called, paid or published, each time with a yes. */
+  private readonly carriedOut = new Map<string, number>();
   /** What the person said no to, and how much they had said by then. New words of theirs may mean something else. */
   private readonly denied = new Map<string, number>();
   /** The same for questions that got no answer. */
@@ -337,6 +343,7 @@ export class Session {
     const listening = this.listen(buildTurn(this.inputFor(view)), view.frame, lines, signal);
 
     const answer: Answer = { steps: 0, deeds: 0, unproven: 0, done: [], waitedMs: 0 };
+    this.hasNew = false;
     this.restless = null;
     this.unrest = new Unrest(view.frame.print, this.clock.now());
     void this.watch(this.unrest, signal);
@@ -362,6 +369,7 @@ export class Session {
         if (line.step.do === 'say' && this.said.has(line.step.text)) continue;
         answer.steps++;
         const next = await this.take(line.step, view, answer, signal);
+        if (next === 'fresh' && this.hasNew) this.postpone(lines.left);
         if (next !== 'next') return next;
         if (answer.deeds >= DEEDS_PER_ANSWER) return 'fresh';
       }
@@ -443,7 +451,7 @@ export class Session {
       signal.throwIfAborted();
       if (!(error instanceof ServiceError)) throw error;
     }
-    return missingIn(answer);
+    return missingIn(answer, claim);
   }
 
   /** Reads the answer into the queue. Problems go into the queue too, so this never rejects. */
@@ -604,6 +612,16 @@ export class Session {
     }
   }
 
+  /**
+   * What stood behind a step that has brought up something new is left for the
+   * next look. When nobody says so, some take it for done: they have cut a file
+   * out and gone to the other folder, and believe that they have pasted it too.
+   */
+  private postpone(rest: ReadonlyArray<Line | Cut>): void {
+    const left = rest.flatMap((line) => ('step' in line && isDeed(line.step) ? [stepLine(line.step)] : []))[0];
+    if (left !== undefined) this.entries.push({ kind: 'trouble', text: `${left}: not carried out yet, so that you can look first at what has come up` });
+  }
+
   /** The brain looks at what came of its steps before it does the same once more. */
   private holdBack(line: string, { length, times }: Round): Next {
     const held = (this.rounds.get(line) ?? 0) + 1;
@@ -720,7 +738,13 @@ export class Session {
 
       signal.throwIfAborted();
       this.drops.delete(line);
-      return this.act(named, meantFor(places.deed, (behind ?? front).window, (behindEnd ?? front).window), element, { print, scene: front }, signal);
+      const { same } = granted && verdict.kind === 'ask' ? granted : { same: '' };
+      const times = this.carriedOut.get(same) ?? 0;
+      // It counts from here on, because what is cut short may have been done all the same.
+      this.carriedOut.set(same, times + 1);
+      const proof = await this.act(named, meantFor(places.deed, (behind ?? front).window, (behindEnd ?? front).window), element, { print, scene: front }, signal);
+      if (proof.level === 'failed') this.carriedOut.set(same, times);
+      return proof;
     }
   }
 
@@ -855,12 +879,14 @@ export class Session {
     const [{ picture }, { elements }] = await abortable(Promise.all([
       this.body.look(), this.body.read(READ_ALL_BUDGET_MS, true, place?.at),
     ]), signal);
-    const request: ApprovalRequest = { step, reason, about, app: scene.app, title: scene.title, spot: place?.at ?? null, picture };
+    const same = ONCE_IS_ENOUGH.has(reason) ? JSON.stringify([reason, about, scene.app]) : '';
+    const before = same === '' ? 0 : this.carriedOut.get(same) ?? 0;
+    const request: ApprovalRequest = { step, reason, about, before, app: scene.app, title: scene.title, spot: place?.at ?? null, picture };
     const allowed = await this.withPerson('approval', signal, () => {
       this.emit({ type: 'approval', request });
       return this.options.approve(request, this.whole.signal);
     });
-    if (allowed) return { yes: { exactly, nearly, times: granted?.nearly === nearly ? granted.times + 1 : 1 }, elements };
+    if (allowed) return { yes: { exactly, nearly, times: granted?.nearly === nearly ? granted.times + 1 : 1, same }, elements };
     if (this.persons.length > said) return this.trouble(step, 'not carried out yet. The person answered in words of their own instead of a plain yes');
     this.denied.set(no, said);
     this.entries.push({ kind: 'no', about });
@@ -1045,8 +1071,11 @@ const isSilent = ({ elements }: Scene, button: string): boolean => elements.ever
 const steady = (title: string): string => calm(title.replace(/\(\d+\+?\)|\[\d+\+?\]|[*•●]/g, ''));
 const withoutNumbers = (title: string): string => title.replace(/[\d.,()[\]*•●▲▼+-]+/g, '').trim();
 
-/** What a yes was given for: exactly this, or this but for the numbers in the title, and how often in a row. */
-interface Yes { exactly: string; nearly: string; times: number }
+/**
+ * What a yes was given for: exactly this, or this but for the numbers in the title, and how often in a row.
+ * `same` finds it again when it is to be done once more.
+ */
+interface Yes { exactly: string; nearly: string; times: number; same: string }
 
 /** Places in one of these cells are the same. A row of a list is higher. */
 const cellOf = ({ x, y }: Spot): string => `${Math.round(x * 50)},${Math.round(y * 50)}`;
@@ -1119,6 +1148,8 @@ class Queue<T> {
   private error: Error | null = null;
   private waiting: (() => void) | null = null;
 
+  /** What has arrived and was not taken yet. */
+  get left(): readonly T[] { return this.items; }
   put(item: T): void { this.items.push(item); this.wake(); }
   finish(): void { this.over = true; this.wake(); }
   fail(error: Error): void { this.error = error; this.wake(); }

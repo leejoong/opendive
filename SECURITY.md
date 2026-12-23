@@ -32,7 +32,8 @@ add a question. It cannot remove one, and neither can a web page.
 time you have answered, or the keyboard has gone to another field, you are asked
 again. When a program does not say in time what stands next to a button called OK,
 you are asked as well. Before files or mails are deleted, the question names all that
-are chosen, not only the one that was meant.
+are chosen, not only the one that was meant. When the same thing would be sent or paid
+for once more, the question says that it is the second time.
 
 **A step belongs to one window.** When a chat or a call jumps in front at the last
 moment, it gets neither the click nor a single letter of what was meant for another

@@ -180,6 +180,7 @@ function everything(t: Texts): Map<string, string> {
     ...Object.fromEntries(['NotAllowedError', 'NotFoundError', 'NotReadableError', 'AbortError'].map((problem) => [problem, noMicrophone(problem)])),
     notUnderstood: notUnderstood(null), unsaved: unsaved(28),
     ...Object.fromEntries(REASONS.flatMap((reason) => Object.entries(t.approval(reason)).map(([part, text]) => [`${part} ${reason}`, text]))),
+    ...Object.fromEntries([1, 2, 5].map((before) => [`done ${before} times before`, t.approval('pay', before).question])),
     ...Object.fromEntries(CODES.map((code) => [`retry ${code}`, t.retry(code, 3)])),
     ...Object.fromEntries(LEVELS.map((level) => [`proof ${level}`, t.describeProof({ level, detail: 'english' })])),
     ...Object.fromEntries(FAILURES.map((code) => [`failure ${code}`, t.describeProof({ level: 'failed', detail: 'english', code })])),
@@ -200,6 +201,12 @@ test('each text exists in both languages, and in one voice', () => {
     assert.doesNotMatch(text, /니다|니까|십시오|시오/, place);
     for (const sentence of text.match(/[^.?]+[.?]/g) ?? []) assert.match(sentence, /[요][.?]$/, place);
   }
+});
+
+test('what was done before is not asked about as if it were the first time', () => {
+  assert.equal(en.approval('pay').question, 'This can cost money. May I go on?');
+  assert.deepEqual([1, 5].map((before) => en.approval('pay', before).question), ['This would be the second time. This can cost money. May I go on?', 'This would be the 6th time. This can cost money. May I go on?']);
+  assert.deepEqual([2, 5].map((before) => ko.approval('send', before).question), ['이번이 세 번째예요. 이대로 보내도 될까요?', '이번이 6번째예요. 이대로 보내도 될까요?']);
 });
 
 test('no two reasons sound the same', () => {

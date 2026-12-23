@@ -210,6 +210,17 @@ describe('a brain that calls things done too early', () => {
     }
   });
 
+  test('and hears which of its steps was left for that', async () => {
+    const page = { role: 'text', name: 'Harbor at dusk', x: 0.7, y: 0.5 };
+    const button = (name: string, x: number, more: object = {}) => ({ role: 'button', name, x, y: 0.3, ...more });
+    body.things = [button('Pictures', 0.3, { onPress: (screen: FakeBody) => { screen.things.push(page, button('Upload', 0.8)); } })];
+    await hasty(['click #1 "Pictures"\nsay "Now I paste it"\npress ctrl+v\npress f5\ndone "Moved"\n', 'press ctrl+v\n', 'done "Moved"', 'yes "it"']).run();
+    assert.deepEqual(deeds(), ['click', 'press']);
+    assert.match(told(2), /\nclick "Pictures" {2}=> [^\n]+\n\(press ctrl\+v: not carried out yet, so that you can look first at what has come up\)\n\nSCREEN/);
+    // Only once, and only when something was left.
+    assert.equal(told(3).match(/not carried out yet/g)?.length, 1);
+  });
+
   test('also when a slow program has not told in time what is there now', async () => {
     const page = [field(), { role: 'button', name: 'Send off', x: 0.3, y: 0.8 }];
     body.things = [{ role: 'button', name: 'New', x: 0.3, y: 0.3, onPress: (screen) => { screen.things.push(...page); isLate = true; } }];
@@ -481,6 +492,21 @@ describe('asking the person', () => {
     assert.equal(armedMeanwhile, false);
     assert.deepEqual(deeds(), ['click']);
     assert.deepEqual(states(), ['working', 'approval', 'working', 'done']);
+  });
+
+  test('what was sent or paid once is not asked about as if it were the first time', async () => {
+    for (const [name, before] of [['Buy now', [0, 1, 1, 2]], ['Send', [0, 1, 1, 2]], ['Delete', [0, 0, 0, 0]]] as const) {
+      body.things = [{ role: 'button', name, x: 0.5, y: 0.5 }];
+      body.deeds.length = 0;
+      const asked: number[] = [];
+      const line = `click #1 "${name}"\n`;
+      // The second one is not carried out: Windows throws it away. That is no second time.
+      body.beforeDeed = () => { body.elevated = asked.length === 2; };
+      const session = start([line, line, line, line, 'done "ok"'], { approve: async (request) => { asked.push(request.before); return true; } });
+      await session.run();
+      body.beforeDeed = null;
+      assert.deepEqual([asked, body.deeds.length], [before, 3], name);
+    }
   });
 
   test('what the program calls a button counts, not what the brain calls it', async () => {

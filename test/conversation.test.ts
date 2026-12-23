@@ -724,6 +724,21 @@ describe('asking for a yes', () => {
     assert.equal(body.deeds.length, 1);
   });
 
+  test('what was paid for already is not asked about as if it were the first time', async () => {
+    body.things.push({ role: 'button', name: 'Buy now', x: 0.5, y: 0.7 });
+    const conversation = begin(['click #3 "Buy now"\n', 'click #3 "Buy now"\n', 'stuck "You said no"\n']);
+    const work = type(conversation, 'buy it');
+    const question = (): string => (stage.view.show === 'approval' ? stage.view.text : '');
+    await until('the first question', showing('approval'));
+    assert.equal(question(), 'This can cost money. May I go on?');
+    await conversation.fromBar({ do: 'yes' });
+    await until('the second question', () => question() !== '' && body.deeds.length === 1);
+    assert.equal(question(), 'This would be the second time. This can cost money. May I go on?');
+    await conversation.fromBar({ do: 'no' });
+    await work;
+    assert.equal(body.deeds.length, 1);
+  });
+
   test('words that come too late for one question do not answer the next', async () => {
     const conversation = begin(['click #1 "Save" !\nclick #2 "Bold" !\n', 'done "ok"\n']);
     const work = type(conversation, 'go');

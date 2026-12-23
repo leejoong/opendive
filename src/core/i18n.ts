@@ -117,6 +117,7 @@ const en = {
     'long-screen': () => 'There is more text on this screen than the model can read at once.',
   } satisfies Hints as Hints,
   again: (seconds: number) => `I will try again in ${seconds === 1 ? '1 second' : `${seconds} seconds`}.`,
+  notTheFirst: (before: number) => `This would be the ${['second', 'third', 'fourth', 'fifth'][before - 1] ?? `${before + 1}th`} time.`,
   /** By the names the browser gives these errors. */
   microphone: {
     NotAllowedError: 'I am not allowed to use the microphone. You can allow it in the privacy settings of your computer.',
@@ -257,6 +258,7 @@ const ko: typeof en = {
     'long-screen': () => '이 화면에는 모델이 한 번에 읽을 수 있는 것보다 글이 많아요.',
   },
   again: (seconds) => `${seconds}초 뒤에 다시 해 볼게요.`,
+  notTheFirst: (before) => `이번이 ${['두 번째', '세 번째', '네 번째', '다섯 번째'][before - 1] ?? `${before + 1}번째`}예요.`,
   microphone: {
     NotAllowedError: '마이크를 쓸 권한이 없어요. 컴퓨터의 개인 정보 설정에서 허용해 주세요.',
     NotFoundError: '마이크를 찾지 못했어요.',
@@ -375,7 +377,7 @@ export function texts(language: Language) {
       unsaved: (error: unknown) => `${t.notSaved} (${error instanceof Error ? error.message : String(error)})`,
     },
     tray: t.tray,
-    approval: (reason: Reason) => ({ question: t.questions[reason], no: t.no, yes: t.yes }),
+    approval: (reason: Reason, before = 0) => ({ question: before > 0 ? `${t.notTheFirst(before)} ${t.questions[reason]}` : t.questions[reason], no: t.no, yes: t.yes }),
     /** What is the matter with the service. */
     problem: (code: ServiceErrorCode) => t.problems[code],
     hint,

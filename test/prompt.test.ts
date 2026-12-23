@@ -177,6 +177,9 @@ test('what a check found missing is read out of any form of a no', () => {
     ['The whole request is fulfilled.\nNo further steps are needed.', null], ['No further steps are needed.', null],
     ['The note was saved.\n\nNo dialog is open.', null], ['No proof of it is shown.', 'proof of it is shown.'],
   ] as const) assert.equal(missingIn(answer), missing, answer);
+  // Whoever repeats what they do not believe has given no reason.
+  assert.equal(missingIn('no "The note is saved as Groceries"', 'The note is saved as Groceries.'), 'the screen does not show it');
+  assert.equal(missingIn('no "The note is still called Trip plan"', 'The note is saved as Groceries.'), 'The note is still called Trip plan');
 });
 
 test('every example in the instructions is a line the reader understands', () => {

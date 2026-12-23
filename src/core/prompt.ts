@@ -5,6 +5,7 @@
  */
 
 import { isQuiet } from './keys.ts';
+import { isExactly } from './proof.ts';
 import { circleAtEnd, roundFrom } from './rounds.ts';
 import { isWayBack } from './words.ts';
 import type { Element, Frame, Language, Measure, Proof, Scene, Spot, Step, Target, Turn } from './types.ts';
@@ -161,7 +162,7 @@ const VERDICT = /^[^\p{L}\p{N}]*(?:(?:final )?answer[^\p{L}\p{N}]+)?(yes|no|not 
 const NOTHING_LEFT = /^(further|more|other|additional|steps?|errors?|issues?|problems?|changes?|actions?|need)\b/i;
 
 /** What a check found missing, and null when nothing is, or when the answer cannot be read. */
-export function missingIn(answer: string): string | null {
+export function missingIn(answer: string, claim = ''): string | null {
   const lines = answer.split('\n').filter((line) => line.trim() !== '');
   for (const [i, line] of lines.entries()) {
     const [, verdict, between = '', rest = ''] = VERDICT.exec(line) ?? [];
@@ -169,8 +170,9 @@ export function missingIn(answer: string): string | null {
     const isSentence = /^no$/i.test(verdict) && between.trim() === '' && /^[a-z]/i.test(rest);
     if (isSentence && (i > 0 || NOTHING_LEFT.test(rest))) continue;
     if (/^(yes|네|예)$/i.test(verdict)) return null;
-    const reason = rest || (lines[i + 1] ?? '');
-    return reason.trim().replace(/^["'“‘]|["'”’]\.?$/g, '').replace(/\\(["'])/g, '$1').trim() || 'the screen does not show it';
+    const reason = (rest || (lines[i + 1] ?? '')).trim().replace(/^["'“‘]|["'”’]\.?$/g, '').replace(/\\(["'])/g, '$1').trim();
+    // Some only repeat what they do not believe. Told as the reason, that would sound like a yes.
+    return reason === '' || isExactly(reason, claim) ? 'the screen does not show it' : reason;
   }
   return null;
 }

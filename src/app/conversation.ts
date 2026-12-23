@@ -148,7 +148,7 @@ export class Conversation {
     const note = this.input === 'hearing' ? t.bar.understanding : this.notice;
     if (this.asking?.kind === 'approval') {
       const { request } = this.asking;
-      const buttons = t.approval(request.reason);
+      const buttons = t.approval(request.reason, request.before);
       return {
         show: 'approval', text: buttons.question, about: request.about, where: request.title || request.app, note,
         piece: request.picture && request.spot ? { picture: request.picture, spot: request.spot } : null,
@@ -456,7 +456,7 @@ export class Conversation {
     const earlier = isFresh && (last.reader === null || last.reader === brain.id) ? last : undefined;
     this.session = new Session({
       body, brain, request, language, ...(earlier ? { earlier } : {}), hidden: this.options.hidden(),
-      approve: (approval, signal) => this.ask<boolean>(signal, (answer) => ({ kind: 'approval', request: approval, answer }), this.texts.approval(approval.reason).question),
+      approve: (approval, signal) => this.ask<boolean>(signal, (answer) => ({ kind: 'approval', request: approval, answer }), this.texts.approval(approval.reason, approval.before).question),
       answer: (question, isSecret, signal) => this.ask<string | null>(signal, (answer) => ({ kind: 'question', question, isSecret, answer }), question),
       onEvent: (event) => this.onEvent(event),
       ...(clock ? { clock } : {}),

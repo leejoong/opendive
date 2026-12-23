@@ -322,6 +322,8 @@ export interface ApprovalRequest {
   reason: Reason;
   /** What is about to be pressed, typed or opened, word for word. */
   about: string;
+  /** So often the same was carried out already since the person asked. Counted where once too often does harm. */
+  before: number;
   app: string;
   title: string;
   /** Where it will happen, to cut the right piece out of the picture. */
