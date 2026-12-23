@@ -192,6 +192,23 @@ describe('typing', () => {
     }
   });
 
+  test('while one window gives way to the next, there is something in front as soon as it is there', async () => {
+    giveReader();
+    win.front = 0;
+    setTimeout(() => { win.front = editor; }, 60);
+    assert.equal((await hands.front()).title, 'Plan');
+    win.front = 0;
+    assert.deepEqual([(await hands.front()).app, (await hands.front()).focus], ['', null], 'and nobody waits for ever');
+  });
+
+  test('a focus that is on its way is nowhere', async () => {
+    giveReader();
+    parts.set(editor, [{ name: 'Desktop 1', type: 50033, className: '#32769', focused: true }]);
+    assert.equal((await hands.front()).focus, null);
+    parts.set(editor, [{ name: 'Text', type: 50004, focused: true }]);
+    assert.equal((await hands.front()).focus?.name, 'Text');
+  });
+
   test('a program that is slow to say where the focus is, is asked once and gets the whole text', async () => {
     giveReader();
     thinks = 400;

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { beforeEach, describe, test } from 'node:test';
 import { Session, type SessionOptions } from '../src/core/session.ts';
 import { BodyError, ServiceError, type ApprovalRequest, type SessionEvent, type Usage } from '../src/core/types.ts';
-import { element, FakeBody, FakeBrain, FakeClock, type Answer } from './support/fakes.ts';
+import { element, FakeBody, FakeBrain, FakeClock, type Answer, type Thing } from './support/fakes.ts';
 
 let clock: FakeClock;
 let body: FakeBody;
@@ -145,6 +145,21 @@ describe('working', () => {
   });
 });
 
+test('what the person has allowed is told as done, so that nobody buys it twice', async () => {
+  const line = /\nThe person said yes to click "[^"]+", and it is carried out\.\nIs the request fulfilled by now\?/;
+  for (const [name, isTold] of [['Buy now', true], ['Delete', false]] as const) {
+    body = new FakeBody(clock);
+    body.things = [{ role: 'button', name, x: 0.3, y: 0.3 }, { role: 'button', name: 'Next', x: 0.5, y: 0.6 }];
+    let asked = 0;
+    await start([`click #1 "${name}"\n`, 'click #2 "Next"\n', 'done "ok"'], { approve: async () => { asked++; return true; } }).run();
+    assert.deepEqual([asked, line.test(told(2)), line.test(told(3))], [1, isTold, false], name);
+  }
+  body.things = [{ role: 'button', name: 'Buy now', x: 0.3, y: 0.3 }];
+  body.beforeDeed = () => { throw new BodyError('blocked', 'Windows did not let the click through'); };
+  await start(['click #1 "Buy now"\n', 'done "ok"'], { approve: async () => true }).run();
+  assert.doesNotMatch(told(2), line, 'the yes alone buys nothing');
+});
+
 describe('a brain that calls things done too early', () => {
   const hasty = (answers: Answer[]): Session => {
     const session = start(answers);
@@ -219,11 +234,94 @@ describe('a brain that calls things done too early', () => {
     const page = { role: 'text', name: 'Harbor at dusk', x: 0.7, y: 0.5 };
     const button = (name: string, x: number, more: object = {}) => ({ role: 'button', name, x, y: 0.3, ...more });
     body.things = [button('Pictures', 0.3, { onPress: (screen: FakeBody) => { screen.things.push(page, button('Upload', 0.8)); } })];
-    await hasty(['click #1 "Pictures"\nsay "Now I paste it"\npress ctrl+v\npress f5\ndone "Moved"\n', 'press ctrl+v\n', 'done "Moved"', 'yes "it"']).run();
+    await hasty(['click #1 "Pictures"\nsay "Now I print it"\npress ctrl+p\npress f5\ndone "Printed"\n', 'press ctrl+p\n', 'done "Printed"', 'yes "it"']).run();
     assert.deepEqual(deeds(), ['click', 'press']);
-    assert.match(told(2), /\nclick "Pictures" {2}=> [^\n]+\n\(press ctrl\+v: not done yet\)\n\nSCREEN/);
+    assert.match(told(2), /\nclick "Pictures" {2}=> [^\n]+\n\(press ctrl\+p: not done yet\)\n\nSCREEN/);
     // Only once, and only when something was left.
     assert.equal(told(3).match(/not done yet/g)?.length, 1);
+  });
+
+  test('unless the next one was written for just that: what was cut out goes into the folder that has opened', async () => {
+    const page = { role: 'button', name: 'Upload', x: 0.8, y: 0.3 };
+    const opens = (more: (screen: FakeBody) => void = () => {}) => [{ role: 'tree item', name: 'Pictures', x: 0.3, y: 0.3, onPress: (screen: FakeBody) => { screen.things.push(page); more(screen); } }];
+    const script = 'click #1 "Pictures"\npress ctrl+v\npress f5\n';
+    body.things = opens();
+    body.beforeDeed = ({ do: what }) => { if (what === 'press') body.paint(0.5, 0.8); };
+    await hasty([script, 'stuck "no"']).run();
+    assert.deepEqual(deeds(), ['click', 'press', 'press']);
+
+    // In another window it would land somewhere else, and no other key is meant for whatever comes.
+    for (const [key, window] of [['ctrl+v', 2], ['ctrl+p', 1]] as const) {
+      body = new FakeBody(clock);
+      body.things = opens((screen) => { screen.window = window; });
+      await hasty([script.replace('ctrl+v', key), 'stuck "no"']).run();
+      assert.deepEqual(deeds(), ['click']);
+      assert.ok(told(2).includes(`(press ${key}: not done yet)`), told(2));
+    }
+  });
+
+  test('and the name goes into the list that has opened, or into the field with its suggestions', async () => {
+    const entries = ['London', 'Reykjavik'].map((name, i) => ({ role: 'list item', name, x: 0.7, y: 0.4 + i / 10 }));
+    for (const [role, focus, takesIt] of [['combo box', 1, true], ['edit', 0, true], ['edit', 1, false], ['button', 1, false]] as const) {
+      body = new FakeBody(clock);
+      body.things = [{ role, name: 'Time zone', x: 0.3, y: 0.3, onPress: (screen: FakeBody) => { screen.things.push(...entries); screen.focus = screen.things[focus]!; } }];
+      await hasty(['click #1 "Time zone"\ntype "Reykjavik"\n', 'stuck "no"']).run();
+      assert.deepEqual(deeds(), takesIt ? ['click', 'type'] : ['click'], role);
+    }
+  });
+
+  test('what was under the list comes back when it closes, and is no news then', async () => {
+    const box: Thing = { role: 'combo box', name: 'Time zone', x: 0.3, y: 0.3, value: 'London' };
+    const page = [box, { role: 'button', name: 'Connect', x: 0.7, y: 0.4 }];
+    const list = [{ ...box, open: true }, { role: 'list item', name: 'London', x: 0.7, y: 0.4 }, { role: 'list item', name: 'Reykjavik', x: 0.7, y: 0.5 }];
+    const opens = { ...box, onPress: (screen: FakeBody) => { screen.things = list; screen.focus = list[1]!; } };
+    for (const [isMore, turns] of [[false, 1], [true, 2]] as const) {
+      body = new FakeBody(clock);
+      body.things = [opens, page[1]!];
+      body.beforeDeed = (deed) => {
+        if (deed.do === 'type') body.focus = list[2]!;
+        if (deed.do !== 'press') return;
+        body.things = [{ ...box, value: 'Reykjavik' }, page[1]!, ...(isMore ? [{ role: 'button', name: 'Restart now', x: 0.7, y: 0.8 }] : [])];
+        [body.focus] = body.things as [Thing];
+        body.paint(0.7, 0.5);
+      };
+      const script = ['click #1 "Time zone"\ntype "Reykjavik"\npress enter\ndone "It is"\n', ...(isMore ? ['done "It is"'] : []), 'yes "Reykjavik"'];
+      const outcome = await hasty(script).run();
+      assert.deepEqual([outcome.state, outcome.turns], ['done', turns]);
+    }
+  });
+
+  test('a list that is open already is not clicked once more', async () => {
+    const list = () => {
+      body = new FakeBody(clock);
+      body.things = [
+        { role: 'combo box', name: 'Time zone', x: 0.3, y: 0.3, open: true, value: 'London' }, { role: 'list', name: 'Time zone', x: 0.7, y: 0.5, more: 'both' },
+        { role: 'list item', name: 'London', x: 0.7, y: 0.5 },
+      ];
+      body.focus = body.things[2]!;
+    };
+    for (const which of ['#1', '#2']) {
+      list();
+      await hasty([`click ${which} "Time zone"\ntype "Reykjavik"\n`, 'stuck "no"']).run();
+      assert.deepEqual(deeds(), ['type'], which);
+      assert.match(told(2), /\(click "Time zone": left out, because this list is open already\. Type the name/);
+    }
+    list();
+    const outcome = await hasty(Array.from({ length: 9 }, () => 'click #1 "Time zone"\n')).run();
+    assert.deepEqual([outcome.why, outcome.turns, body.deeds.length], ['no-effect', 5, 0], 'and nobody does so for ever');
+    // Whoever can see may well want to close it.
+    list();
+    await start(['click #1 "Time zone"\n', 'done "ok"']).run();
+    assert.deepEqual(deeds(), ['click']);
+  });
+
+  test('one click takes an entry of an open list, and a second one would press what was under it', async () => {
+    for (const [open, count] of [[true, 1], [undefined, 2]] as const) {
+      body = new FakeBody(clock);
+      body.things = [{ role: 'combo box', name: 'Time zone', x: 0.3, y: 0.3, ...(open && { open }) }, { role: 'list item', name: 'Reykjavik', x: 0.7, y: 0.5 }];
+      await start(['double #2 "Reykjavik"\n', 'done "ok"']).run();
+      assert.deepEqual(body.deeds.map((deed) => deed.do === 'click' && deed.count), [count]);
+    }
   });
 
   test('but not of a text, which would now go into the wrong field', async () => {

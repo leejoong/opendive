@@ -44,11 +44,11 @@ async function servePage(request: Request): Promise<Response> {
   return new Response(file.endsWith('.ts') ? stripTypeScriptTypes(text) : text, { headers: { 'content-type': MIME[path.extname(file)]! } });
 }
 
-/** Writes the next of these lines in every turn. `click button "Send"` gets the number that the button has in the list. */
+/** Gives the next of these answers in every turn. `click button "Send"` gets the number that the button has in the list. */
 function recite(script: string[]): Brain['think'] {
   return async function* ({ text }) {
     const line = script.shift() ?? 'stuck "That was all"';
-    const numbered = line.replace(/(?:button|edit|list item) (".*")/, (thing, name: string) => {
+    const numbered = line.replace(/(?:button|edit|combo box|list item|tree item) (".*")/g, (thing, name: string) => {
       const row = text.split('\n').find((one) => one.startsWith('#') && one.includes(` ${thing}`));
       return `${row?.split(' ')[0] ?? thing} ${name}`;
     });
@@ -62,10 +62,11 @@ const desks = new Map<string, Promise<PracticeBody>>();
 async function answer({ language, visible, call, args }: Question): Promise<unknown> {
   if (call === 'bench') {
     const printed: string[] = [];
-    const { script, isBroken, ...options } = args[0] as BenchCall;
+    const { script, isHasty, isBroken, ...options } = args[0] as BenchCall;
     const brain: Brain = {
       ...makeScriptedBrain(language),
       ...(script && { label: 'Recited', think: recite(script) }),
+      ...(isHasty && { hasty: true }),
       ...(isBroken && { label: 'Broken', think: () => { throw new ServiceError('key', 'this key is not valid'); } }),
     };
     const { file, ...result } = await runBench({ brain, language, folder: app.getPath('userData'), print: (text) => printed.push(text), ...options });

@@ -175,15 +175,17 @@ function sceneNews(before: Scene, now: Scene): string | null {
   const [a, b] = [before.focus, now.focus];
   if (!b) return null;
   if (!a || a.role !== b.role || a.name !== b.name || Math.abs(a.box.x - b.box.x) > 0.002 || Math.abs(a.box.y - b.box.y) > 0.002) {
-    return `the keyboard focus is now on: ${nameOf(b)}`;
+    return `the keyboard focus is now on: ${nameOf(b)}${b.role === 'combo box' && b.value ? `, holding "${plain(b.value).slice(0, 120)}"` : ''}`;
   }
   if (b.secret) return null;
   return standingNews(a, b) ?? (a.beforeCaret !== b.beforeCaret ? `the ${nameOf(b)} changed` : null);
 }
 
 /** How a switch, a slider or an entry stands now, when that is different from before. */
+const isNow = (element: Element): string => `the ${nameOf(element)} is now ${element.value ? `"${plain(element.value).slice(0, 120)}"` : 'empty'}`;
+
 function standingNews(before: Element, now: Element): string | null {
-  if (now.value !== before.value) return `the ${nameOf(now)} is now ${now.value ? `"${plain(now.value).slice(0, 120)}"` : 'empty'}`;
+  if (now.value !== before.value) return isNow(now);
   if (now.selected !== before.selected) return `the ${nameOf(now)} is ${now.selected ? 'now' : 'no longer'} selected`;
   if (now.open !== before.open) return `the ${nameOf(now)} is now ${now.open ? 'open' : 'closed'}`;
   return null;
@@ -206,13 +208,20 @@ async function settle({ body, clock, signal, before, restless }: Watching, first
   const start = clock.now();
   let last = first;
   let stillSince = start;
-  while (clock.now() - stillSince < STILL_MS && clock.now() - start < SETTLE_MS) {
+  const lookAgain = async (): Promise<void> => {
     await clock.sleep(LOOK_EVERY_MS, signal);
     const print = await body.glance();
     if (countCells(without(compare(last, print), restless)) >= 2) stillSince = clock.now();
     last = print;
+  };
+  while (clock.now() - stillSince < STILL_MS && clock.now() - start < SETTLE_MS) await lookAgain();
+  let scene = await body.front();
+  // A program that does not even say what has the focus is still busy, most often with a window it is about to open.
+  while (scene.late && clock.now() - start < REACTION_MS) {
+    await lookAgain();
+    scene = await body.front();
   }
-  return { cells: without(compare(before.print, last), restless), print: last, scene: await body.front() };
+  return { cells: without(compare(before.print, last), restless), print: last, scene };
 }
 
 /** Judges a deed that was carried out, by what can be seen now. */
@@ -251,9 +260,17 @@ async function proveStanding(at: Spot, target: Element, { body }: Watching): Pro
   return news === null ? null : { level: 'shown', detail: news };
 }
 
+/** What was chosen in a list that a combo box had opened. The list is gone, and the box has the focus and the words. */
+function choice(entry: Element | null, now: Element | null): Proof | null {
+  if (entry?.role !== 'list item' || now?.role !== 'combo box' || !isExactly(entry.name, now.value ?? '')) return null;
+  return { level: 'shown', detail: isNow(now) };
+}
+
 async function proveReaction(deed: Deed, target: Element | null, watching: Watching): Promise<Proof> {
   const quiet = deed.do === 'press' && isQuiet(deed.keys);
   const seen = await reaction(watching, quiet && !mayAsk(deed.keys) ? 200 : REACTION_MS);
+  const chosen = seen && choice(deed.do === 'click' ? target : watching.before.scene.focus, seen.scene.focus);
+  if (chosen) return chosen;
   if (deed.do === 'click' && target) {
     const standing = await proveStanding(deed.at, target, watching);
     if (standing) return standing;
@@ -316,6 +333,11 @@ async function proveTyping(text: string, watching: Watching): Promise<Proof> {
     // This program does not let its text be read, so only the picture can speak.
     for (;;) {
       if (await changed() >= 1) {
+        // Letters that are typed into a list lead to the entry that begins with them.
+        const entry = isEntry ? (await body.front()).focus : null;
+        if (entry && ENTRIES.has(entry.role) && entry.name !== old?.name) {
+          return { level: isExactly(entry.name, text) ? 'shown' : 'reacted', detail: `the keyboard focus is now on: ${nameOf(entry)}` };
+        }
         return { level: 'reacted', detail: `the screen changed, but ${nowhere || 'this program does not let its text be read'}; look whether it is there` };
       }
       if (clock.now() - start >= limit) break;
@@ -323,6 +345,9 @@ async function proveTyping(text: string, watching: Watching): Promise<Proof> {
     }
     return { level: 'nothing', detail: `nothing on the screen changed; ${nowhere || 'probably no text field has the focus'}` };
   }
+
+  const chosen = choice(old && { ...old, name: text.trim() }, field);
+  if (chosen) return chosen;
 
   // Which field it was matters most: the name of a file can land in its text, and a letter in the line for the address.
   const place = `the ${nameOf(field!)}`;

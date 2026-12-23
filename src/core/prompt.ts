@@ -18,8 +18,8 @@ export const CUT_SHORT = 'cut short by the person, and perhaps done already';
 /** What happened so far, in order. */
 export type Entry =
   | { kind: 'earlier'; request: string; result: string }
-  /** With the place of a click: in a table every row has a button of the same name. */
-  | { kind: 'step'; step: Step; proof: Proof; tries: number; where?: string | null }
+  /** With the place of a click: in a table every row has a button of the same name. Allowed: the person said yes to it, and to do it twice would be one too many. */
+  | { kind: 'step'; step: Step; proof: Proof; tries: number; where?: string | null; isAllowed?: boolean }
   | { kind: 'said'; text: string }
   | { kind: 'note'; text: string }
   | { kind: 'words'; text: string }
@@ -113,8 +113,23 @@ function hints({ entries, scene, reader }: TurnInput): string[] {
   const vain = withoutEffect(entries);
   const circle = vain.length > 0 ? [] : inCircles(entries);
   const lost = vain.length > 0 ? `${vain.join('; ')}: no effect` : circle.length > 0 ? `${circle.join('; ')}: the same again and again` : '';
-  const rest = lost !== '' || reader.measure === null ? furtherOn(scene, lost !== '') : '';
-  return [lost && `${lost}. What else can fulfil the request?`, rest, isOver(entries)].filter((hint) => hint !== '');
+  const box = openedList(scene);
+  const rest = lost !== '' || (reader.measure === null && !box) ? furtherOn(scene, lost !== '') : '';
+  return [
+    lost && `${lost}. What else can fulfil the request?`,
+    // Long lists are a maze, and every one of them finds an entry by its first letters.
+    box && lost === '' ? `#${box.id} ${quote(box.name, 60)} is open already. Type the name of the entry, then press enter.` : '',
+    rest, carriedOut(entries), isOver(entries),
+  ].filter((hint) => hint !== '');
+}
+
+/** The combo box whose list is open. */
+export const openedList = ({ elements }: Scene): Element | undefined => elements.find(({ role, open }) => role === 'combo box' && open);
+
+/** Right after they have bought something, some believe that the basket is empty because nothing was bought. */
+function carriedOut(entries: ReadonlyArray<Entry>): string {
+  const last = entries.findLast(({ kind }) => kind === 'step' || kind === 'words');
+  return last?.kind === 'step' && last.isAllowed ? `The person said yes to ${stepLine(last.step)}, and it is carried out.` : '';
 }
 
 /** Asks whether it is time to stop. After a no that means: with what is ready. New words of the person begin something new. */
@@ -156,9 +171,11 @@ export function buildCheck(input: TurnInput, claim: string): Turn {
 }
 
 /** A name in a dialog looks like a name that has been saved, unless somebody says that the dialog is still there. */
-function stillOpen({ title, elements }: Scene): string {
-  const wayBack = elements.find(({ role, name, enabled }) => role === 'button' && enabled && isWayBack(name));
-  return wayBack ? `${quote(title, 160)} is still open and waits for an answer (#${wayBack.id} ${quote(wayBack.name, 80)}).` : '';
+function stillOpen(scene: Scene): string {
+  const box = openedList(scene);
+  if (box) return `The list of #${box.id} ${quote(box.name, 80)} is still open, and nothing has been chosen from it yet.`;
+  const wayBack = scene.elements.find(({ role, name, enabled }) => role === 'button' && enabled && isWayBack(name));
+  return wayBack ? `${quote(scene.title, 160)} is still open and waits for an answer (#${wayBack.id} ${quote(wayBack.name, 80)}).` : '';
 }
 
 const VERDICT = /^[^\p{L}\p{N}]*(?:(?:final )?answer[^\p{L}\p{N}]+)?(yes|no|not yet|네|예|아니[요오]|아뇨)(?![\p{L}\p{N}])([^\p{L}\p{N}"'“‘]*)(.*)$/iu;

@@ -61,6 +61,8 @@ const CLOSE_MENUS = 0x001f;
 
 /** The desktop itself and the task bars. They stand on every display and say nothing about where the work is. */
 const DESKTOP = ['Progman', 'WorkerW'];
+/** What lies behind everything. It is said to have the focus while that is on its way to another window. */
+const NOWHERE = '#32769';
 /** With the small window for the icons that have no room on it. */
 const TASK_BAR = ['Shell_TrayWnd', 'Shell_SecondaryTrayWnd', 'NotifyIconOverflowWindow', 'TopLevelWindowForOverflowXamlIsland'];
 const SHELL = new Set([...DESKTOP, ...TASK_BAR]);
@@ -372,12 +374,16 @@ export class Hands {
 
   /** The window that gets the keys, or 0 when none is in front. */
   private async keyboardWindow(meant: number | undefined): Promise<number> {
-    const start = performance.now();
-    while (!windowInFront() && performance.now() - start < BETWEEN_WINDOWS_MS) await sleep(10);
+    await this.somethingInFront();
     const window = windowInFront();
     if (window) this.inspectWindow(window);
     if (meant !== undefined) this.stillInFront(meant, 'another window came to the front just now, so nothing was sent');
     return window;
+  }
+
+  /** While one window gives way to the next, there is none in front for a moment. */
+  private async somethingInFront(): Promise<void> {
+    for (const start = performance.now(); !windowInFront() && performance.now() - start < BETWEEN_WINDOWS_MS;) await sleep(10);
   }
 
   /** Waits until a window that closes with the last Enter is gone. */
@@ -556,11 +562,13 @@ export class Hands {
   }
 
   async front(budgetMs = 250): Promise<Scene> {
+    await this.somethingInFront();
     const front = this.frontWindow();
     const secret = !front || this.isSecret(front.handle);
     const found = secret ? null : await this.ask({ call: 'focused' }, budgetMs);
     // A web page inside an app belongs to another program than the app. So what counts is that no other window came to the front meanwhile.
-    const focus = found && windowInFront() === front!.handle && this.maySee(found) ? toElement(found, 0, this.display) : null;
+    const isSomewhere = found && found.className !== NOWHERE && windowInFront() === front!.handle && this.maySee(found);
+    const focus = isSomewhere ? toElement(found, 0, this.display) : null;
     return {
       app: front?.app ?? '',
       title: secret ? '' : front.title,

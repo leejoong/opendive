@@ -239,6 +239,64 @@ describe('what a step showed', () => {
     assert.match(await type(() => body.paint(0.5, 0.5)), /does not let its text be read/);
   });
 
+  describe('in a list that a combo box has opened', () => {
+    const entry = (name: string, y: number) => ({ role: 'list item', name, x: 0.5, y });
+    beforeEach(() => {
+      body.things = [{ role: 'combo box', name: 'Time zone', x: 0.5, y: 0.2, value: 'London' }, entry('London', 0.3), entry('Reykjavik', 0.4)];
+      body.focus = body.things[1]!;
+    });
+    /** The list is gone, and the box has the focus and this in it. */
+    const take = (value: string): void => {
+      body.things = [{ ...body.things[0]!, value }];
+      body.focus = body.things[0]!;
+      body.paint(0.5, 0.4, 3);
+    };
+    const press = (key: string): Deed => ({ do: 'press', keys: [key] });
+
+    test('a click on an entry has chosen it when the box says so', async () => {
+      const target = element(3, 'list item', 'Reykjavik', 0.5, 0.4);
+      const { level, detail } = await after({ ...click, at: { x: 0.5, y: 0.4 } }, () => take('Reykjavik'), target);
+      assert.deepEqual([level, detail], ['shown', 'the combo box "Time zone" is now "Reykjavik"']);
+    });
+
+    test('and so has Enter on it, while Esc leaves everything as it was', async () => {
+      body.focus = body.things[2]!;
+      assert.deepEqual((await after(press('enter'), () => take('Reykjavik'))).detail, 'the combo box "Time zone" is now "Reykjavik"');
+      body.things.push(entry('London', 0.3), entry('Reykjavik', 0.4));
+      body.focus = body.things[2]!;
+      const { level, detail } = await after(press('esc'), () => take('London'));
+      assert.deepEqual([level, detail], ['reacted', 'the keyboard focus is now on: combo box "Time zone", holding "London"']);
+    });
+
+    test('letters lead to the entry that begins with them', async () => {
+      const type = async (text: string) => {
+        body.focus = body.things[1]!;
+        const { level, detail } = await after({ do: 'type', text }, () => { body.focus = body.things[2]!; body.paint(0.5, 0.4); });
+        return [level, detail];
+      };
+      assert.deepEqual(await type('Reykjavik'), ['shown', 'the keyboard focus is now on: list item "Reykjavik"']);
+      assert.deepEqual(await type('Rey'), ['reacted', 'the keyboard focus is now on: list item "Reykjavik"']);
+      const { level, detail } = await after({ do: 'type', text: 'Reykjavik\n' }, () => take('Reykjavik'));
+      assert.deepEqual([level, detail], ['shown', 'the combo box "Time zone" is now "Reykjavik"']);
+    });
+  });
+
+  test('a program that is busy with the window it opens is waited for, but not for ever', async () => {
+    const front = body.front.bind(body);
+    for (const [busyFor, detail, longest] of [[1000, 'now in front: "Save As" (notes.exe)', 1300], [60_000, 'the screen changed', 1700]] as const) {
+      body.title = 'Notes';
+      let opensAt = -Infinity;
+      body.front = async () => {
+        const isBusy = clock.now() < opensAt;
+        if (!isBusy && opensAt > 0) body.title = 'Save As';
+        return { ...await front(), ...(isBusy && { late: true }) };
+      };
+      const proof = await after({ do: 'press', keys: ['ctrl', 's'] }, () => { opensAt = clock.now() + busyFor; body.paint(0.5, 0.5, 8); });
+      assert.deepEqual([proof.level, proof.detail], ['reacted', detail]);
+      assert.ok(proof.ms <= longest, `it took ${proof.ms} ms`);
+    }
+  });
+
   test('an app that needs three seconds to start is waited for', async () => {
     const proof = await after({ do: 'open', what: 'Calculator' }, () => { void clock.sleep(3000).then(() => { body.app = 'calc.exe'; body.title = 'Calculator'; }); });
     assert.equal(proof.level, 'shown');

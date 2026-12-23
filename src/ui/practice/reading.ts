@@ -72,6 +72,7 @@ function describe(element: HTMLElement): Described | null {
     ...(value === undefined ? {} : { value: value.slice(0, LONGEST_VALUE) }),
     ...(caret === null || value === undefined ? {} : { beforeCaret: value.slice(Math.max(0, caret - BEFORE_CARET), caret) }),
     ...(element.hasAttribute('aria-selected') ? { selected: element.getAttribute('aria-selected') === 'true' } : {}),
+    ...(element instanceof HTMLSelectElement && element.matches(':open') ? { open: true } : {}),
     ...(more ? { more } : {}),
     enabled: !element.matches(':disabled'),
     focused,

@@ -12,7 +12,7 @@ import { aim, hitInside, type Aim } from './aim.ts';
 import { aboutOf, judge, keepsTabs, needsSurroundings } from './approvals.ts';
 import { realClock, type Clock } from './clock.ts';
 import { isQuiet } from './keys.ts';
-import { buildCheck, buildTurn, CUT_SHORT, missingIn, quote, stepLine, type Entry, type TurnInput } from './prompt.ts';
+import { buildCheck, buildTurn, CUT_SHORT, missingIn, openedList, quote, stepLine, type Entry, type TurnInput } from './prompt.ts';
 import { calm, compare, isExactly, nameOf, plain, prove, sameName } from './proof.ts';
 import { roundBefore, type Done, type Round } from './rounds.ts';
 import { ScriptReader, type Line } from './script.ts';
@@ -202,6 +202,8 @@ export class Session {
   private readonly known = new Set<string>();
   /** The last step brought up something that the brain has to see before it goes on. */
   private hasNew = false;
+  /** What was there when the brain began its answer. It comes back when a menu or a list closes, and is no news then. */
+  private shown: ReadonlySet<string> = new Set();
   /** What was said to the person already, so that they do not hear it again. */
   private readonly said = new Set<string>();
 
@@ -346,14 +348,17 @@ export class Session {
 
     const answer: Answer = { steps: 0, deeds: 0, unproven: 0, done: [], waitedMs: 0 };
     this.hasNew = false;
+    this.shown = namesIn(view.scene);
     this.restless = null;
     this.unrest = new Unrest(view.frame.print, this.clock.now());
     void this.watch(this.unrest, signal);
     let isHeard = false;
+    let following: Line | Cut | null = null;
     try {
       for (;;) {
-        const line = await lines.next(signal);
+        const line = following ?? await lines.next(signal);
         if (line === null) break;
+        following = null;
         isHeard = true;
         if ('cut' in line) {
           // Talk alone is no progress when there was no room left for the work.
@@ -371,7 +376,11 @@ export class Session {
         if (line.step.do === 'say' && this.said.has(line.step.text)) continue;
         answer.steps++;
         const next = await this.take(line.step, view, answer, signal);
-        if (next === 'fresh' && this.hasNew) this.postpone(lines.left);
+        if (next === 'fresh' && this.hasNew) {
+          following = await lines.next(signal);
+          if (following && 'step' in following && this.isForThat(following.step, line.step, view)) continue;
+          this.postpone(following ? [following, ...lines.left] : []);
+        }
         if (next !== 'next') return next;
         if (answer.deeds >= DEEDS_PER_ANSWER) return 'fresh';
       }
@@ -595,6 +604,10 @@ export class Session {
           return 'next';
         }
         const line = stepLine(step);
+        if (this.options.brain.hasty && step.do === 'click' && isOnOpenList(step, view.scene)) {
+          const next = this.trouble(step, 'left out, because this list is open already. Type the name of the entry you want in it, and press enter');
+          return next === 'fresh' ? 'next' : next;
+        }
         const deed: Done = { line, kind: step.do, where: spotOf(step, view.scene), isCounted: step.do === 'press' && step.isCounted === true };
         const round = roundBefore(answer.done, deed);
         if (round) return this.holdBack(line, round);
@@ -612,6 +625,21 @@ export class Session {
         return result.level === 'shown' || result.level === 'reacted' || result.idle ? 'next' : 'fresh';
       }
     }
+  }
+
+  /**
+   * Two steps are written for exactly what the one before them has brought up:
+   * the words for a field or for the list that it has opened, and the key that
+   * pastes into the folder it has gone to.
+   */
+  private isForThat(step: Step, last: Step, { scene }: View): boolean {
+    if (this.expected.window !== scene.window || this.expected.app !== scene.app) return false;
+    if (step.do === 'press') return step.keys.join('+') === 'ctrl+v';
+    if (step.do !== 'type' || last.do !== 'click') return false;
+    const place = aim(last.at, last.label, scene);
+    const field = 'problem' in place ? null : place.element;
+    const { focus } = this.expected;
+    return field?.role === 'combo box' || (field?.role === 'edit' && focus?.role === 'edit' && focus.name === field.name);
   }
 
   /**
@@ -754,7 +782,9 @@ export class Session {
       // It counts from here on, because what is cut short may have been done all the same.
       this.carriedOut.set(same, times + 1);
       const proof = await this.act(named, meantFor(places.deed, (behind ?? front).window, (behindEnd ?? front).window), element, { print, scene: front }, signal);
+      const entry = this.entries.at(-1);
       if (proof.level === 'failed') this.carriedOut.set(same, times);
+      else if (same !== '' && entry?.kind === 'step') entry.isAllowed = true;
       return proof;
     }
   }
@@ -783,10 +813,10 @@ export class Session {
         if ('problem' in place) return place;
         const problem = step.do === 'click' ? tooWide(place, view.scene, 'a click there would hit') : null;
         if (problem) return { problem };
-        return {
-          aims: [place],
-          deed: step.do === 'move' ? { do: 'move', at: place.at } : { do: 'click', at: place.at, button: step.button, count: step.count, mods: step.mods },
-        };
+        if (step.do === 'move') return { aims: [place], deed: { do: 'move', at: place.at } };
+        // The first click takes the entry and closes the list. The second one would press what was under it.
+        const isEntry = place.element?.role === 'list item' && openedList(view.scene) !== undefined;
+        return { aims: [place], deed: { do: 'click', at: place.at, button: step.button, count: isEntry ? 1 : step.count, mods: step.mods } };
       }
       case 'drag': {
         const from = one(step.from, '');
@@ -963,7 +993,8 @@ export class Session {
     // A hasty one writes on without knowing what is in the menu, and presses something of the page behind it.
     // Letters change a title at most, and words that can only be read are told with the proof.
     if (hasty && step.do !== 'type') {
-      this.hasNew ||= !isWhole || front.window !== before.scene.window || calm(front.title) !== calm(before.scene.title) || fresh.some(({ role }) => role !== 'text');
+      const hasMore = fresh.some(({ role, name }) => role !== 'text' && !this.shown.has(plain(name)));
+      this.hasNew ||= hasMore || !isWhole || front.window !== before.scene.window || calm(front.title) !== calm(before.scene.title);
     }
     // A notice may be gone before the next list. Where a whole page has come back, it is what nobody has seen before.
     const names = [fresh, first].map((some) => [...new Set(some.map(({ name }) => plain(name)))]).find(({ length }) => length <= NEWS_AT_MOST) ?? [];
@@ -1095,6 +1126,15 @@ function spotOf(step: DeedStep, scene: Scene): string | null {
   if (step.do !== 'click') return null;
   const place = aim(step.at, step.label, scene);
   return 'problem' in place ? null : cellOf(place.at);
+}
+
+/** Some click a list once more before they type into it. That would close it, or take what lies in its middle. */
+function isOnOpenList({ at, label }: Extract<Step, { do: 'click' }>, scene: Scene): boolean {
+  const box = openedList(scene);
+  if (!box) return false;
+  const place = aim(at, label, scene);
+  const element = 'problem' in place ? null : place.element;
+  return element?.id === box.id || (element?.role === 'list' && element.name === box.name);
 }
 
 /** Whoever names a whole list gets what lies in its middle. */

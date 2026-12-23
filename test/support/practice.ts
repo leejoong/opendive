@@ -12,8 +12,10 @@ import { pack, unpack } from './messages.ts';
 type Shared = Pick<PracticeBody, 'look' | 'glance' | 'read' | 'front' | 'under' | 'act' | 'state' | 'reset' | 'close'>;
 
 export type BenchCall = Pick<BenchOptions, 'only' | 'times'> & {
-  /** Lines for a brain that writes one of them in every turn. */
+  /** Answers for a brain that gives one of them in every turn. */
   script?: string[];
+  /** It writes on without looking what its steps have brought up. */
+  isHasty?: boolean;
   /** The service of the brain refuses the key. */
   isBroken?: boolean;
 };

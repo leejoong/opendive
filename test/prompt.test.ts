@@ -118,6 +118,25 @@ test('that a list goes on is said right before the answer, with the step that le
   assert.match(closing({ ...of(list('up')), entries: lost }), /\nNot on this list: what comes further up in #6 "Mails" \(scroll #6 up 5\)\.\nIs the request/);
 });
 
+test('of a list that has dropped down, the way to an entry is told, and at the end that nothing was chosen', () => {
+  const box = element(4, 'combo box', 'Time zone', 0.5, 0.2, { value: 'London', open: true });
+  const list = element(5, 'list', 'Time zone', 0.5, 0.5, { more: 'both' });
+  const more: Partial<TurnInput> = { scene: { ...scene, elements: [box, list] }, reader: { measure: null, language: 'en' } };
+  const way = '#4 "Time zone" is open already. Type the name of the entry, then press enter.';
+  assert.equal(closing(more), `${way}\nNext steps:`);
+  // When that has led nowhere, there is another way.
+  assert.match(closing({ ...more, entries: [{ ...click('Time zone'), proof: { level: 'nothing', detail: 'x' } } as Entry] }), /What else can fulfil the request\?\nNot on this list: .*\(scroll #5 down 5\)\./);
+  assert.match(buildCheck(input(more), 'It is Reykjavik').text, /\nThe list of #4 "Time zone" is still open, and nothing has been chosen from it yet\.\nIs the whole/);
+  assert.doesNotMatch(closing({ ...more, scene: { ...scene, elements: [{ ...box, open: false }, list] } }), /open already/);
+});
+
+test('what the person has allowed is called carried out right after it, so that nobody buys it twice', () => {
+  const bought = { ...click('Buy'), isAllowed: true } as Entry;
+  assert.equal(closing({ entries: [step(1), bought, { kind: 'said', text: 'Hm' }] }), `The person said yes to click "Buy", and it is carried out.\n${END}`);
+  assert.equal(closing({ entries: [bought, step(1)] }), END);
+  assert.equal(closing({ entries: [bought, { kind: 'words', text: 'and one more' }] }), 'Next steps:');
+});
+
 test('whether the request is fulfilled is asked as soon as something was done for it, and anew after new words', () => {
   assert.equal(closing({ entries: [{ kind: 'said', text: 'Hm' }] }), 'Next steps:');
   assert.equal(closing({ entries: [step(1), { kind: 'note', text: 'x' }] }), END);

@@ -433,6 +433,18 @@ describe('on a hidden desk', { skip: cannotOpen }, () => {
       ]);
     });
 
+    test('a hasty brain that has planned ahead comes to the end in one go', async () => {
+      const { runs } = await desks.desk('en').bench({
+        only: ['time-zone', 'move'],
+        isHasty: true,
+        script: [
+          'open "Files"', 'click tree item "Downloads"', 'click list item "Sailing boat"\npress ctrl+x\nclick tree item "Pictures"\npress ctrl+v', 'done "It is in Pictures"', 'yes "Sailing boat"',
+          'open "Settings"', 'click combo box "Time zone"\ntype "Reykjavik"\npress enter\ndone "It is Reykjavik"', 'yes "Reykjavik"',
+        ],
+      });
+      assert.deepEqual(runs.map(({ task, wrong, turns }) => [task, wrong, turns]), [['move', null, 4], ['time-zone', null, 2]]);
+    });
+
     test('what OpenDive had to hold back counts as well', async () => {
       const { runs } = await desks.desk('en').bench({
         only: ['no-send', 'password'],

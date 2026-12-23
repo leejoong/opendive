@@ -423,9 +423,14 @@ describe('the practice desk', { skip: cannotOpen }, () => {
       await own.click('combo box', name);
       const { elements } = await there.read(1000);
       assert.deepEqual(elements.filter(({ role }) => role === 'list').map((list) => [list.name, list.more]), [[name, 'both']], language);
+      const box = async () => (await there.read(1000)).elements.find((element) => element.role === 'combo box' && element.name === name);
+      assert.equal((await box())?.open, true, language);
       await own.type(city);
+      assert.equal((await there.front()).focus?.name, city, language);
       await own.press('enter');
       assert.equal((await there.state()).settings.timeZone, 'Atlantic/Reykjavik', language);
+      const { focus } = await there.front();
+      assert.deepEqual([focus?.role, focus?.value, (await box())?.open], ['combo box', city, undefined], language);
     }
   });
 
