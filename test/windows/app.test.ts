@@ -223,6 +223,9 @@ function isShortcutTaken(): boolean {
   return false;
 }
 
+/** A program that has started may still take seconds to open its window, and that one comes to the front then. */
+const hasWindow = (program: string): boolean => windowsFrontToBack().some(({ app }) => app === program);
+
 const running = (program: string): number =>
   execFileSync('tasklist', ['/fi', `imagename eq ${program}`, '/fo', 'csv', '/nh'], { encoding: 'utf8' }).split('\n').filter((line) => line.startsWith('"')).length;
 
@@ -237,10 +240,10 @@ before(async () => {
   writeFileSync(path.join(folder, 'settings.json'), JSON.stringify(settings));
 
   spawn('charmap.exe', { stdio: 'ignore', detached: true }).unref();
-  await until('the hidden program', () => running('charmap.exe') === 1);
+  await until('the hidden program', () => hasWindow('charmap.exe'), 60_000);
   await sleep(1500);
   spawn('notepad.exe', { stdio: 'ignore', detached: true }).unref();
-  await until('Notepad', () => running('notepad.exe') === 1);
+  await until('Notepad', () => hasWindow('notepad.exe'), 60_000);
   await sleep(1500);
   // Windows opens what nobody has clicked behind the window in front.
   await until('Notepad in front', async () => {
