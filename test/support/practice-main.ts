@@ -19,6 +19,8 @@ import type { BenchCall, Question } from './practice.ts';
 app.setPath('userData', path.join(import.meta.dirname, '../../.dev/electron', process.argv.at(-1)!));
 // As in the app: a page that nobody sees would otherwise wait behind everything else on a busy computer.
 app.commandLine.appendSwitch('disable-renderer-backgrounding');
+// On Linux, a page that is made to crash would otherwise spend minutes on saying where.
+app.commandLine.appendSwitch('disable-in-process-stack-traces');
 app.on('window-all-closed', () => {});
 // The window for people is tested too, but nothing may appear while somebody works at this computer.
 const shown: Rectangle[] = [];

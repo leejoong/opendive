@@ -73,7 +73,8 @@ describe('the practice desk', { skip: cannotOpen }, () => {
         const onFirstWord = { x: box.x + 0.02, y: box.y + 0.04 };
         await desk.act({ do: 'click', at: onFirstWord, button: 'left', count: 2, mods: [] });
         await hands.type('six ');
-        assert.equal((await note())?.text.trimEnd(), 'six two three');
+        // Windows takes the space behind the word along, other systems leave it there.
+        assert.equal((await note())?.text.trimEnd().replace(/ +/g, ' '), 'six two three');
         await desk.act({ do: 'click', at: onFirstWord, button: 'left', count: 3, mods: [] });
         await hands.type('gone');
         assert.equal((await note())?.text, 'gone');

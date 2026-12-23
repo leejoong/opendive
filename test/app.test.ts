@@ -83,7 +83,8 @@ describe('the whole app', { skip: cannotOpen, concurrency: false }, () => {
     await app.until('bar', 'input');
     await app.write('bar', move);
     await app.until('bar', 'details');
-    assert.deepEqual(await app.spelling(), [], 'and nobody fetches a dictionary for its pages');
+    // A Mac has its own dictionaries and always lists them.
+    if (process.platform !== 'darwin') assert.deepEqual(await app.spelling(), [], 'and nobody fetches a dictionary for its pages');
     await endWell(app);
   });
 
