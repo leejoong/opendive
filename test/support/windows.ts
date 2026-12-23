@@ -37,6 +37,8 @@ class FakeWindows {
   swapped = false;
   /** While it shows a prompt of its own, Windows takes no input. */
   accepts = true;
+  /** Whether any program may put its window in front. The next input ends that. */
+  isOpenToAll = false;
   /** All that arrived, in words. Letters stand for themselves. */
   readonly log: string[] = [];
   /** Letters by the window they went to. */
@@ -62,6 +64,7 @@ class FakeWindows {
     this.held.clear();
     this.swapped = false;
     this.accepts = true;
+    this.isOpenToAll = false;
     this.log.length = 0;
     this.typed.clear();
     this.onInput = () => {};
@@ -115,6 +118,7 @@ export const POINT = {};
 
 export function SendInput(count: number, records: Buffer): number {
   if (!win.accepts) return 0;
+  win.isOpenToAll = false;
   for (let i = 0; i < count; i++) win.take(records.subarray(i * RECORD, (i + 1) * RECORD));
   win.onInput();
   return count;
@@ -130,6 +134,7 @@ export const GetSystemMetrics = (what: number): number =>
 
 export const GetForegroundWindow = (): number => win.front;
 export function SetForegroundWindow(handle: number): number { win.front = handle; return 1; }
+export function AllowSetForegroundWindow(process: number): number { win.isOpenToAll = process === 0xffffffff; return 1; }
 export const GetWindowTextW = (handle: number, to: Buffer): number => write(win.all.get(handle)?.title ?? '', to);
 export const GetClassNameW = (handle: number, to: Buffer): number => write(win.all.get(handle)?.className ?? 'Window', to);
 export function GetWindowThreadProcessId(handle: number, to: Buffer): number { to.writeUInt32LE(PROCESS + handle, 0); return 1; }

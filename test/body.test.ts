@@ -76,6 +76,15 @@ test('the eyes are on the display with the window in front', async () => {
   assert.deepEqual(hands.asked.at(-1), { call: 'setDisplay', args: [{ left: 1000, top: 0, width: 1000, height: 1000 }] });
 });
 
+test('an app may come to the front when it opens, and does not open any more after a stop', async () => {
+  hands.asked.length = 0;
+  await body.act({ do: 'open', what: 'Notes' });
+  assert.deepEqual(hands.asked.map(({ call }) => call), ['makeWay', 'start']);
+  hands.answer = (call) => { if (call === 'makeWay') body.letGo(); };
+  await assert.rejects(body.act({ do: 'open', what: 'Notes' }), { code: 'paused' });
+  assert.deepEqual(hands.asked.map(({ call }) => call), ['makeWay', 'start', 'makeWay', 'letGo']);
+});
+
 test('a picture that was taken while the displays changed is taken again', async () => {
   let isFirst = true;
   first = ({ do: what }) => {

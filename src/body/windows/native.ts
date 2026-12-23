@@ -26,6 +26,7 @@ export const SetProcessDpiAwarenessContext = user32.func('SetProcessDpiAwareness
 // windows
 export const GetForegroundWindow = user32.func('GetForegroundWindow', 'intptr', []);
 export const SetForegroundWindow = user32.func('SetForegroundWindow', 'int32', ['intptr']);
+export const AllowSetForegroundWindow = user32.func('AllowSetForegroundWindow', 'int32', ['uint32']);
 export const GetWindowTextW = user32.func('GetWindowTextW', 'int32', ['intptr', 'void *', 'int32']);
 export const GetClassNameW = user32.func('GetClassNameW', 'int32', ['intptr', 'void *', 'int32']);
 export const GetWindowThreadProcessId = user32.func('GetWindowThreadProcessId', 'uint32', ['intptr', 'void *']);

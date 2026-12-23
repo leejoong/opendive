@@ -203,13 +203,18 @@ test('a menu is opened by its number, and an app by its name', async () => {
     if (step === 3) return says('open "Notepad"\nlook\n');
     return says('done "ok"\n');
   };
-  await ask('Open the menu, then the calculator, then come back');
-  await told(1);
-  assert.match(await told(2), /\nclick "File" {2}=> (?:shown|reacted): /);
-  assert.match(await told(3), /\nopen "Calculator" {2}=> (?:shown|reacted): /);
-  assert.match(await told(4), /\nin front: "[^"]*Notepad" \(notepad\.exe\)\n/i);
-  service.rule = null;
-  await sleep(1000);
+  try {
+    await ask('Open the menu, then the calculator, then come back');
+    await told(1);
+    const menu = await told(2);
+    assert.match(menu, /\nclick "File" {2}=> (?:shown|reacted): /);
+    assert.equal(menu.match(/\n#\d+ menu item "Save As/g)?.length, 1, 'each entry stands there once');
+    assert.match(await told(3), /\nopen "Calculator" {2}=> (?:shown|reacted): /);
+    assert.match(await told(4), /\nin front: "[^"]*Notepad" \(notepad\.exe\)\n/i);
+    await sleep(1000);
+  } finally {
+    service.rule = null;
+  }
 });
 
 test('a hand on the mouse stops the typing at once, and Esc twice ends the work', async () => {

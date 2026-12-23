@@ -11,5 +11,5 @@ export class HandsClient {
   end(): void {}
 }
 
-export const installedApps = async (): Promise<unknown[]> => [];
-export const startApp = (): void => {};
+export const installedApps = async (): Promise<unknown[]> => [{ name: 'Notes', id: 'notes' }];
+export const startApp = ({ id }: { id: string }): void => { hands.asked.push({ call: 'start', args: [id] }); };

@@ -105,6 +105,26 @@ describe('what a program says about itself', () => {
     assert.equal(hands.behind({ x: 0.1, y: 0.5 }), null);
   });
 
+  test('an open menu is told once, although it is a window of its own and hangs from the menu bar as well', async () => {
+    const save = { type: 50011, name: 'Save', top: 40, bottom: 80 };
+    const exit = { ...save, name: 'Exit', top: 80, bottom: 120 };
+    const menu = win.open({ app: 'editor.exe', box: [0, 40, 100, 120], owner: editor });
+    win.front = editor;
+    parts.set(menu, [save, exit]).set(editor, [{ ...save, name: 'File', top: 0, bottom: 40 }, save, exit, { ...save, top: 200, bottom: 240 }]);
+    const { elements } = await hands.read(500);
+    assert.deepEqual(elements.map(({ name }) => name), ['Save', 'Exit', 'File', 'Save'], 'one of the same name at another place is another one');
+  });
+
+  test('the program in front is asked before anybody needs to know, unless it is hidden', async () => {
+    const own = win.open({ app: 'opendive.exe', box: [0, 0, 500, 60] });
+    Object.assign(hands, { options: { ourselves: [1000 + own], onSignal: () => {} } });
+    await hands.meet();
+    assert.equal(questions, 1, 'the one behind our own window');
+    hands.hidden = new Set(['editor.exe']);
+    await hands.meet();
+    assert.equal(questions, 1);
+  });
+
   test('a hidden app says nothing at all', async () => {
     const bank = win.open({ app: 'bank.exe', box: [0, 0, 900, 1080], title: 'Your 1200 dollars' });
     parts.set(bank, [{ name: 'Transfer', focused: true }]);
@@ -364,6 +384,12 @@ describe('who gets the keyboard back', () => {
     assert.equal(hands.frontHandle(), desktop);
     win.open({ app: 'explorer.exe', box: [0, 1040, 1920, 1080], className: 'Shell_TrayWnd' });
     assert.equal(hands.frontHandle(), desktop);
+  });
+
+  test('what opens next, whoever that is', () => {
+    hands.makeWay();
+    assert.ok(win.isOpenToAll);
+    assert.equal(win.front, editor);
   });
 
   test('nobody, when there is nobody', () => {

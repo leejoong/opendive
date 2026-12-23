@@ -126,6 +126,9 @@ export class WindowsBody implements Body {
     return this.awake(() => this.turnToFront());
   }
 
+  /** Gets the program in front used to being asked. */
+  meet(): Promise<void> { return this.hands.call('meet'); }
+
   /** The eyes go to the display with the window in front. */
   private async turnToFront(): Promise<void> {
     const place = await this.hands.call<{ left: number; top: number; right: number; bottom: number } | null>('place');
@@ -181,15 +184,22 @@ export class WindowsBody implements Body {
     const began = this.stops;
     const wish = opening(what);
     if (wish.kind === 'refused') throw new BodyError('unsupported', wish.why);
-    if (wish.kind === 'address') return shell.openExternal(wish.url);
+    if (wish.kind === 'address') return this.bringUp(began, () => shell.openExternal(wish.url));
     if (wish.kind === 'path') return this.openPath(wish.path);
 
     // It may have been installed since we last asked.
     const app = findApp(wish.name, await this.apps) ?? findApp(wish.name, await (this.apps = installedApps()));
-    this.goesOn(began);
-    if (app) startApp(app);
-    else if (wish.address) await shell.openExternal(wish.address);
+    const { address } = wish;
+    if (app) await this.bringUp(began, () => startApp(app));
+    else if (address) await this.bringUp(began, () => shell.openExternal(address));
     else throw new BodyError('not-found', `there is no app called "${wish.name}" on this computer`);
+  }
+
+  /** Opens something in front of all else, unless the work had to stop since then. */
+  private async bringUp<T>(since: number, open: () => T): Promise<T> {
+    await this.hands.call('makeWay');
+    this.goesOn(since);
+    return open();
   }
 
   private async openPath(file: string): Promise<void> {
@@ -200,7 +210,7 @@ export class WindowsBody implements Body {
     if (!facts.isDirectory() && !isDocument(file)) {
       throw new BodyError('unsupported', 'only folders and documents can be opened by their path');
     }
-    const problem = await shell.openPath(file);
+    const problem = await this.bringUp(began, () => shell.openPath(file));
     if (problem) throw new BodyError('blocked', problem);
   }
 

@@ -21,7 +21,7 @@ import {
 } from './desk.ts';
 import { INPUT_SIZE, VK, button, key, moveTo, nothing, strokes, wheel } from './input.ts';
 import {
-  GetAsyncKeyState, GetCursorPos, GetSystemMetrics, MapVirtualKeyW, PostThreadMessageW, SendInput, SetForegroundWindow, useRealPixels,
+  AllowSetForegroundWindow, GetAsyncKeyState, GetCursorPos, GetSystemMetrics, MapVirtualKeyW, PostThreadMessageW, SendInput, SetForegroundWindow, useRealPixels,
 } from './native.ts';
 import { ROLES, toElement, type RawElement } from './elements.ts';
 import type { Pixel, PixelRect } from './places.ts';
@@ -53,6 +53,8 @@ const SM_SWAPBUTTON = 23;
 const ELEMENT_LIMIT = 220;
 /** With texts the list is all a brain gets, so it may be longer. */
 const TEXTS_LIMIT = 500;
+const MEETING_MS = 5000;
+const ANY_PROCESS = 0xffffffff;
 
 /** The desktop itself and the task bars. They stand on every display and say nothing about where the work is. */
 const DESKTOP = ['Progman', 'WorkerW'];
@@ -606,8 +608,11 @@ export class Hands {
       list.push(...(found?.list ?? []));
       scene.complete &&= found?.complete ?? false;
     }
+    // An open menu is a window of its own, and hangs from its name in the menu bar as well.
+    const told = new Set<string>();
+    const isNews = ({ type, name, left, top, right, bottom }: RawElement): boolean => told.size < told.add([type, name, left, top, right, bottom].join()).size;
     scene.elements = list
-      .filter((raw) => raw.right > raw.left && raw.bottom > raw.top)
+      .filter((raw) => raw.right > raw.left && raw.bottom > raw.top && isNews(raw))
       .map((raw, i) => toElement(raw, i + 1, this.display))
       .filter(({ box }) => box.x + box.w / 2 > 0 && box.x + box.w / 2 < 1 && box.y + box.h / 2 > 0 && box.y + box.h / 2 < 1);
     return scene;
@@ -647,6 +652,25 @@ export class Hands {
     if (front && !isPassing(front)) return front.handle;
     const others = windowsFrontToBack().filter((window) => !isPassing(window) && (DESKTOP.includes(window.className) || isPlaceToWork(window.handle)));
     return (others.find(({ handle }) => !isPinned(handle)) ?? others[0])?.handle ?? 0;
+  }
+
+  /**
+   * A program that nobody has asked before needs a moment to say what is in it.
+   * So the one the person works in is asked while they still say what to do.
+   */
+  async meet(): Promise<void> {
+    const window = this.frontHandle();
+    if (window && !this.isSecret(window)) await this.ask({ call: 'elements', window, limit: ELEMENT_LIMIT, withTexts: false, near: null }, MEETING_MS);
+  }
+
+  /**
+   * What opens next may come to the front, as if the person had clicked it.
+   * Without this, only its button in the task bar would light up. It holds until
+   * the next input, whoever that is from.
+   */
+  makeWay(): void {
+    this.send(nothing());
+    AllowSetForegroundWindow(ANY_PROCESS);
   }
 
   /**

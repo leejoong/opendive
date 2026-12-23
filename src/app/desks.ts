@@ -13,7 +13,7 @@ export interface Desk {
   /** False on the practice desk. */
   readonly real: boolean;
   readonly body: Body;
-  /** Opens the eyes early, because that takes a second. */
+  /** Opens the eyes early and has a first look at what is in front, because both take a moment. */
   wake(): void;
   /** Names of the apps that can be opened. */
   apps(): readonly string[];
@@ -43,7 +43,7 @@ export async function windowsDesk(settings: Settings): Promise<Desk> {
   return {
     real: true,
     body,
-    wake: () => void body.wake().catch(() => {}),
+    wake: () => { for (const ready of [body.wake(), body.meet()]) ready.catch(() => {}); },
     apps: () => names,
     openApps: () => body.openApps(),
     front: () => body.frontWindow(),
