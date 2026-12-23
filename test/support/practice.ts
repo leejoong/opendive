@@ -7,6 +7,7 @@ import path from 'node:path';
 import type { BenchOptions, BenchResult } from '../../src/bench/run.ts';
 import type { PracticeBody } from '../../src/body/practice.ts';
 import { BodyError, type BodyErrorCode, type Element, type Language } from '../../src/core/types.ts';
+import { pack, unpack } from './messages.ts';
 
 type Shared = Pick<PracticeBody, 'look' | 'glance' | 'read' | 'front' | 'under' | 'act' | 'state' | 'reset' | 'close'>;
 
@@ -80,7 +81,7 @@ export interface Desks {
 export async function startDesks(folder: string): Promise<Desks> {
   const { ELECTRON_RUN_AS_NODE: _, ...env } = process.env;
   const child = spawn(electronPath()!, [path.join(import.meta.dirname, 'practice-main.ts'), folder], {
-    env, stdio: ['ignore', 'ignore', 'pipe', 'ipc'], serialization: 'advanced', windowsHide: true,
+    env, stdio: ['ignore', 'ignore', 'pipe', 'ipc'], windowsHide: true,
   });
   let trouble = '';
   child.stderr!.on('data', (text) => { trouble = (trouble + text).slice(-2000); });
@@ -95,7 +96,8 @@ export async function startDesks(folder: string): Promise<Desks> {
       for (const { reject: fail } of waiting.values()) fail(error);
     });
   });
-  child.on('message', ({ id, value, error }: { id: number; value?: unknown; error?: { message: string; code?: BodyErrorCode } }) => {
+  child.on('message', (text: string) => {
+    const { id, value, error }: { id: number; value?: unknown; error?: { message: string; code?: BodyErrorCode } } = unpack(text);
     const question = waiting.get(id);
     waiting.delete(id);
     if (error) question?.reject(error.code ? new BodyError(error.code, error.message) : new Error(error.message));
@@ -106,7 +108,7 @@ export async function startDesks(folder: string): Promise<Desks> {
   const ask = (question: Omit<Question, 'id'>): Promise<any> => new Promise((resolve, reject) => {
     const id = ++asked;
     waiting.set(id, { resolve, reject });
-    child.send({ id, ...question });
+    child.send(pack({ id, ...question } satisfies Question));
   });
   return {
     desk: (language, visible = false) =>

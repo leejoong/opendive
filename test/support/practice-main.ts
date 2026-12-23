@@ -13,6 +13,7 @@ import { runBench } from '../../src/bench/run.ts';
 import { openPractice, type PracticeBody } from '../../src/body/practice.ts';
 import { makeScriptedBrain } from '../../src/brains/scripted.ts';
 import { ServiceError, type Brain } from '../../src/core/types.ts';
+import { pack, unpack } from './messages.ts';
 import type { BenchCall, Question } from './practice.ts';
 
 app.setPath('userData', path.join(import.meta.dirname, '../../.dev/electron', process.argv.at(-1)!));
@@ -98,11 +99,12 @@ async function answer({ language, visible, call, args }: Question): Promise<unkn
   return (desk[call] as (...args: unknown[]) => unknown)(...args);
 }
 
-process.on('message', async (question: Question) => {
+process.on('message', async (text: string) => {
+  const question: Question = unpack(text);
   try {
-    process.send!({ id: question.id, value: await answer(question) });
+    process.send!(pack({ id: question.id, value: await answer(question) }));
   } catch (error) {
     const { message, code } = error as Error & { code?: string };
-    process.send!({ id: question.id, error: { message, code } });
+    process.send!(pack({ id: question.id, error: { message, code } }));
   }
 });

@@ -9,7 +9,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { app, BrowserWindow, dialog, globalShortcut, type Menu } from 'electron';
+import { app, BrowserWindow, dialog, globalShortcut, safeStorage, type Menu } from 'electron';
 import type { Desk } from '../../src/app/desks.ts';
 import { realClock } from '../../src/core/clock.ts';
 import type { AppQuestion, Part } from './app.ts';
@@ -44,6 +44,14 @@ Object.assign(BrowserWindow.prototype, {
   focus(this: BrowserWindow) { usable(this); },
 } satisfies Partial<BrowserWindow>);
 globalShortcut.register = () => true;
+// Only Windows locks a key away without a word. A Mac may ask its owner, and Linux has no lock without a wallet.
+if (process.platform !== 'win32') {
+  Object.assign(safeStorage, {
+    isEncryptionAvailable: () => true,
+    encryptString: (text) => Buffer.from(text).reverse(),
+    decryptString: (locked) => Buffer.from(locked).reverse().toString(),
+  } satisfies Partial<typeof safeStorage>);
+}
 
 const report = (message: object): void => { process.send?.(message); };
 const fail = (error: unknown): void => report({ trouble: String((error as Error)?.stack ?? error) });
