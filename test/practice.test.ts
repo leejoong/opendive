@@ -357,6 +357,15 @@ describe('the practice desk', { skip: cannotOpen }, () => {
     assert.equal((await desk.state()).files.length, 12);
   });
 
+  test('Enter on a note opens it, and leaves its words alone', async () => {
+    await hands.open('Notes');
+    await hands.click('list item', 'Books to read');
+    await hands.press('enter');
+    const [file, now] = [await fileNamed('Books to read'), await note()];
+    assert.deepEqual([now?.file, now?.text, now?.saved], [file!.id, file!.text, true]);
+    assert.equal((await desk.front()).focus?.role, 'edit');
+  });
+
   test('a note needs a name that is free', async () => {
     await hands.open('Notes');
     await hands.type('text');

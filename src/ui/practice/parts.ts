@@ -106,7 +106,12 @@ export class List<T> {
     const at = rows.indexOf(document.activeElement as HTMLElement);
     const item = this.itemAt(event.target);
     if (at < 0 || !item || event.ctrlKey || event.altKey) return;
-    if (event.key === 'Enter') { this.options.open?.(item); return; }
+    if (event.key === 'Enter') {
+      // What is opened may take the focus, and the Enter would end up in its text.
+      event.preventDefault();
+      this.options.open?.(item);
+      return;
+    }
     const to = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: rows.length - 1 }[event.key];
     const row = to === undefined ? undefined : rows[to];
     if (!row) return;
