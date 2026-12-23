@@ -128,21 +128,39 @@ describe('what a step showed', () => {
     assert.ok(proof.ms < 300);
   });
 
+  test('unless the file has no name yet: then a dialog comes, and it may take a moment', async () => {
+    const save: Deed = { do: 'press', keys: ['ctrl', 's'] };
+    const proof = await after(save, () => { void clock.sleep(700).then(() => { body.title = 'Save as'; body.paint(0.5, 0.5, 6); }); });
+    assert.match(proof.detail, /now in front: "Save as"/);
+    assert.match((await after(save, () => {})).detail, /usual for this key/);
+  });
+
   test('half a text is a failure, not a success', async () => {
     body.things = [{ role: 'edit', name: 'Name', x: 0.5, y: 0.2, value: '', beforeCaret: '' }];
     body.focus = body.things[0]!;
     const proof = await after({ do: 'type', text: 'Hello there' }, () => { body.focus!.beforeCaret = 'Hello'; });
     assert.equal(proof.level, 'failed');
-    assert.match(proof.detail, /did not arrive as written; the field holds "Hello"/);
+    assert.match(proof.detail, /did not arrive as written; the edit "Name" holds "Hello"/);
   });
 
   test('a text that stood there before is no proof that it was written now', async () => {
     body.things = [{ role: 'edit', name: 'City', x: 0.5, y: 0.2, value: 'Lisbon', beforeCaret: 'Lisbon' }];
     body.focus = body.things[0]!;
     const proof = await after({ do: 'type', text: 'Lisbon' }, () => {});
-    assert.deepEqual([proof.level, proof.detail], ['reacted', 'the field holds "Lisbon", as it did before']);
+    assert.deepEqual([proof.level, proof.detail], ['reacted', 'the edit "City" holds "Lisbon", as it did before']);
     const added = await after({ do: 'type', text: 'Lisbon' }, () => { body.focus!.value = body.focus!.beforeCaret = 'LisbonLisbon'; });
     assert.equal(added.level, 'shown');
+  });
+
+  test('it says which field has the words, and what they stand behind', async () => {
+    body.things = [{ role: 'edit', name: 'To', x: 0.5, y: 0.2, value: '', beforeCaret: '' }];
+    body.focus = body.things[0]!;
+    const type = (text: string) => after({ do: 'type', text }, () => { body.focus!.value = body.focus!.beforeCaret = `${body.focus!.value}${text}`; });
+    assert.deepEqual(await type('Thursday is fine.').then(({ level, detail }) => [level, detail]), ['shown', 'the edit "To" holds the text']);
+    // The name for a copy, written into the note itself.
+    body.things = [{ role: 'edit', name: 'Note text', x: 0.5, y: 0.2, value: 'Socks\nCharger\nBook', beforeCaret: 'Socks\nCharger\nBook' }];
+    body.focus = body.things[0]!;
+    assert.equal((await type('Winter packing')).detail, 'the edit "Note text" holds the text, behind "Socks Charger Book"');
   });
 
   test('Enter at the end of a message empties the field, as it should', async () => {

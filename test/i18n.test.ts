@@ -17,7 +17,7 @@ const FAILURES = Object.keys({
   paused: 0, elevated: 0, blocked: 0, covered: 0, ourselves: 0, secret: 0, 'not-found': 0, unsupported: 0, 'no-guard': 0,
 } satisfies Record<BodyErrorCode, 0>) as BodyErrorCode[];
 const ENDS = Object.keys({
-  turns: 0, dollars: 0, 'no-effect': 0, declined: 0, unseen: 0, unanswered: 0, silent: 0, body: 0, key: 0, quota: 0, model: 0, busy: 0, network: 0, refused: 0, request: 0,
+  turns: 0, dollars: 0, 'no-effect': 0, circles: 0, declined: 0, unseen: 0, unanswered: 0, silent: 0, body: 0, key: 0, quota: 0, model: 0, busy: 0, network: 0, refused: 0, request: 0,
 } satisfies Record<EndReason, 0>) as EndReason[];
 
 const careful = false;

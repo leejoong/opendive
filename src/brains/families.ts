@@ -55,6 +55,7 @@ const LOOKS: readonly Looks[] = [
   [/kimi-k3(?!\.2)/, true, 'pixels'],
   [/kimi-(k|vl)/, true],
   [/glm-(4\.[56]v|5v|5\.3-flash|5\.4)/, true, 'thousand'],
+  [/autoglm/, true, 'thousand'],
   [/glm-(?!ocr)/, false],
   [/minimax-m3\.1/, true, 'pixels'],
   [/minimax-m3/, true, 'thousand'],

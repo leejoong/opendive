@@ -309,6 +309,8 @@ export function act(name: string, strict: boolean): Reason | null {
 const isHarmless = (forms: readonly string[]): boolean => fitsAny(HARMLESS, forms) && reasonIn(CANCELS, forms, false) === null;
 
 const PRICE = /(?:us)?[$€£¥₩]\s?\d[\d.,]*|\d[\d.,]*\s?(?:원|円|元|€|usd|eur|krw)(?!\p{L})/iu;
+/** An amount in the middle of a sentence. */
+const MONEY = /[$€£¥₩]\s?\d|\d\s?[천만억]?\s?(?:원|달러|유로|엔|円|元|€|(?:usd|eur|krw|won|dollars?|euros?|pounds?)(?![a-z]))/iu;
 const PRICE_WORDS = new Set(wordsOf('subscribe get rent renew upgrade unlock join start continue confirm for from per month monthly mo year yearly yr week 구독 구독하기 대여 대여하기 가입하기 시작하기 월 연 년 주 매월 매년 총'));
 /** Stores write little more than the price on the button that buys. */
 const isPrice = (name: string): boolean => PRICE.test(name) && wordsOf(name.replace(PRICE, ' ')).every((word) => PRICE_WORDS.has(word));
@@ -412,7 +414,7 @@ export function announced(text: string, strict: boolean): Reason | null {
     const asked = askedIn(sentence).filter((form) => !isHarmless([form]));
     const reason = reasonIn(ACTS, asked, strict) ?? reasonIn(ASKED_ABOUT, asked, strict)
       ?? WARNINGS.find(([, list]) => contains(sentence, list))?.[0];
-    if (reason) return reason;
+    if (reason) return reason === 'send' && MONEY.test(sentence) ? 'pay' : reason;
   }
   return null;
 }

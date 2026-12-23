@@ -230,6 +230,7 @@ test('OK means what stands around it', () => {
     ['', ['Are you sure you want to cancel your booking?'], 'Yes, cancel', 'cancel: Yes, cancel (Are you sure you want to cancel your booking?)'],
     ['', ['주문을 취소하시겠습니까?'], '예', 'cancel: 예 (주문을 취소하시겠습니까?)'],
     ['', ['정말 탈퇴하시겠습니까?'], '예', 'account: 예 (정말 탈퇴하시겠습니까?)'],
+    ['', ['김민수님에게 50,000원을 보내시겠습니까?'], '예', 'pay: 예 (김민수님에게 50,000원을 보내시겠습니까?)'],
     ['', ['지금 업데이트할까요?'], '확인', 'install: 확인 (지금 업데이트할까요?)'],
     ['Setup', ['Click Next to begin the installation.'], 'Next', 'install: Next (Click Next to begin the installation.)'],
 

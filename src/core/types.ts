@@ -350,6 +350,7 @@ export type SessionEvent =
 export type EndReason =
   | 'turns' | 'dollars' // a limit was reached
   | 'no-effect' // the same step kept having no effect
+  | 'circles' // the same few steps came again and again
   | 'declined' // the brain kept coming back with what the person said no to
   | 'unseen' // the brain says it is done, and nothing on the screen shows it
   | 'unanswered' // the brain cannot go on without an answer, and the person gave none

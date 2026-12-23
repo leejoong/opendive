@@ -13,7 +13,8 @@ import { aboutOf, judge, needsSurroundings } from './approvals.ts';
 import { realClock, type Clock } from './clock.ts';
 import { isQuiet } from './keys.ts';
 import { buildCheck, buildTurn, missingIn, quote, stepLine, type Entry, type TurnInput } from './prompt.ts';
-import { compare, countCells, isExactly, plain, prove, sameName } from './proof.ts';
+import { compare, countCells, isExactly, nameOf, plain, prove, sameName } from './proof.ts';
+import { roundBefore, type Done } from './rounds.ts';
 import { ScriptReader, type Line } from './script.ts';
 import { isAmount, slide } from './slider.ts';
 import { findAgain, isSolid, standing, stirAround } from './still.ts';
@@ -79,10 +80,11 @@ interface There {
   isUnsure?: boolean;
   /** The program has not answered in time. */
   isLate?: boolean;
+  gone?: undefined;
 }
 
-/** Why a step was not carried out. */
-interface Gone {
+/** Why a step was not carried out. What stands there now belongs to it, or the third try would not know what it presses. */
+interface Gone extends Omit<There, 'gone'> {
   gone: string;
   /** Something else would get it. Then it is never tried on the off chance. */
   isOther: boolean;
@@ -94,6 +96,7 @@ interface Answer {
   deeds: number;
   /** Deeds whose effect nobody has seen yet. */
   unproven: number;
+  done: Done[];
 }
 
 const READ_BUDGET_MS = 400;
@@ -159,6 +162,8 @@ export class Session {
   /** Those of them that start anew as soon as something has an effect. */
   private readonly passing = new Set<string>();
   private readonly drops = new Map<string, number>();
+  /** How often a round of steps was held back because it would have begun for the third time. */
+  private readonly rounds = new Map<string, number>();
   /** What the person said no to, and how much they had said by then. New words of theirs may mean something else. */
   private readonly denied = new Map<string, number>();
   /** The same for questions that got no answer. */
@@ -166,7 +171,7 @@ export class Session {
   private insists = 0;
   private doubts = 0;
   /** The window our last step left in front. Typing goes there and nowhere else. */
-  private expected: Pick<Scene, 'app' | 'window'> = { app: '' };
+  private expected: Pick<Scene, 'app' | 'window'> & Partial<Pick<Scene, 'focus'>> = { app: '' };
   private restless: Uint8Array | null = null;
   /** What we have clicked and typed into since the last look. That it looks different now is no news. */
   private ours: Box[] = [];
@@ -264,7 +269,7 @@ export class Session {
       this.turns++;
       // Reading and thinking take longer than the hands need to rest, so this costs no time.
       this.onDuty().catch(() => {});
-      const next = await this.turn(await this.look());
+      const next = await this.turn(await abortable(this.look(), this.whole.signal));
       if (typeof next === 'object') return next;
     }
   }
@@ -315,7 +320,7 @@ export class Session {
     const lines = new Queue<Line | Cut>();
     const listening = this.listen(buildTurn(this.inputFor(view)), view.frame, lines, signal);
 
-    const answer: Answer = { steps: 0, deeds: 0, unproven: 0 };
+    const answer: Answer = { steps: 0, deeds: 0, unproven: 0, done: [] };
     this.restless = null;
     try {
       for (;;) {
@@ -501,7 +506,7 @@ export class Session {
           const next = this.trouble(step, 'not asked again, because the person did not want to answer it. Look for it on the screen, or write stuck and say what is missing');
           return this.tries.get(stepLine(step))! >= INSISTS ? this.end('stuck', step.question, 'unanswered') : next;
         }
-        const isSecret = SECRET.test(step.question) || (await this.inFront(true)).focus?.secret === true;
+        const isSecret = SECRET.test(step.question) || (await abortable(this.inFront(true), signal)).focus?.secret === true;
         const text = await this.withPerson('question', signal, () => {
           this.emit({ type: 'question', question: step.question });
           return this.options.answer(step.question, isSecret, this.whole.signal);
@@ -518,7 +523,7 @@ export class Session {
         // After a no something is missing on purpose, and the person is there anyway.
         const isRefused = [...this.denied.values()].includes(this.persons.length);
         if (!this.options.brain.hasty || isRefused) return this.end('done', step.text);
-        const missing = await this.doubt(step.text, answer.deeds > 0 ? await this.look() : view, signal);
+        const missing = await this.doubt(step.text, answer.deeds > 0 ? await abortable(this.look(), signal) : view, signal);
         if (missing === null) return this.end('done', step.text);
         if (++this.doubts > DOUBTS) return this.end('stuck', step.text, 'unseen');
         return this.trouble(step, `a second look says no: ${quote(missing, 200)}. Go on until it can be seen, or write stuck when it cannot be done`);
@@ -528,9 +533,14 @@ export class Session {
         return this.end('stuck', step.text);
 
       default: {
+        const line = stepLine(step);
+        const round = roundBefore(answer.done, line);
+        if (round > 0) return this.holdBack(line, round);
         answer.deeds++;
         const result = await this.perform(step, view, signal);
         if (typeof result === 'string' || 'state' in result) return result;
+        const { focus } = this.expected;
+        answer.done.push({ line, kind: step.do, field: step.do === 'type' && focus ? `${nameOf(focus)} ${JSON.stringify(focus.box)}` : null });
         if (result.level !== 'shown') answer.unproven++;
         if (step.do === 'press' && isQuiet(step.keys)) return 'next';
         // The record has the name that was found for the step, and the tries are counted by it.
@@ -538,6 +548,15 @@ export class Session {
         return result.level === 'shown' || result.level === 'reacted' ? 'next' : 'fresh';
       }
     }
+  }
+
+  /** The brain looks at what came of its steps before it does the same once more. */
+  private holdBack(line: string, round: number): Next {
+    const times = (this.rounds.get(line) ?? 0) + 1;
+    this.rounds.set(line, times);
+    const text = `${line}: held back, because the ${round === 1 ? 'same step' : `same ${round} steps`} came twice in a row just now. Look what came of them first`;
+    this.entries.push({ kind: 'trouble', text });
+    return times >= SAME_STEP_TRIES ? this.end('stuck', text, 'circles') : 'fresh';
   }
 
   private trouble(step: Step, text: string): Next {
@@ -589,11 +608,11 @@ export class Session {
       const check = target
         ? await abortable(this.stillThere(aims, before, print), signal)
         : this.stillInFront(step, front);
-      if ('gone' in check) {
+      if (check.gone !== undefined) {
         const next = this.dropped(line, named, check);
         if (next) return next;
       }
-      const { element, isUnsure, isLate }: There = 'gone' in check ? { element: null } : check;
+      const { element, isUnsure, isLate } = check;
 
       // A click also reaches a window that is not in front. Then it is that one which has to be judged.
       const scene: Scene = behind ? { ...front, ...behind, focus: null } : front;
@@ -610,7 +629,7 @@ export class Session {
       const about = aboutOf(named, element);
       const isUnread = isLate || (around !== null && (!around.complete || (step.do === 'click' && about !== '' && isSilent(around, about))));
       const verdict: Verdict = judged.kind === 'go' && isUnread ? { kind: 'ask', reason: 'unread', about: about || element?.name || '' } : judged;
-      if (verdict.kind === 'ask' && isUnsure) {
+      if (verdict.kind === 'ask' && isUnsure && check.gone === undefined) {
         const next = this.dropped(line, named, { gone: 'not carried out, the screen has changed beside that place. Look whether it is still what you mean', isOther: false });
         if (next) return next;
       }
@@ -621,7 +640,11 @@ export class Session {
         around = null;
         const { elements } = allowed;
         before = { elements, base: print, print, isApproved: true };
-        aims = aims.map((one) => ({ ...one, element: findAgain(one, elements) ?? one.element }));
+        // From here on it is this one that counts, also when the brain gave no more than a spot.
+        aims = aims.map((one, i) => {
+          const seen = findAgain(one, elements) ?? one.element ?? (i === 0 ? element : null);
+          return { ...one, element: seen, label: one.label || (isSolid(seen) ? seen.name : '') };
+        });
         // Where the picture never rests, the yes must not be lost to that.
         this.drops.set(line, Math.min(this.drops.get(line) ?? 0, RESTLESS_DROPS - 1));
         continue;
@@ -636,7 +659,7 @@ export class Session {
   }
 
   /** Counts how often a line was held back. Gives what comes next, or null when it is time to try it all the same. */
-  private dropped(line: string, step: DeedStep, { gone, isOther }: Gone): Next | null {
+  private dropped(line: string, step: DeedStep, { gone, isOther }: Pick<Gone, 'gone' | 'isOther'>): Next | null {
     const drops = (this.drops.get(line) ?? 0) + 1;
     this.drops.set(line, drops);
     if (drops >= SAME_STEP_TRIES) return this.end('stuck', gone, 'no-effect');
@@ -701,7 +724,7 @@ export class Session {
       const isOther = verdict === 'other';
       const isTwin = place.element?.name === there?.name;
       const instead = there?.name && (isOther || !isTwin) ? `; now there: ${there.role} ${quote(there.name, 80)}${isTwin ? ' of something else' : ''}` : '';
-      return { gone: `not carried out, the screen has changed at that place${instead}`, isOther };
+      return { ...result, gone: `not carried out, the screen has changed at that place${instead}`, isOther };
     }
     return result;
   }
@@ -711,11 +734,11 @@ export class Session {
     if (step.do !== 'type' && step.do !== 'press') return { element: null };
     const isOurs = scene.window === this.expected.window || this.clock.now() - this.actedAt < OPENED_MS;
     if (scene.app !== this.expected.app || !isOurs) {
-      return { gone: `not carried out, another window is in front now: ${quote(scene.title, 120)} (${scene.app})`, isOther: true };
+      return { element: scene.focus, gone: `not carried out, another window is in front now: ${quote(scene.title, 120)} (${scene.app})`, isOther: true };
     }
     if (step.do === 'type' && scene.focus && NOT_FOR_TEXT.has(scene.focus.role) && !isForSlider(step, scene)) {
       const instead = scene.focus.role === 'slider' ? 'which takes nothing but a number, as in type "30"' : 'which takes no text. Click the text field first';
-      return { gone: `not carried out, the keyboard focus is on the ${scene.focus.role} ${quote(scene.focus.name, 80)}, ${instead}`, isOther: true };
+      return { element: scene.focus, gone: `not carried out, the keyboard focus is on the ${scene.focus.role} ${quote(scene.focus.name, 80)}, ${instead}`, isOther: true };
     }
     return { element: scene.focus, isLate: scene.late === true };
   }
@@ -793,23 +816,35 @@ export class Session {
     const touched = step.do === 'type' || step.do === 'press' ? before.scene.focus : element;
     if (isSolid(touched)) this.ours.push(touched.box);
 
-    const proof = told ?? await prove(deed, element, { body: this.body, clock: this.clock, signal, before, restless: this.restless })
+    const proof = await abortable(this.effect(step, deed, element, { before, told: told ?? null }, signal), signal)
       .catch((error: unknown) => { this.conclude(record, { level: 'reacted', detail: 'carried out, but there was no time to see the result' }); throw error; });
+    return this.conclude(record, proof).proof;
+  }
+
+  private async effect(
+    step: DeedStep, deed: Deed, element: Element | null, { before, told }: { before: { print: Fingerprint; scene: Scene }; told: Proof | null }, signal: AbortSignal,
+  ): Promise<Proof> {
+    const proof = told ?? await prove(deed, element, { body: this.body, clock: this.clock, signal, before, restless: this.restless });
     // The program calls it something else than the brain did: it should know what it really pressed.
     if (step.do === 'click' && element?.name && !isExactly(step.label, element.name)) {
       proof.detail = `it was ${element.role} ${quote(element.name, 80)}; ${proof.detail}`;
     }
     // A click that misses its button lands on the page behind it, which takes the focus all the same.
     if (step.do === 'click' && element?.role === 'document' && proof.level === 'shown' && step.label && !sameName(step.label, element.name)) proof.level = 'reacted';
-    this.expected = await this.body.front();
-    if (!this.options.brain.sees && proof.level !== 'nothing' && proof.level !== 'failed') proof.detail += await this.news();
-    return this.conclude(record, proof).proof;
+    const front = await this.body.front();
+    // Nobody waits for this any more, and the next look knows better what is in front.
+    signal.throwIfAborted();
+    this.expected = front;
+    if (!this.options.brain.sees && proof.level !== 'nothing' && proof.level !== 'failed') proof.detail += await this.news(signal);
+    return proof;
   }
 
   /** Words that have come up, for a brain that cannot look. A notice may be gone before its next list. */
-  private async news(): Promise<string> {
+  private async news(signal: AbortSignal): Promise<string> {
     const before = this.listed;
-    this.listed = namesIn(await this.body.read(READ_BUDGET_MS, true));
+    const now = await this.body.read(READ_BUDGET_MS, true);
+    signal.throwIfAborted();
+    this.listed = namesIn(now);
     const fresh = [...this.listed].filter((name) => !before.has(name));
     return fresh.length === 0 || fresh.length > NEWS_AT_MOST ? '' : `; new on the screen: ${fresh.map((name) => quote(name, 160)).join(', ')}`;
   }

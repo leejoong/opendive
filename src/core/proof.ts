@@ -9,7 +9,7 @@
  */
 
 import type { Clock } from './clock.ts';
-import { isQuiet } from './keys.ts';
+import { isQuiet, mayAsk } from './keys.ts';
 import type { Body, Deed, Element, Fingerprint, Proof, Scene, Spot } from './types.ts';
 
 // ───────────────────────────── pictures ─────────────────────────────
@@ -235,7 +235,7 @@ async function proveStanding(at: Spot, target: Element, { body }: Watching): Pro
 
 async function proveReaction(deed: Deed, target: Element | null, watching: Watching): Promise<Proof> {
   const quiet = deed.do === 'press' && isQuiet(deed.keys);
-  const seen = await reaction(watching, quiet ? 200 : REACTION_MS);
+  const seen = await reaction(watching, quiet && !mayAsk(deed.keys) ? 200 : REACTION_MS);
   if (deed.do === 'click' && target) {
     const standing = await proveStanding(deed.at, target, watching);
     if (standing) return standing;
@@ -290,8 +290,10 @@ async function proveTyping(text: string, watching: Watching): Promise<Proof> {
     return { level: 'nothing', detail: 'nothing on the screen changed; probably no text field has the focus' };
   }
 
+  // Which field it was matters most: the name of a file can land in its text, and a letter in the line for the address.
+  const place = `the ${nameOf(field!)}`;
   const there = plain(field!.beforeCaret || field!.value || '');
-  const what = there === '' ? 'the field is empty' : `the field holds "${there.slice(-120)}"`;
+  const what = there === '' ? `${place} is empty` : `${place} holds "${there.slice(-120)}"`;
   if (isAsBefore(field!)) {
     // The same number once more. Nothing tells whether it was written anew, but it is there.
     if (signs(field!.value ?? '') === signs(text)) return { level: 'reacted', detail: `${what}, as it did before` };
@@ -300,7 +302,10 @@ async function proveTyping(text: string, watching: Watching): Promise<Proof> {
   // Enter sends a message in one program, and only starts a new line in another.
   if (text.endsWith('\n')) return { level: 'reacted', detail: `after the Enter, ${what}` };
   if (arrived === 'almost') return { level: 'reacted', detail: what };
-  return arrived ? { level: 'shown', detail: 'the field holds the text' } : { level: 'failed', detail: `the text did not arrive as written; ${what}` };
+  if (!arrived) return { level: 'failed', detail: `the text did not arrive as written; ${what}` };
+  const words = plain(text);
+  const rest = there.endsWith(words) ? there.slice(0, there.length - words.length).trim() : '';
+  return { level: 'shown', detail: `${place} holds the text${rest && `, behind "${rest.slice(-40)}"`}` };
 }
 
 async function proveOpening(what: string, watching: Watching): Promise<Proof> {

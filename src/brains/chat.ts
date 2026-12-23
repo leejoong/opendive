@@ -14,12 +14,19 @@ interface Counts {
   /** At xAI, the thoughts are only in this one. */
   total_tokens?: number;
   /** In dollars. OpenRouter and DeepInfra say what an answer really cost, and so does xAI, in the smallest of coins. */
-  cost?: number;
-  estimated_cost?: number;
-  cost_in_usd_ticks?: number;
+  cost?: unknown;
+  estimated_cost?: unknown;
+  cost_in_usd_ticks?: unknown;
 }
 
 const TICKS_IN_A_DOLLAR = 1e10;
+
+/** A number, whether it stands there as one, as text, or as the sum below its parts. */
+function amount(said: unknown): number | undefined {
+  const value = typeof said === 'object' && said !== null ? (said as { total_cost?: unknown }).total_cost : said;
+  const number = typeof value === 'string' && value.trim() !== '' ? Number(value) : value;
+  return typeof number === 'number' && Number.isFinite(number) ? number : undefined;
+}
 
 interface Chunk {
   choices?: { delta?: Said | null; message?: Said | null; finish_reason?: string | null; error?: unknown }[] | null;
@@ -62,8 +69,9 @@ export const chat: Dialect = {
     // Some servers do not know how to stream and send the whole answer at once.
     const { content, refusal } = delta ?? message ?? {};
     const used = usage ?? groq?.usage;
-    const { prompt_tokens: asked = 0, completion_tokens: written = 0, total_tokens: total = 0, cost_in_usd_ticks: ticks } = used ?? {};
-    const dollars = used?.cost ?? used?.estimated_cost ?? (ticks === undefined ? undefined : ticks / TICKS_IN_A_DOLLAR);
+    const { prompt_tokens: asked = 0, completion_tokens: written = 0, total_tokens: total = 0 } = used ?? {};
+    const ticks = amount(used?.cost_in_usd_ticks);
+    const dollars = amount(used?.cost) ?? amount(used?.estimated_cost) ?? (ticks === undefined ? undefined : ticks / TICKS_IN_A_DOLLAR);
     return {
       text: typeof content === 'string' ? content : content?.map((part) => (part.type === 'text' ? part.text ?? '' : '')).join(''),
       usage: used && { inputTokens: asked, outputTokens: Math.max(written, total - asked), ...(dollars !== undefined && { dollars }) },

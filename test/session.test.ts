@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { beforeEach, describe, test } from 'node:test';
 import { Session, type SessionOptions } from '../src/core/session.ts';
 import { ServiceError, type ApprovalRequest, type SessionEvent, type Usage } from '../src/core/types.ts';
-import { FakeBody, FakeBrain, FakeClock, type Answer } from './support/fakes.ts';
+import { element, FakeBody, FakeBrain, FakeClock, type Answer } from './support/fakes.ts';
 
 let clock: FakeClock;
 let body: FakeBody;
@@ -53,7 +53,7 @@ describe('working', () => {
     assert.equal(outcome.text, 'All set');
     assert.deepEqual(deeds(), ['click', 'type', 'click']);
     assert.deepEqual(levels(), ['shown', 'shown', 'reacted']);
-    assert.match(told(2), /SO FAR\nclick "Subject" {2}=> shown: the edit "Subject" has the keyboard focus\.\ntype "Hello" {2}=> shown: the field holds the text\./);
+    assert.match(told(2), /SO FAR\nclick "Subject" {2}=> shown: the edit "Subject" has the keyboard focus\.\ntype "Hello" {2}=> shown: the edit "Subject" holds the text\./);
     assert.equal(body.armed, false, 'the guard goes off duty at the end');
     assert.deepEqual(states(), ['working', 'done']);
   });
@@ -110,7 +110,7 @@ describe('working', () => {
     body.deaf = true;
     await start(['click #1\ntype "Hello"\ndone "Written"\n', 'stuck "The field takes no text"']).run();
     assert.deepEqual(levels(), ['shown', 'nothing']);
-    assert.match(told(2), /the text did not arrive; the field is empty/);
+    assert.match(told(2), /the text did not arrive; the edit "Subject" is empty/);
   });
 
   test('the brain learns what it really pressed', async () => {
@@ -543,6 +543,23 @@ describe('asking the person', () => {
     assert.deepEqual([outcome.state, asked, deeds()], ['done', 1, ['click']]);
   });
 
+  test('what stands at such a place is asked about by its name, also when it is not on the list', async () => {
+    const under = body.under.bind(body);
+    const account = (name: string) => { body.under = async (at) => (await under(at)) ?? element(0, 'button', name, 0.3, 0.6); };
+    account('Delete account');
+    const again: Answer = () => { body.paint(0.3, 0.6); return 'click 300,300\n'; };
+    const asked: string[] = [];
+    const approve = async ({ reason, about }: ApprovalRequest): Promise<boolean> => { asked.push(`${reason}: ${about}`); body.paint(0.3, 0.6); return true; };
+    await start([again, again, again, 'done "ok"'], { approve }).run();
+    assert.deepEqual([asked, deeds()], [['account: Delete account'], ['click']]);
+
+    // The yes was for that one, and not for what comes up in its place.
+    body.deeds.length = 0;
+    await start([again, again, again, 'done "ok"'], { approve: async () => { account('Keep account'); body.paint(0.3, 0.6); return true; } }).run();
+    assert.deepEqual(deeds(), []);
+    assert.match(told(4), /now there: button "Keep account"/);
+  });
+
   test('the picture of the question is taken when it is put', async () => {
     body.things = [field(), send];
     let looks = 0;
@@ -694,6 +711,24 @@ describe('the person at the computer', () => {
     }
   });
 
+  test('stop also ends a wait for a program or a picture that never answers', async () => {
+    const never = (): Promise<never> => new Promise(() => {});
+    for (const what of ['glance', 'front', 'read', 'look', 'under'] as const) {
+      for (const after of [0, 1]) { // before anything was done, and while the effect of a step is looked for
+        body = new FakeBody(clock);
+        body.things = [field()];
+        const session = start(['click #1 "Subject"\n', 'click #1 "Subject"\n']);
+        if (after === 0) Object.assign(body, { [what]: never });
+        else body.beforeDeed = () => { Object.assign(body, { [what]: never }); };
+        const running = session.run();
+        await clock.sleep(4000);
+        session.stop();
+        const outcome = await Promise.race([running, clock.sleep(1000)]);
+        assert.equal(outcome?.state, 'stopped', `${what} ${after}`);
+      }
+    }
+  });
+
   test('two presses of Esc stop a paused session too', async () => {
     const session = start(['wait 5000\n']);
     const running = session.run();
@@ -829,6 +864,18 @@ describe('limits', () => {
     body.dead.add('Save');
     const outcome = await start(Array.from({ length: 9 }, () => 'click #1\n')).run();
     assert.deepEqual([outcome.why, body.deeds.length], ['no-effect', 5]);
+  });
+
+  test('the same few steps again and again, although each of them has an effect', async () => {
+    body.things = [field()];
+    body.beforeDeed = (deed) => { if (deed.do === 'press') body.paint(0.5, 0.2); };
+    const rut = 'click #1 "Subject"\ntype "Mina"\npress enter\n'.repeat(12);
+    const outcome = await start([rut, rut, 'done "ok"']).run();
+    assert.deepEqual([outcome.state, deeds().filter((deed) => deed === 'type').length], ['done', 4], 'two rounds and then a look');
+    assert.match(told(2), /\(click "Subject": held back, because the same 3 steps came twice in a row just now\. Look what came of them first\)/);
+
+    const hopeless = await start(Array.from({ length: 9 }, () => rut)).run();
+    assert.deepEqual([hopeless.state, hopeless.why, hopeless.turns], ['stuck', 'circles', 5]);
   });
 
   test('the same line that cannot be read', async () => {

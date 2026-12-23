@@ -272,7 +272,7 @@ function inOurWords(text: string, words: string, status: number, to: Endpoint, r
   }
   // Whoever has no such model says so. Whoever does not say so has nothing at all at this address.
   if (kind === 'model' && !/model|endpoints/i.test(text)) {
-    return trouble('request', to, 'there is nothing at this address. Many of them end with /v1');
+    return trouble('request', to, `there is nothing at this address${to.makesRoom ? '' : '. Many of them end with /v1'}`);
   }
   if (kind === 'request' && NO_ROOM.test(text)) {
     if (to.keyPage) return trouble(kind, to, 'the screen does not fit into this model. It needs a context of 16,000 tokens');

@@ -317,6 +317,11 @@ describe('what an answer cost', () => {
     service.rule = () => ({ parts: [chunk({ content: 'look\n' }), chunk({}, { finish_reason: 'stop' }),
       `data: ${JSON.stringify({ choices: [], usage: { prompt_tokens: 1900, completion_tokens: 9, cost: 0.00004 } })}\n\n`] });
     assert.deepEqual((await answer({ service: 'openrouter' })).usage, { inputTokens: 1900, outputTokens: 9, dollars: 0.00004 });
+    // Perplexity adds it up from its parts, and some write it as a text.
+    for (const cost of [{ input_tokens_cost: 0.2, output_tokens_cost: 0.3, total_cost: 0.5 }, '0.5']) {
+      service.rule = () => ({ parts: [chunk({ content: 'look\n' }, { finish_reason: 'stop' }), `data: ${JSON.stringify({ choices: [], usage: { prompt_tokens: 1, completion_tokens: 1, cost } })}\n\n`] });
+      assert.equal((await answer()).usage.dollars, 0.5);
+    }
     // The example in xAI's own reference. There the thoughts are only in the total, and a dollar has ten billion ticks.
     const grok = { prompt_tokens: 32, completion_tokens: 9, total_tokens: 135, completion_tokens_details: { reasoning_tokens: 94 } };
     for (const [more, dollars] of [[{}, {}], [{ cost_in_usd_ticks: 6_820_000 }, { dollars: 0.000682 }]]) {

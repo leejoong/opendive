@@ -24,6 +24,9 @@ const QUIET: ReadonlySet<string> = new Set(['ctrl+c', 'ctrl+insert', 'ctrl+s', '
 
 export const isQuiet = (keys: readonly string[]): boolean => QUIET.has(keys.join('+'));
 
+/** A file without a name is not saved in silence. A dialog comes up, and the letters that follow are meant for it. */
+export const mayAsk = (keys: readonly string[]): boolean => keys.join('+') === 'ctrl+s';
+
 const OTHER_NAMES: Readonly<Record<string, string>> = {
   return: 'enter', escape: 'esc', control: 'ctrl', ctl: 'ctrl', option: 'alt', opt: 'alt',
   cmd: 'win', command: 'win', super: 'win', meta: 'win', windows: 'win', winkey: 'win',
