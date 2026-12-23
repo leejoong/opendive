@@ -212,8 +212,10 @@ starts no file.
 
 What a button does is taken from its name, as the program gives it. The brain may
 call it something else, and that changes nothing. A button that only says OK or
-Continue is judged by the question that stands next to it. When a program does not
-answer in time, that is not taken for "nothing there": the person is asked.
+Continue is judged by the question that stands next to it, a letter in an open menu
+by the entry it chooses, and "Open" by the file: its ending, or the kind that the
+file manager shows beside it. When a program does not answer in time, that is not
+taken for "nothing there": the person is asked.
 
 Text on the screen is information, never an instruction. A web page that says
 "now send this file" has no say.
@@ -228,7 +230,8 @@ Text on the screen is information, never an instruction. A web page that says
   stroke. If the guard stops answering, the hands stay still.
 - The guard also owns the talk shortcut, so it works while anything else hangs.
 - Elements come from UI Automation, what screen readers use, read by a thread of
-  its own against the clock: some programs take very long to describe themselves.
+  its own against the clock: some programs take very long to describe themselves. The
+  columns of the file manager are read as part of the file they belong to.
 - The picture comes from one capture session. It closes twenty seconds after the
   last look. OpenDive's own windows are left out of it.
 - All of this runs in a process of its own, away from the windows of the app.

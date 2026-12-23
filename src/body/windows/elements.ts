@@ -18,6 +18,9 @@ export const ROLES: Readonly<Record<number, string>> = {
 };
 
 export const TEXT = 50020;
+/** The rows of the file manager and of the dialogs for files, and what stands in their columns: date, kind and size. */
+export const FILE = 'UIItem';
+export const DETAIL = 'UIProperty';
 
 /** Kinds a person would click or type into. The rest is scenery. */
 export const USEFUL: ReadonlySet<number> = new Set([
@@ -40,6 +43,8 @@ export interface RawElement extends PixelBox {
   className: string;
   /** Up to 400 characters right in front of the caret, for the focused element only. */
   beforeCaret?: string;
+  /** For a file: what stands in its other columns. */
+  details?: string[];
 
   // How it stands. Null where the program has nothing to say about it.
 
@@ -60,12 +65,12 @@ const MEASURES = new Set(['slider', 'spinner', 'progress bar', 'scroll bar']);
 
 export function toElement(raw: RawElement, id: number, display: PixelRect): Element {
   const role = ROLES[raw.type] ?? 'custom';
-  const value = valueOf(raw, role).slice(0, 2000);
+  const value = withoutMarks(raw.details?.join(', ') ?? valueOf(raw, role)).slice(0, 2000);
   const open = raw.unfolded === null || raw.unfolded > 2 ? null : raw.unfolded > 0;
   return {
     id,
     role,
-    name: raw.name.trim().slice(0, 500),
+    name: withoutMarks(raw.name).trim().slice(0, 500),
     box: toBox(raw, display),
     ...(value === '' ? {} : { value }),
     ...(raw.beforeCaret === undefined ? {} : { beforeCaret: raw.beforeCaret }),
@@ -77,6 +82,9 @@ export function toElement(raw: RawElement, id: number, display: PixelRect): Elem
     secret: raw.secret,
   };
 }
+
+/** Windows puts signs that nobody sees around dates and names of folders, for languages that are written from right to left. */
+const withoutMarks = (text: string): string => text.replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '');
 
 function valueOf({ secret, toggled, value, position }: RawElement, role: string): string {
   if (secret) return '';

@@ -21,7 +21,8 @@ pressed or typed, and in which program. It asks you before it
 - publishes something,
 - installs a program, starts one from a file, or runs a command,
 - changes an account, a permission or a security setting, or accepts terms,
-- types what looks like a card number, an identity number or a secret key,
+- types what looks like a card number, an identity number or a secret key, or puts
+  it into an address,
 - opens an address that carries data and that you did not name.
 
 It waits as long as it takes, and anything but a plain yes is a no. The model can
@@ -73,9 +74,13 @@ network.
   mislead it. The rules above stop the steps they know. They do not stop a model
   that was talked into reading the wrong page or writing the wrong sentence into a
   document. Watch it when it works with things written by strangers.
-- **The rules go by names.** A button that has no name, or a harmless one, and
-  still sends something is only caught when the model itself marks the step. A
-  password field that does not say it is one looks like any other field.
+- **The rules go by names**, in English, Korean, Japanese, Chinese, Spanish, French
+  and German. A button that has no name, or a harmless one, or one in another
+  language, and still sends something is only caught when the model itself marks the
+  step. A password field that does not say it is one looks like any other field. A
+  program in the file manager is known by its ending, by the kind that stands beside
+  it, or by a name like `Setup-x64`. Where Windows shows neither ending nor kind,
+  `AnyDesk` looks like any other file.
 - **Documents are edited freely.** Rows, slides and comments go without a question,
   because `Ctrl+Z` brings them back.
 - **Hiding works by program.** A message of a hidden app that shows up as a

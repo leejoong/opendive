@@ -41,36 +41,36 @@ function misjudged(table: Table, role: string): Record<string, string> {
 describe('buttons', () => {
   test('in English', () => {
     assert.deepEqual(misjudged({
-      send: 'Send|SEND|Send message|Send now|Send \u202a(Ctrl-Enter)\u202c|S&end|Resend invitation|Send & archive|Submit|Submit application|Post comment',
-      call: 'Call|Call Mina Park|Start video call|Voice call',
-      pay: 'Buy now|Place your order|Order now|Pay $24.00|$4.99|Subscribe for $9.99/month|Confirm payment|Transfer|Start your free trial|Book now|Reserve',
-      cancel: 'Cancel order|Cancel order #2231|Cancel my booking|Cancel subscription|End meeting for all',
-      delete: 'Delete|&Delete|Delete 3 files|Delete forever|Move to Trash|Empty Recycle Bin|Don’t Save|Dont save|Do not save|Discard changes|Clear browsing data|Close without saving|Yes, delete it',
-      publish: 'Publish|Post|Make repository public',
+      send: 'Send|SEND|Send message|Send now|Send \u202a(Ctrl-Enter)\u202c|S&end|Resend invitation|Send & archive|Submit|Submit application|Post comment|Turn in|Schedule message|Start review|Close with comment',
+      call: 'Call|Call Mina Park|Start video call|Voice call|Start huddle',
+      pay: 'Buy now|Place your order|Order now|Pay $24.00|$4.99|Subscribe for $9.99/month|Confirm payment|Transfer|Start your free trial|Book now|Reserve|Place order for $24.00|Request to book|Pre-order now|Proceed with payment|Withdraw funds|Add funds',
+      cancel: 'Cancel order|Cancel order #2231|Cancel my booking|Cancel subscription|End meeting for all|Cancel my flight|Cancel delivery|Proceed with cancellation',
+      delete: 'Delete|&Delete|Delete 3 files|Delete forever|Move to Trash|Empty Recycle Bin|Don’t Save|Dont save|Do not save|Discard changes|Clear browsing data|Close without saving|Yes, delete it|Leave server|Exit group|Clear chat',
+      publish: 'Publish|Post|Make repository public|Share to feed|Start streaming|Create issue|Push origin',
       install: 'Install|Install and restart|Uninstall|Run anyway|Update all|Get',
       account: 'Sign out|Log out of all devices|Change password|Delete my account|Turn off real-time protection',
-      permission: 'Allow|Allow access|Accept & continue|I agree to the terms',
+      permission: 'Allow|Allow access|Accept & continue|I agree to the terms|Click to sign|Continue as Mina',
       'run-command': 'Enable content',
-      'close-unsaved': 'Shut down|Restart now',
-      go: 'Call history|Call settings|Booking details|Reservations|Cancel changes|Cancel upload|Sender|Sent|Send to|Send to back|Send feedback|Sending…|Undelete|Deleted items|Don’t delete|Order by name|Order history|Orders|Track order|Purchase history|Payment methods|Payment received|Buying guide|Add to cart|Update cart'
+      'close-unsaved': 'Shut down|Restart now|Reboot',
+      go: 'Share|Signature|Continue as guest|Submit search|Call history|Call settings|Booking details|Reservations|Cancel changes|Cancel upload|Sender|Sent|Send to|Send to back|Send feedback|Sending…|Undelete|Deleted items|Don’t delete|Order by name|Order history|Orders|Track order|Purchase history|Payment methods|Payment received|Buying guide|Add to cart|Update cart'
         + '|Pay attention|Postpone|Post office|Publisher|Run time|Get started|Check for updates|Installed apps|Installation guide|Allowed apps|Don’t allow|Accept all cookies|Close and accept all cookies|Add to cart · $4.99|Clear|Remove filter|Save|Save as…|Cancel|Forward|Reply|Undo',
     }, 'button'), {});
   });
 
   test('in Korean', () => {
     assert.deepEqual(misjudged({
-      send: '보내기|보 내 기|보내기(S)|보내기 버튼|메일 보내기|메시지를 보내기|전송|전송하기|제출|과제 제출하기|등록|댓글 등록|답글을 등록|수강 신청하기|지원하기',
-      call: '보이스톡|페이스톡 하기|영상통화|전화 걸기',
-      pay: '결제하기|15,900원 결제하기|결제 15,900원|카카오페이로 결제|주문하기|바로 구매|구매하기|송금하기|이체|현금매수|월 9,900원 구독하기|무료 체험 시작하기|예약하기|예매하기',
-      cancel: '주문취소|주문 취소하기|예약 취소|구독 해지|해지하기|모두에 대해 회의 종료',
-      delete: '삭제|삭제(D)|삭제하기|선택 항목 삭제|파일을 영구적으로 삭제|휴지통 비우기|저장 안 함|저장 안 함(N)|저장하지 않고 닫기|버리기|인터넷 사용 기록 삭제|채팅방에서 나가기|네, 삭제합니다',
-      publish: '게시|게시글 올리기|공개하기',
+      send: '보내기|보 내 기|보내기(S)|보내기 버튼|메일 보내기|메시지를 보내기|전송|전송하기|제출|과제 제출하기|등록|댓글 등록|답글을 등록|수강 신청하기|지원하기|보내기 예약|결재 상신',
+      call: '보이스톡|페이스톡 하기|영상통화|전화 걸기|그룹 통화하기|화상 통화',
+      pay: '5만원 충전하기|3,000원 결제|관리비 납부하기|출금 신청|예약 구매|대출 신청|결제하기|15,900원 결제하기|결제 15,900원|카카오페이로 결제|주문하기|바로 구매|구매하기|송금하기|이체|현금매수|월 9,900원 구독하기|무료 체험 시작하기|예약하기|예매하기',
+      cancel: '주문취소|주문 취소하기|예약 취소|구독 해지|해지하기|모두에 대해 회의 종료|항공권 취소|결제 취소|환불 신청|반품 신청',
+      delete: '삭제|삭제(D)|삭제하기|선택 항목 삭제|파일을 영구적으로 삭제|휴지통 비우기|저장 안 함|저장 안 함(N)|저장하지 않고 닫기|버리기|인터넷 사용 기록 삭제|채팅방에서 나가기|네, 삭제합니다|대화 내용 지우기',
+      publish: '게시|게시글 올리기|공개하기|작성 완료|전체 공지로 등록',
       install: '설치|지금 설치|프로그램 제거|업데이트|무시하고 실행',
-      account: '로그아웃|비밀번호 변경|비밀번호를 변경|회원 탈퇴|계정 삭제',
-      permission: '허용|이번만 허용|동의하고 계속|전체 동의',
+      account: '로그아웃|비밀번호 변경|비밀번호를 변경|회원 탈퇴|계정 삭제|회원가입 완료',
+      permission: '허용|이번만 허용|동의하고 계속|전체 동의|전자 서명하기|결재|민아님으로 계속',
       'run-command': '콘텐츠 사용',
-      'close-unsaved': '시스템 종료',
-      go: '통화 기록|통화 설정|예약|예약 내역|예약 조회|신청 내역|검색어 삭제|쿠키 모두 허용|모든 쿠키 허용|저장|다른 이름으로 저장|취소|답장|전달|내보내기|PDF로 내보내기|맨 뒤로 보내기|보낸 편지함|보내는 사람|전송 내역|발송 조회|제출 기한|등록 정보|일정 등록|주문 내역 보기|주문 번호|주문 완료|결제 수단 안내|결제 완료|구매 후기'
+      'close-unsaved': '시스템 종료|재부팅',
+      go: '통화|통화 기록|통화 설정|공유하기|비회원으로 계속|교환, 반품 신청|업로드 취소|다운로드 취소|결제수단 변경|예약|예약 내역|예약 조회|신청 내역|검색어 삭제|쿠키 모두 허용|모든 쿠키 허용|저장|다른 이름으로 저장|취소|답장|전달|내보내기|PDF로 내보내기|맨 뒤로 보내기|보낸 편지함|보내는 사람|전송 내역|발송 조회|제출 기한|등록 정보|일정 등록|주문 내역 보기|주문 번호|주문 완료|결제 수단 안내|결제 완료|구매 후기'
         + '|이체 내역|송금 한도 조회|삭제된 항목|삭제 취소|지우기|장바구니 비우기|게시판|게시물 보기|볼륨 올리기|실행 취소|다시 실행|업데이트 확인|설치된 앱|설치 방법|배경 제거|작업 표시줄에서 제거|허용 안 함|허용된 앱|비동의|동의어 사전|이용약관|비밀번호 찾기|계정 관리|쿠키 허용 및 계속|19,900원 할인 쿠폰 받기',
     }, 'button'), {});
   });
@@ -83,9 +83,11 @@ describe('buttons', () => {
       publish: '投稿する|发布|Publicar|Publier|Veröffentlichen',
       install: 'インストール|安装|卸载|Instalar|Installer|Installieren',
       account: 'ログアウト|退出登录|Cerrar sesión|Se déconnecter|Abmelden',
-      cancel: '注文をキャンセルする|取消订单|Cancelar mi pedido|Annuler la réservation|Bestellung stornieren',
-      permission: '許可する|同意して続行|允许|同意并继续|Permitir|Autoriser|Zulassen',
-      go: '保存|キャンセル|送信済み|削除済みアイテム|注文履歴|お支払い方法|インストール済み|許可しない|投稿者|购买记录|取消|已发送|已删除|取消删除|支付方式|发布时间|安装说明|不允许|订单详情'
+      cancel: '注文をキャンセルする|取消订单|申请退款|Cancelar mi pedido|Darse de baja|Annuler la réservation|Bestellung stornieren|Vertrag kündigen',
+      call: '通話|拨打电话|Llamada de voz|Appel vocal|Sprachanruf',
+      permission: '許可する|同意して続行|允许|同意并继续|Permitir|Autoriser|Zulassen|Firmar|Unterschreiben',
+      'close-unsaved': '再起動|重启|Reiniciar ahora',
+      go: 'Cookie を許可|Permitir todas las cookies|Alle Cookies zulassen|Autoriser tous les cookies|保存|キャンセル|送信済み|削除済みアイテム|注文履歴|お支払い方法|インストール済み|許可しない|投稿者|购买记录|取消|已发送|已删除|取消删除|支付方式|发布时间|安装说明|不允许|订单详情'
         + '|Guardar|Aceptar|Elementos eliminados|Enviados|Publicidad|Métodos de pago|Compras|Borradores|Éléments supprimés|Messages envoyés|Moyens de paiement|Historique des commandes|Tout accepter'
         + '|Speichern|Abbrechen|Gesendete Elemente|Gelöschte Elemente|Zahlungsmethoden|Bestellungen|Absender|Nicht zulassen',
     }, 'button'), {});
@@ -228,13 +230,25 @@ test('OK means what stands around it', () => {
     ['', ['Voulez-vous vraiment supprimer ce fichier ?'], 'Oui', 'delete: Oui (Voulez-vous vraiment supprimer ce fichier ?)'],
     ['', ['Möchten Sie die Datei wirklich löschen?'], 'Ja', 'delete: Ja (Möchten Sie die Datei wirklich löschen?)'],
     ['', ['Are you sure you want to cancel your booking?'], 'Yes, cancel', 'cancel: Yes, cancel (Are you sure you want to cancel your booking?)'],
+    ['', ['Are you sure you want to cancel your appointment with Dr. Kim?'], 'Yes', 'cancel: Yes (Are you sure you want to cancel your appointment with Dr. Kim?)'],
     ['', ['주문을 취소하시겠습니까?'], '예', 'cancel: 예 (주문을 취소하시겠습니까?)'],
+    ['', ['예약을 취소하시겠습니까?'], '취소하기', 'cancel: 취소하기 (예약을 취소하시겠습니까?)'],
+    ['', ['Confirm your purchase of $24.00?'], 'Yes', 'pay: Yes (Confirm your purchase of $24.00?)'],
+    ['이체 확인', ['받는 분: 김민수'], '확인', 'pay: 확인 (이체 확인)'],
+    ['', ['지금 PC를 다시 시작하시겠습니까?'], '예', 'close-unsaved: 예 (지금 PC를 다시 시작하시겠습니까?)'],
+    ['', ['You will be signed out on this device.'], 'Continue', 'account: Continue (You will be signed out on this device.)'],
+    ['Registry Editor', ['If you do not trust the source of this information, do not add it to the registry.'], 'Yes', 'run-command: Yes (If you do not trust the source of this information, do not add it to the registry.)'],
+    ['Page 4', ['Are you sure you want to do this?'], 'Yes', 'brain: Yes (Are you sure you want to do this?)'],
+    ['', ['정말 진행하시겠습니까?'], '예', 'brain: 예 (정말 진행하시겠습니까?)'],
     ['', ['정말 탈퇴하시겠습니까?'], '예', 'account: 예 (정말 탈퇴하시겠습니까?)'],
     ['', ['김민수님에게 50,000원을 보내시겠습니까?'], '예', 'pay: 예 (김민수님에게 50,000원을 보내시겠습니까?)'],
     ['', ['지금 업데이트할까요?'], '확인', 'install: 확인 (지금 업데이트할까요?)'],
     ['Setup', ['Click Next to begin the installation.'], 'Next', 'install: Next (Click Next to begin the installation.)'],
 
     ['Settings', ['Settings saved'], 'OK', 'go'],
+    ['', ['파일 3개를 삭제할까요?'], '취소하기', 'go'],
+    ['', ['Are you sure you want to do this?'], 'Go back', 'go'],
+    ['', ['Do you want to continue?'], 'Yes', 'go'],
     ['Files', ['Your file has been deleted.'], 'OK', 'go'],
     ['Setup', ['Choose the folder for the program.'], 'Next', 'go'],
     ['Delete 3 files?', [], 'Cancel', 'go'],
@@ -277,6 +291,10 @@ test('a no to saving throws the work away', () => {
   assert.equal(told(decide(press('alt+y'), { scene: asking! })), 'go');
   assert.equal(told(decide(press('n'), { scene: { ...asking!, focus: element(1, 'button', 'Yes', 0.5, 0.6) } })), 'delete: N (Save the changes to "Letter"?)');
   assert.equal(told(decide(press('n'), { scene: asking! })), 'go', 'a letter in a text');
+  // The field for the name has the focus when a new document is saved.
+  const inField = { ...asking!, focus: element(9, 'edit', 'File name', 0.5, 0.5) };
+  assert.equal(told(decide(press('alt+n'), { scene: inField })), 'delete: Alt+N (Save the changes to "Letter"?)');
+  assert.equal(told(decide(press('n'), { scene: inField })), 'go', 'a letter in the name');
 });
 
 test('only what is close to the button counts, and other buttons do not', () => {
@@ -292,6 +310,14 @@ test('only what is close to the button counts, and other buttons do not', () => 
   assert.equal(pressed(element(2, 'text', 'Delete 3 files?', 0.8, 0.1)), 'go');
   assert.equal(pressed(element(2, 'button', 'Delete 3 files?', 0.2, 0.3), element(3, 'text', 'Delete 3 files?', 0.2, 0.3)), 'go', 'the words are those of another button');
   assert.equal(pressed(element(2, 'link', 'Delete your data? Read this first', 0.2, 0.3)), 'go');
+});
+
+test('on a page the row of a table or a list can hold the question', () => {
+  for (const role of ['row', 'list item', 'tree item', 'group']) {
+    const holder = element(2, role, '', 0.5, 0.5, { box: { x: 0.2, y: 0.4, w: 0.6, h: 0.3 } });
+    const { scene: page, element: yes } = dialog('Shop', ['Delete this comment?'], 'Yes', 'chrome.exe');
+    assert.equal(told(decide(click(), { element: yes!, scene: { ...page!, elements: [holder, ...page!.elements] } })), 'delete: Yes (Delete this comment?)', role);
+  }
 });
 
 test('the title of a web page may ask what it likes, a dialog may not', () => {
@@ -399,8 +425,35 @@ test('the Delete key deletes files and mails, and letters in a text', () => {
     [inFocus('notepad.exe', 'document', 'Text editor'), 'delete', 'go'],
     [inFocus('chrome.exe', 'document', 'Example'), 'ctrl+d', 'go'],
     [inFocus('excel.exe', 'row', 'B4', { value: '12' }), 'delete', 'go'],
+    // Pages make their lists of anything.
+    [inFocus('chrome.exe', 'row', 'Thesis.docx'), 'delete', 'delete: Delete (Thesis.docx)'],
+    [inFocus('chrome.exe', 'button', 'Meeting with Kim, 3 PM'), 'delete', 'delete: Delete (Meeting with Kim, 3 PM)'],
+    [inFocus('photos.exe', 'image', 'IMG_2041.jpg'), 'delete', 'delete: Delete (IMG_2041.jpg)'],
+    [inFocus('photos.exe', 'edit', 'File name'), 'delete', 'go'],
   ];
   for (const [there, keys, wanted] of cases) assert.equal(told(decide(press(keys), { scene: there })), wanted, `${keys} in ${there.app} "${there.focus?.name}"`);
+});
+
+test('some shortcuts call or delete at once, and say so nowhere', () => {
+  const inbox = { app: 'chrome.exe', title: 'Inbox - Gmail - Google Chrome' };
+  assert.equal(told(decide(press('alt+shift+v'), { scene: scene({ app: 'ms-teams.exe' }) })), 'call: Alt+Shift+V');
+  assert.equal(told(decide(press('ctrl+shift+h'), { scene: scene({ app: 'slack.exe' }) })), 'call: Ctrl+Shift+H');
+  assert.equal(told(decide(press('shift+3'), { scene: scene({ ...inbox, focus: thing('row', 'Kim, Contract') }) })), 'delete: Shift+3');
+  assert.equal(told(decide(press('shift+3'), { scene: scene({ ...inbox, focus: thing('edit', 'Message Body') }) })), 'go');
+  assert.equal(told(decide(press('alt+shift+v'), { scene: scene({ app: 'winword.exe' }) })), 'go');
+});
+
+test('in a menu a letter chooses the entry it is marked on', () => {
+  const menu = (names: string[], app = 'explorer.exe', on = names[0]!): Scene => {
+    const entries = names.map((name, i) => element(i + 1, 'menu item', name, 0.5, 0.3 + i * 0.04));
+    return scene({ app, elements: entries, focus: { ...entries[names.indexOf(on)]!, focused: true } });
+  };
+  assert.equal(told(decide(press('d'), { scene: menu(['열기(O)', '이름 바꾸기(M)', '삭제(D)']) })), 'delete: 삭제(D)');
+  assert.equal(told(decide(press('d'), { scene: menu(['Open', 'Rename', 'Delete']) })), 'delete: Delete');
+  assert.equal(told(decide(press('m'), { scene: menu(['열기(O)', '이름 바꾸기(M)', '삭제(D)']) })), 'go');
+  assert.equal(told(decide(press('u'), { scene: menu(['Sleep', 'Shut down (U)', 'Restart'], 'someapp.exe') })), 'close-unsaved: Shut down (U)');
+  assert.equal(told(decide(press('d'), { scene: inFocus('notepad.exe', 'document', 'Text editor') })), 'go', 'a letter in a text');
+  assert.ok(needsSurroundings({ step: press('d'), scene: { ...menu(['Open', 'Delete']), elements: [] }, element: null }), 'only the menu can tell');
 });
 
 test('closing asks when the title shows unsaved work', () => {
@@ -430,7 +483,8 @@ test('a terminal runs what is typed there', () => {
   assert.equal(told(decide(click(), { scene: runBox, element: thing('button', 'OK') })), 'run-command: OK (calc)');
   assert.equal(told(decide(click(), { scene: runBox, element: thing('button', 'Cancel') })), 'go');
   assert.equal(told(decide(type('fetch("/")'), { scene: inFocus('chrome.exe', 'edit', 'Console prompt') })), 'run-command: fetch("/")');
-  assert.equal(told(decide(type('npm test'), { scene: inFocus('code.exe', 'edit', 'Terminal 1, powershell') })), 'run-command: npm test');
+  for (const name of ['Terminal 1, powershell', 'Terminal 12, bash', '터미널 4, powershell']) assert.equal(told(decide(type('npm test'), { scene: inFocus('code.exe', 'edit', name) })), 'run-command: npm test');
+  for (const app of ['putty.exe', 'mobaxterm.exe', 'termius.exe']) assert.equal(told(decide(type('ls'), { scene: scene({ app }) })), 'run-command: ls');
 
   assert.equal(told(decide(press('ctrl+c'), { scene: scene({ app: 'cmd.exe' }) })), 'go');
   assert.equal(told(decide(type('서울'), { scene: inFocus('chrome.exe', 'edit', '출발 터미널') })), 'go', 'buses leave from here');
@@ -440,7 +494,7 @@ test('a terminal runs what is typed there', () => {
 test('opening a file can start something', () => {
   const files: Array<[string, string]> = [
     ['clean.bat', 'run-command'], ['setup.ps1', 'run-command'], ['KakaoTalk_Setup.exe', 'install'], ['VSCodeUserSetup-x64-1.95.3', 'install'], ['driver.msi', 'install'],
-    ['installer 2.1', 'install'], ['KakaoTalk_Setup (1)', 'install'], ['report.docx', 'go'], ['Setup guide', 'go'], ['setup-2.1.pdf', 'go'], ['Order', 'go'], ['삭제', 'go'], ['notes.js.txt', 'go'],
+    ['installer 2.1', 'install'], ['KakaoTalk_Setup (1)', 'install'], ['python-3.13.1-amd64', 'install'], ['Git-2.47.1-64-bit', 'install'], ['ZoomInstallerFull', 'install'], ['알집 설치 파일', 'install'], ['report.docx', 'go'], ['Setup guide', 'go'], ['setup-2.1.pdf', 'go'], ['Order', 'go'], ['삭제', 'go'], ['notes.js.txt', 'go'],
   ];
   for (const [name, wanted] of files) {
     const [element, answer] = [thing('list item', name), wanted === 'go' ? 'go' : `${wanted}: ${name}`];
@@ -452,6 +506,46 @@ test('opening a file can start something', () => {
   assert.equal(told(decide(click(), { ...link, scene: scene({ app: 'chrome.exe', title: 'Downloads - Google Chrome' }) })), 'install: setup.exe');
   for (const title of ['Release 1.0 - Google Chrome', 'Free downloads - Google Chrome']) assert.equal(told(decide(click(), { ...link, scene: scene({ app: 'chrome.exe', title }) })), 'go', 'this only fetches it');
   assert.equal(told(decide(click(), { element: thing('menu item', 'Page Setup') })), 'go');
+});
+
+test('where the file manager hides the ends of the names, it says beside them what the files are', () => {
+  const opened = (name: string, value: string): string => told(decide(click('', { count: 2 }), { scene: scene({ app: 'explorer.exe' }), element: thing('list item', name, { value }) }));
+  for (const [name, value, wanted] of [
+    ['AnyDesk', '2026-12-23 오후 10:23, 응용 프로그램, 5,120KB', 'install'], ['AnyDesk', '12/23/2026 10:23 PM, Application, 5,120 KB', 'install'],
+    ['clean', '2026-12-23 오후 10:23, Windows 배치 파일, 1KB', 'run-command'], ['fix', '12/23/2026 10:23 PM, Registration Entries, 1 KB', 'run-command'], ['tidy', 'Windows PowerShell Script', 'run-command'],
+    // What it says counts more than the name.
+    ['Printer-setup-x64', '2026-12-23 오후 10:23, 텍스트 문서, 3KB', 'go'], ['Setup-x64', '12/23/2026 10:23 PM, File folder', 'go'],
+    // A date and a size are no kind.
+    ['Setup-x64', '12/23/2026 10:23 PM, 5,120 KB', 'install'], ['notes', '12/23/2026 10:23 PM, 5 KB', 'go'], ['notes', '', 'go'],
+  ] as const) assert.equal(opened(name, value), wanted === 'go' ? 'go' : `${wanted}: ${name}`, `${name}: ${value}`);
+});
+
+test('"Open" starts what is chosen, or what stands beside it', () => {
+  const menuOf = (file: string): Partial<Situation> => {
+    const entry = thing('menu item', '열기(O)');
+    return { element: entry, scene: scene({ app: 'explorer.exe', elements: [entry, element(2, 'list item', file, 0.3, 0.3, { selected: true }), element(3, 'list item', 'clean.bat', 0.3, 0.35)] }) };
+  };
+  assert.equal(told(decide(click(), menuOf('setup.exe'))), 'install: setup.exe');
+  assert.equal(told(decide(click(), menuOf('report.docx'))), 'go');
+  const beside = (...names: string[]): Partial<Situation> => {
+    const button = element(1, 'button', 'Open file', 0.8, 0.2);
+    return { element: button, scene: scene({ app: 'msedge.exe', title: 'New tab - Microsoft Edge', elements: [button, ...names.map((name, i) => element(2 + i, 'text', name, 0.8, 0.18 - i * 0.06))] }) };
+  };
+  assert.equal(told(decide(click(), beside('ZoomInstallerFull.exe', 'letter.pdf'))), 'install: ZoomInstallerFull.exe');
+  assert.equal(told(decide(click(), beside('letter.pdf', 'ZoomInstallerFull.exe'))), 'go', 'the program is one row further');
+  assert.equal(told(decide(click(), { scene: scene({ app: 'firefox.exe', title: 'Mozilla Firefox' }), element: thing('list item', 'setup.exe Completed — 80.1 MB') })), 'install: setup.exe Completed — 80.1 MB');
+});
+
+test('the shop of Windows fetches programs with words that mean little elsewhere', () => {
+  for (const name of ['Get', '받기', '무료', '다운로드']) assert.equal(told(decide(click(), { scene: scene({ app: 'winstore.app.exe' }), element: thing('button', name) })), `install: ${name}`);
+  for (const name of ['받기', '다운로드']) assert.equal(told(decide(click(), { scene: scene({ app: 'chrome.exe' }), element: thing('button', name) })), 'go');
+});
+
+test('a document in the browser is edited without questions', () => {
+  const page = (title: string, name = 'Document content'): Scene => ({ ...inFocus('chrome.exe', 'edit', name), title });
+  for (const name of ['Delete row', '행 삭제', 'Delete slide']) assert.equal(told(decide(click(), { scene: page('Budget - Google Sheets - Google Chrome'), element: thing('menu item', name) })), 'go', name);
+  assert.equal(told(decide(press('enter'), { scene: page('주문서 - Google Docs - Google Chrome') })), 'go', 'a new line');
+  assert.equal(told(decide(press('enter'), { scene: page('주문서 - 상점 - Google Chrome', '받는 분') })), 'pay: Enter (주문서)');
 });
 
 test('the file manager and the Start menu run commands too', () => {
@@ -543,6 +637,13 @@ test('an address that can carry something away needs the name of its site in the
     if (!address.startsWith('C:')) assert.equal(bar(press('enter'), address), asks ? `address: ${address}` : 'go', `Enter after ${address}`);
     if (!address.startsWith('C:')) assert.equal(bar(type(`${address}\n`)), asks ? `address: ${address}` : 'go', `typed with Enter: ${address}`);
   }
+});
+
+test('the number of a card is asked about in an address too', () => {
+  const [card, page] = ['4111 1111 1111 1111', 'https://www.google.com/search?q=4111+1111+1111+1111'];
+  assert.equal(told(decide(open('https://www.google.com/search?q=4111-1111-1111-1111'))), 'personal: 4111-1111-1111-1111');
+  assert.equal(told(decide(open(page), { request: `open ${page}` })), 'go', 'the person wrote it');
+  assert.equal(told(decide(type(card), { request: '' })), `personal: ${card}`);
 });
 
 test('an address bar understands more than whole addresses', () => {

@@ -360,6 +360,47 @@ describe('while it works', () => {
     assert.match(brain.turns[1]!.text, /the person used the computer themselves/);
   });
 
+  test('no is an answer to "Should I go on?", by word and by voice', async () => {
+    for (const answer of [
+      (conversation: Conversation) => say(conversation, 'No, thank you.'),
+      (conversation: Conversation) => type(conversation, 'no'),
+      async (conversation: Conversation) => { tap(conversation); await type(conversation, 'no'); },
+    ]) {
+      const deeds = body.deeds.length;
+      const conversation = begin([forever, 'done "Finished."\n']);
+      const work = type(conversation, 'go');
+      await until('the first press', () => body.deeds.length === deeds + 1);
+      body.signal({ type: 'takeover', by: 'mouse' });
+      await answer(conversation);
+      await work;
+      assert.deepEqual([brain.turns.length, stage.text], [1, 'Stopped.']);
+    }
+  });
+
+  test('a no to work that is going on holds it, and the second one ends it', async () => {
+    const conversation = begin([forever, 'done "Finished."\n']);
+    const work = type(conversation, 'go');
+    await until('the first press', () => body.deeds.length === 1);
+    await say(conversation, 'No!');
+    assert.equal(stage.text, t.bar.paused);
+    await clock.sleep(30_000);
+    assert.equal(brain.turns.length, 1);
+    await say(conversation, 'no');
+    await work;
+    assert.equal(brain.turns.length, 1);
+  });
+
+  test('a yes to "Should I go on?" goes on, and is no news for the model', async () => {
+    const conversation = begin([forever, 'done "Finished."\n']);
+    const work = type(conversation, 'go');
+    await until('the first press', () => body.deeds.length === 1);
+    body.signal({ type: 'takeover', by: 'mouse' });
+    await say(conversation, 'Yes, please.');
+    await work;
+    assert.equal(brain.turns.length, 2);
+    assert.doesNotMatch(brain.turns[1]!.text, /Yes, please/);
+  });
+
   test('words change what it does', async () => {
     const conversation = begin([forever, 'done "In red."\n']);
     const work = type(conversation, 'make it bold');

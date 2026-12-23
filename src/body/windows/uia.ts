@@ -12,7 +12,7 @@
 
 import koffi, { type TypeObject } from 'koffi';
 import type { PixelBox } from '../../core/masks.ts';
-import { CAN_SCROLL, TEXT, USEFUL, type RawElement } from './elements.ts';
+import { CAN_SCROLL, DETAIL, FILE, TEXT, USEFUL, type RawElement } from './elements.ts';
 import { POINT } from './native.ts';
 import { choose, type Pixel } from './places.ts';
 
@@ -122,7 +122,9 @@ const PROPERTY = {
   position: 30047, scrolled: 30055, scrolls: 30058, unfolded: 30070, selected: 30079, toggled: 30086,
 };
 const PATTERN = { value: 10002, text: 10014 };
+const TREE_CHILDREN = 2;
 const TREE_DESCENDANTS = 4;
+const EDIT = 50004;
 const VT_I4 = 3;
 const VT_R8 = 5;
 const VT_BSTR = 8;
@@ -184,19 +186,25 @@ export class Automation {
       const found = fetchObject((out) => invoke(root, ELEMENT.findAll, shape.find, TREE_DESCENDANTS, this.onScreen, this.cache, out));
       if (!found) return { list: [], complete: false };
       try {
-        const useful: Array<{ element: Pointer } & PixelBox> = [];
+        const useful: Array<{ element: Pointer; details: string[] } & PixelBox> = [];
         for (let i = 0, count = fetchInt(found, 3); i < count; i++) {
           const element = fetchObject((out) => invoke(found, 4, shape.intOut, i, out));
           if (!element) continue;
           const type = fetchInt(element, ELEMENT.controlType);
+          if (type === EDIT && this.isDetail(element)) {
+            // One line for a file, not five. Its columns come right behind it.
+            useful.at(-1)?.details.push(this.valueOf(element));
+            release(element);
+            continue;
+          }
           // Of what holds other things, only the lists that go on count: the model has to know that there is more.
           const counts = USEFUL.has(type) || (withTexts && type === TEXT) || (CAN_SCROLL.has(type) && this.property(element, PROPERTY.scrolls) === 1);
-          if (counts) useful.push({ element, ...placeOf(element) });
+          if (counts) useful.push({ element, details: [], ...placeOf(element) });
           else release(element);
         }
         try {
           return {
-            list: choose(useful, limit, near).map((i) => this.describe(useful[i]!.element)),
+            list: choose(useful, limit, near).map((i) => this.describe(useful[i]!.element, useful[i]!.details)),
             complete: near !== null || useful.length <= limit,
           };
         } finally {
@@ -214,7 +222,7 @@ export class Automation {
     const element = fetchObject((out) => invoke(this.uia, AUTOMATION.focusedElement, shape.pointerOut, this.cache, out), true);
     if (!element) return null;
     try {
-      const raw = this.describe(element);
+      const raw = this.describe(element, this.detailsOf(element));
       if (!raw.secret) {
         const text = this.beforeCaret(element);
         if (text !== null) raw.beforeCaret = text;
@@ -227,32 +235,55 @@ export class Automation {
 
   /**
    * The element under a pixel. Programs often answer with the innermost piece,
-   * the words inside a button, so this climbs to the nearest thing one can press.
+   * the words inside a button or the column with the name of a file, so this
+   * climbs to the nearest thing one can press.
    */
   under(x: number, y: number): RawElement | null {
     let element = fetchObject((out) => invoke(this.uia, AUTOMATION.elementFromPoint, shape.pointCacheOut, { x, y }, this.cache, out), true);
     if (!element) return null;
     const first = this.describe(element);
     let best = first;
-    for (let climbs = 0; climbs < 4 && !USEFUL.has(best.type) && this.walker; climbs++) {
+    const isPiece = ({ type, className }: RawElement): boolean => !USEFUL.has(type) || className === DETAIL;
+    for (let climbs = 0; climbs < 4 && isPiece(best) && this.walker; climbs++) {
       const child: Pointer = element!;
       const parent = fetchObject((out) => invoke(this.walker!, 9, shape.pointerPointerOut, child, this.cache, out));
       release(child);
       element = parent;
       if (!element) break;
-      best = this.describe(element);
+      best = this.describe(element, this.detailsOf(element));
     }
     release(element);
-    return USEFUL.has(best.type) ? best : first;
+    return isPiece(best) ? first : best;
   }
 
-  private describe(element: Pointer): RawElement {
+  private readonly isDetail = (element: Pointer): boolean => fetchText(element, ELEMENT.className) === DETAIL;
+  private readonly valueOf = (element: Pointer): string => String(this.property(element, PROPERTY.value) ?? '');
+
+  /** What the file manager says about a file besides its name. */
+  private detailsOf(file: Pointer): string[] {
+    if (fetchText(file, ELEMENT.className) !== FILE) return [];
+    const found = fetchObject((out) => invoke(file, ELEMENT.findAll, shape.find, TREE_CHILDREN, this.onScreen, this.cache, out));
+    if (!found) return [];
+    const details: string[] = [];
+    for (let i = 0, count = fetchInt(found, 3); i < count; i++) {
+      const element = fetchObject((out) => invoke(found, 4, shape.intOut, i, out));
+      if (element && this.isDetail(element)) details.push(this.valueOf(element));
+      release(element);
+    }
+    release(found);
+    return details;
+  }
+
+  private describe(element: Pointer, details: readonly string[] = []): RawElement {
     const secret = fetchInt(element, ELEMENT.password) !== 0;
+    const name = fetchText(element, ELEMENT.name);
+    const others = details.filter((detail) => detail !== '' && detail !== name);
     return {
       type: fetchInt(element, ELEMENT.controlType),
-      name: fetchText(element, ELEMENT.name),
+      name,
       ...placeOf(element),
-      value: secret ? '' : String(this.property(element, PROPERTY.value) ?? ''),
+      value: secret ? '' : this.valueOf(element),
+      ...(others.length > 0 ? { details: others } : {}),
       enabled: fetchInt(element, ELEMENT.enabled) !== 0,
       focused: fetchInt(element, ELEMENT.focused) !== 0,
       focusable: fetchInt(element, ELEMENT.focusable) !== 0,

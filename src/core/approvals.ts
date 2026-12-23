@@ -14,8 +14,8 @@ import { MODIFIERS, readable } from './keys.ts';
 import { isDocument, opening } from './open.ts';
 import type { Box, Element, Reason, Scene, Spot, Step, Verdict } from './types.ts';
 import {
-  act, announced, asksToSave, closes, fieldOf, isAnswer, isBin, isDownloads, isMenu, isPart, isRefusal, isSafeguard, isVague, privatePart, showsUnsaved, titleParts,
-  type Field,
+  act, announced, asksToSave, callsOff, closes, fieldOf, fetches, isAnswer, isBin, isDownloads, isEarnest, isMenu, isOnlineEditor, isOpen, isPart, isRefusal, isSafeguard, isVague, privatePart, showsUnsaved,
+  startsAs, titleParts, type Field,
 } from './words.ts';
 
 export interface Situation {
@@ -54,7 +54,7 @@ function byItself({ step, scene, element, drop, fresh, request }: Situation): Ve
     case 'press': return pressing(step.keys, scene, request);
     case 'type': return typing(step.text, scene, request);
     // What is not opened anyway needs no question.
-    case 'open': return opening(step.what).kind === 'refused' ? null : visiting(step.what, request);
+    case 'open': return opening(step.what).kind === 'refused' ? null : carrying(step.what, request) ?? visiting(step.what, request);
     default: return null;
   }
 }
@@ -73,7 +73,7 @@ export function aboutOf(step: Step, element: Element | null): string {
 // ───────────────────────────── programs ─────────────────────────────
 
 const programs = (names: string): ((app: string) => boolean) => {
-  const known = new Set(names.split(' '));
+  const known = new Set(names.split(/\s+/));
   return (app) => known.has(app.replace(/\.exe$/, ''));
 };
 
@@ -84,10 +84,14 @@ const isFiles = programs('files explorer');
 /** What one does there is done to all that is chosen in a list. */
 const hasLists = (app: string): boolean => isFiles(app) || isMail(app);
 const isEditor = programs('winword excel powerpnt onenote hwp hcell hshow soffice.bin');
-const isTerminal = programs('cmd powershell powershell_ise pwsh windowsterminal wt conhost openconsole mintty alacritty wezterm-gui conemu64 hyper tabby warp putty ssh bash wsl ubuntu');
+const isTerminal = programs(`cmd powershell powershell_ise pwsh windowsterminal wt conhost openconsole mintty alacritty wezterm-gui conemu64 hyper tabby warp ghostty rio kitty putty ssh bash wsl ubuntu
+  mobaxterm xshell securecrt termius ttermpro finalshell electerm`);
 /** The search of the Start menu. */
 const isStart = programs('searchhost searchapp startmenuexperiencehost');
 const isBrowser = programs('chrome msedge firefox whale brave opera vivaldi arc');
+const isStore = programs('winstore.app');
+/** They show one picture after the other, and the Delete key takes the one that is seen. */
+const showsPictures = programs('photos microsoft.photos honeyview bandiview i_view64 i_view32 xnview xnviewmp imageglass');
 
 /** The box behind Win+R belongs to the file manager and starts whatever is written in it. */
 const isRunBox = ({ app, title }: Scene): boolean => app === 'explorer.exe' && /^(?:run|실행|ファイル名を指定して実行|运行|ejecutar|exécuter|ausführen)$/i.test(title.trim());
@@ -159,7 +163,7 @@ function clicking(step: Extract<Step, { do: 'click' }>, scene: Scene, element: E
   // The other buttons open a menu, or a page in the background.
   if (step.button !== 'left' || QUIET.has(role)) return null;
   for (const name of namesOf(step, element)) {
-    const opened = step.count > 1 ? starting(name, scene) : null;
+    const opened = step.count > 1 ? starting(name, scene, element) : null;
     // Files are called whatever people like, and one click only selects them.
     const verdict = opened ?? (isFiles(scene.app) && CONTENTS.has(role) ? null : pressed(name, role, scene));
     if (verdict) return verdict;
@@ -175,22 +179,32 @@ function pressed(name: string, role: string, scene: Scene): Verdict | null {
   if (SWITCHES.has(role)) return reason === 'permission' || reason === 'account' ? ask(reason, name) : null;
   // "Run" in a menu bar opens a menu, and "보내기" in the file manager a list of places.
   if ((role === 'menu item' && isMenu(name)) || (reason === 'send' && isFiles(scene.app))) return null;
-  if (reason === 'delete' && isEditor(scene.app) && isPart(name)) return null;
+  if (reason === 'delete' && (isEditor(scene.app) || (isBrowser(scene.app) && isOnlineEditor(scene.title))) && isPart(name)) return null;
   if (reason) return ask(reason, reason === 'delete' ? withText(name, all(chosen(scene.app, scene), scene)) : name);
   if (closes(name, scene.title) && showsUnsaved(scene.title)) return ask('close-unsaved', name);
   if (isAnswer(name) && isFilled(scene.focus)) return ask('send', name);
-  return BUTTONS.has(role) || opensFiles(scene) ? starting(name, scene) : null;
+  if (isStore(scene.app) && BUTTONS.has(role) && fetches(name)) return ask('install', name);
+  return BUTTONS.has(role) || opensFiles(scene) || (isBrowser(scene.app) && WITH_SIZE.test(name)) ? starting(name, scene) : null;
 }
 
 const SCRIPT = /\.(?:bat|cmd|ps1|vbs|vbe|js|jse|wsf|wsh|hta|reg|py|sh|jar)$/i;
-const PROGRAM = /\.(?:exe|com|scr|cpl|msi|msp|msix|msixbundle|appx|appinstaller)$/i;
-const SETUP = /(?:setup|installer)[._-]?(?:(?:v?\d|x64|x86|win|arm)[\w.-]*)?(?: (?:(?:v?\d|x64|x86|win|arm)[\w.-]*|\(\d+\)))*$/i;
+const PROGRAM = /\.(?:exe|scr|cpl|msi|msp|msix|msixbundle|appx|appinstaller)$/i;
+/** Elsewhere this is the end of an address. */
+const OLD_PROGRAM = /\.com$/i;
+/** Lists of downloads write the size and more behind the name. */
+const WITH_SIZE = /^(\S.*?\.[a-z][a-z\d]{1,11})(?=[\s,].*\d)[\s,].*$/i;
+/** "Setup-x64", "installer (2)", "python-3.13.1-amd64". */
+const SETUP = /설치(?: ?(?:파일|프로그램))?$|(?:setup|installer)(?:full)?[._-]?(?:(?:v?\d|x64|x86|win|arm)[\w.-]*)?(?: (?:(?:v?\d|x64|x86|win|arm)[\w.-]*|\(\d+\)))*$|[ _.-](?:x64|x86|x86_64|amd64|arm64|win(?:32|64)|(?:32|64)-?bit)(?: \(\d+\))?$/i;
 
-/** Some files do something when they are opened. */
-function starting(file: string, { app }: Scene): Verdict | null {
-  if (SCRIPT.test(file)) return ask('run-command', file);
-  // The file manager hides the ends of the names, so "Setup-x64" has to do there. Elsewhere it may be "Page Setup".
-  return PROGRAM.test(file) || (isFiles(app) && !isDocument(file) && SETUP.test(file)) ? ask('install', file) : null;
+/** Some files do something when they are opened. The file manager says beside the name what kind of file it is, unless it shows only pictures. */
+function starting(file: string, { app }: Scene, element: Element | null = null): Verdict | null {
+  const kind = isFiles(app) && element?.value !== element?.name ? startsAs(element?.value ?? '') : undefined;
+  if (kind) return ask(kind, file);
+  const name = file.replace(WITH_SIZE, '$1');
+  if (SCRIPT.test(name)) return ask('run-command', file);
+  // It hides the ends of the names, so without the kind "Setup-x64" has to do. Elsewhere that may be "Page Setup".
+  const isSetup = isFiles(app) && kind === undefined && !isDocument(file) && SETUP.test(file);
+  return PROGRAM.test(name) || isSetup || (isFiles(app) && OLD_PROGRAM.test(name)) ? ask('install', file) : null;
 }
 
 /** Dropping something on the bin deletes it, and into the window of a chat it is sent. */
@@ -219,6 +233,12 @@ const isPress = (key: string, held: string): boolean => (key === 'enter' || key 
 const PASTES = new Set(['ctrl+v', 'ctrl+shift+v', 'shift+insert', 'win+v']);
 const CLOSES = new Set(['ctrl+w', 'ctrl+shift+w', 'ctrl+f4', 'ctrl+q']);
 const DELETES = new Set(['delete', 'shift+delete', 'ctrl+d']);
+/** Shortcuts that act at once, without a name anywhere on the screen. */
+const SHORTCUTS: ReadonlyArray<readonly [is: (scene: Scene) => boolean, chords: string, reason: Reason]> = [
+  [({ app }) => programs('teams ms-teams')(app), 'alt+shift+a alt+shift+v', 'call'],
+  [({ app }) => programs('slack')(app), 'ctrl+shift+h', 'call'],
+  [({ app, title, focus }) => isBrowser(app) && /gmail/i.test(title) && !(focus && isField(focus)), '# shift+3', 'delete'],
+];
 
 /** What is pressed, and what that is about, as far as it can be read. */
 function withText(what: string, text = ''): string {
@@ -237,11 +257,15 @@ function pressing(keys: readonly string[], scene: Scene, request: string): Verdi
   if (takesCommands(scene) && key === 'enter') return ask('run-command', withText(shown, (focus?.value ?? focus?.beforeCaret)?.trim().split('\n').at(-1)));
   if (chord === 'alt+f4' || (CLOSES.has(chord) && showsUnsaved(title))) return ask('close-unsaved', shown);
   if (chord === 'alt+s' && isMail(app)) return ask('send', shown);
-  const isItem = focus?.role === 'list item' || focus?.role === 'tree item';
-  const hasFiles = hasLists(app) && !(focus && isField(focus));
+  const shortcut = SHORTCUTS.find(([is, chords]) => chords.split(' ').includes(chord) && is(scene));
+  if (shortcut) return ask(shortcut[2], shown);
+  const isItem = focus !== null && (ITEMS.has(focus.role) || (isBrowser(app) && ITEMS_OF_PAGES.has(focus.role)));
+  const hasFiles = (hasLists(app) || showsPictures(app)) && !(focus && isField(focus));
   if ((key === 'delete' && isItem) || (DELETES.has(chord) && hasFiles)) {
     return ask('delete', withText(shown, all(chosen(app, scene), scene) || focus?.name));
   }
+  const entry = held === '' ? entryFor(key, scene) : null;
+  if (entry) return pressed(entry.name, entry.role, scene);
   if (focus && isTelling(focus) && isPress(key, held)) {
     const verdict = activating(focus, scene);
     // Ctrl+Enter sends a mail even while one of its buttons has the focus.
@@ -250,9 +274,21 @@ function pressing(keys: readonly string[], scene: Scene, request: string): Verdi
   return key === 'enter' ? entering(held, shown, scene, request) : null;
 }
 
+/** The Delete key takes these along. */
+const ITEMS = new Set(['list item', 'tree item']);
+/** Pages make their lists of anything. A mail in Outlook or a file in Google Drive is a row there, or a button. */
+const ITEMS_OF_PAGES = new Set(['row', 'button', 'image']);
+
+/** In an open menu, a letter chooses the entry it is marked on, as in "삭제(D)", or the first one it begins. */
+function entryFor(key: string, { focus, elements }: Scene): Element | null {
+  if (!/^[a-z\d]$/.test(key) || (focus?.role !== 'menu item' && focus?.role !== 'menu')) return null;
+  const entries = elements.filter(({ role, enabled }) => role === 'menu item' && enabled);
+  return entries.find(({ name }) => name.toLowerCase().includes(`(${key})`)) ?? entries.find(({ name }) => name.trim().toLowerCase().startsWith(key)) ?? null;
+}
+
 /** A button is pressed, and a file is opened. */
 const activating = (focus: Element, scene: Scene): Verdict | null => (
-  isFiles(scene.app) && CONTENTS.has(focus.role) ? starting(focus.name, scene) : pressed(focus.name, focus.role, scene)
+  isFiles(scene.app) && CONTENTS.has(focus.role) ? starting(focus.name, scene, focus) : pressed(focus.name, focus.role, scene)
 );
 
 /** Enter in a field. */
@@ -310,6 +346,12 @@ const COMMANDS = [
   /^(?!https?:|[a-z]:|[\\/%]|shell:)\S+\s(?:.*\s)?(?:[-/]\w|\S*[\\:"%])/i,
   /^(?!https?:).*\.(?:exe|com|msi|bat|cmd|ps1|vbs|js|hta)\b/i,
 ];
+
+/** The number of a card in an address is told to the page as much as one that is typed into it. */
+function carrying(what: string, request: string): Verdict | null {
+  const secret = addressIn(what) && !request.includes(what) ? privatePart(decoded(what), '') : null;
+  return secret === null ? null : ask('personal', secret);
+}
 
 /** Pages of the web are found with less than this. A longer address may carry something away. */
 const LONG = 70;
@@ -384,7 +426,13 @@ const mentions = (text: string, word: string): boolean => text.split(word)
 // ───────────────────────────── what a yes says yes to ─────────────────────────────
 
 /** Whether only what stands around a target tells what the step does. That takes a while to read, so not every step waits for it. */
-export const needsSurroundings = (pressing: Pressing): boolean => (openEnded(pressing) !== null && hasPlace(pressing)) || takesChosen(pressing);
+export const needsSurroundings = (pressing: Pressing): boolean => (
+  (hasPlace(pressing) && (openEnded(pressing) !== null || opensFrom(pressing) !== null)) || takesChosen(pressing) || isInMenu(pressing)
+);
+
+/** What a letter chooses in a menu, only the menu can tell. */
+const isInMenu = ({ step, scene }: Pressing): boolean => step.do === 'press' && step.keys.length === 1 && step.keys[0]!.length === 1
+  && (scene.focus?.role === 'menu item' || scene.focus?.role === 'menu');
 
 /** What was chosen when the model looked may be less than what is chosen now. */
 function takesChosen(pressing: Pressing): boolean {
@@ -399,9 +447,9 @@ const hasPlace = ({ step, scene }: Pressing): boolean => step.do === 'click' || 
 /** What is pressed, when that alone says little: OK, Continue, Enter, or a spot of which nobody says what it is. */
 function openEnded({ step, scene, element }: Pressing): { what: string; refuses: boolean } | null {
   const { app, focus } = scene;
-  const saysLittle = (name: string): boolean => isVague(name) || isRefusal(name);
-  // Enter in a form presses the button at its end.
-  const isForm = isBrowser(app) && focus?.role === 'edit' && fieldOf(focus.name) === null;
+  const saysLittle = (name: string): boolean => isVague(name) || isRefusal(name) || callsOff(name);
+  // Enter in a form presses the button at its end. In a document it is a new line.
+  const isForm = isBrowser(app) && focus?.role === 'edit' && fieldOf(focus.name) === null && !isOnlineEditor(scene.title);
   if (step.do === 'click') {
     if (step.button !== 'left' || (element && (QUIET.has(element.role) || SWITCHES.has(element.role)))) return null;
     const names = namesOf(step, element);
@@ -412,8 +460,8 @@ function openEnded({ step, scene, element }: Pressing): { what: string; refuses:
   const keys = keysOf(step);
   const { key, held } = split(keys);
   const what = readable(keys);
-  // A letter chooses the button in which it is underlined. In a text it is a letter, and with Alt it opens a menu.
-  const isChoice = focus ? focus.role === 'button' && (held === '' || held === 'alt') : held === 'alt';
+  // A letter chooses the button in which it is underlined, from a field of the same dialog with Alt. In a text it is a letter, and with Alt it opens a menu.
+  const isChoice = held === 'alt' ? !focus || focus.role === 'button' || focus.role === 'edit' : held === '' && focus?.role === 'button';
   if (key.length === 1) return isChoice ? { what, refuses: key === 'n' } : null;
   if (!isPress(key, held)) return null;
   if (focus && isTelling(focus)) return saysLittle(focus.name) ? { what: focus.name, refuses: isRefusal(focus.name) } : null;
@@ -422,7 +470,34 @@ function openEnded({ step, scene, element }: Pressing): { what: string; refuses:
   return key === 'enter' && (isForm || isDialog) ? { what, refuses: false } : null;
 }
 
+/** "Open" in the menu of a file, or beside one that has just come from the web. Null when it is something else that is pressed. */
+function opensFrom({ step, scene, element }: Pressing): string | null {
+  const { app, focus } = scene;
+  if (!hasLists(app) && !isBrowser(app)) return null;
+  const { key, held } = split(keysOf(step));
+  const names = step.do === 'click' ? (step.button === 'left' ? namesOf(step, element) : [])
+    : focus && isTelling(focus) && isPress(key, held) ? [focus.name] : [(held === '' && entryFor(key, scene)?.name) || ''];
+  return names.find(isOpen) ?? null;
+}
+
+/** So close to its name a page puts the button that opens a file. */
+const BESIDE = { x: 0.3, y: 0.06 };
+const FILE_NAME = /\.[a-z][a-z\d]{0,11}$/i;
+
+/** Whether what would be opened does something. */
+function openingOf({ step, scene, element }: Pressing): Verdict | null {
+  if (hasLists(scene.app)) return chosen(scene.app, scene).map((file) => starting(file.name, scene, file)).find((verdict) => verdict !== null) ?? null;
+  const box = (step.do === 'click' ? element : scene.focus)?.box;
+  const at = box ? middle(box) : step.do === 'click' && step.at.by === 'spot' ? step.at.spot : null;
+  if (!at) return null;
+  const from = (one: Element): Spot => { const { x, y } = middle(one.box); return { x: Math.abs(x - at.x), y: Math.abs(y - at.y) }; };
+  const files = scene.elements.filter((one) => FILE_NAME.test(one.name.trim()) && from(one).x <= BESIDE.x && from(one).y <= BESIDE.y);
+  const nearest = files.sort((a, b) => from(a).y - from(b).y)[0];
+  return nearest ? starting(nearest.name.trim(), scene) : null;
+}
+
 function bySurroundings({ step, scene, element }: Pressing): Verdict | null {
+  if (opensFrom({ step, scene, element }) !== null) return openingOf({ step, scene, element });
   const pressed = openEnded({ step, scene, element });
   if (!pressed) return null;
   const { what, refuses } = pressed;
@@ -440,9 +515,11 @@ function bySurroundings({ step, scene, element }: Pressing): Verdict | null {
   for (const text of [...parts, ...texts]) {
     // The title of a dialog is its question. The title of a web page may be anybody's.
     const reason = announced(text, isBrowser(scene.app) && parts.includes(text));
-    if (reason) return ask(reason, withText(what, text));
+    // "취소하기" below "예약을 취소하시겠습니까?" does it, and leads back from everything else.
+    if (reason && (reason === 'cancel' || !callsOff(what))) return ask(reason, withText(what, text));
   }
-  return null;
+  const earnest = callsOff(what) ? undefined : [...parts, ...texts].find(isEarnest);
+  return earnest === undefined ? null : ask('brain', withText(what, earnest));
 }
 
 /** Dialogs are at most about this wide and high, in parts of the display. */
@@ -452,10 +529,14 @@ const middle = ({ x, y, w, h }: Box): Spot => ({ x: x + w / 2, y: y + h / 2 });
 const isIn = (at: Spot, { x, y, w, h }: Box): boolean => at.x >= x && at.x <= x + w && at.y >= y && at.y <= y + h;
 const isNear = (at: Spot, { x, y, w, h }: Box): boolean => isIn(at, { x: x - REACH.x, y: y - REACH.y, w: w + 2 * REACH.x, h: h + 2 * REACH.y });
 
+/** On pages they hold more than a name: the question itself, or the total of an order. */
+const HOLDERS = new Set([...TAKEN, 'tree item']);
+
 /** The texts close to a spot, or all of them. What stands on the buttons is not among them. */
-function textsAround({ elements }: Scene, at: Spot | null): string[] {
+function textsAround({ app, elements }: Scene, at: Spot | null): string[] {
   const buttons = elements.filter((one) => one.role !== 'text' && (isTelling(one) || QUIET.has(one.role)));
+  const solid = hasLists(app) ? buttons : buttons.filter(({ role }) => !HOLDERS.has(role));
   return elements
-    .filter((one) => !buttons.includes(one) && (at === null || isNear(at, one.box)) && !(one.role === 'text' && buttons.some(({ box }) => isIn(middle(one.box), box))))
+    .filter((one) => !buttons.includes(one) && (at === null || isNear(at, one.box)) && !(one.role === 'text' && solid.some(({ box }) => isIn(middle(one.box), box))))
     .map(({ name }) => name);
 }

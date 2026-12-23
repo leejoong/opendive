@@ -50,6 +50,11 @@ describe('what Windows tells about an element, in our words', () => {
     }
   });
 
+  test('a file is told with what stands beside its name, and without the marks nobody sees', () => {
+    const file = toElement(raw('list item', { name: '\u200eclean', value: 'clean', details: ['\u200e2026\u200e-12-23 \u200f\u200e오후 10:23', 'Windows 배치 파일', '1KB'] }), 1, DISPLAY);
+    assert.deepEqual([file.name, file.value], ['clean', '2026-12-23 오후 10:23, Windows 배치 파일, 1KB']);
+  });
+
   test('of a password nothing is told but that it is one', () => {
     const { value, secret } = toElement(raw('edit', { secret: true, value: 'hunter2', position: 2, toggled: 1 }), 1, DISPLAY);
     assert.deepEqual([value, secret], [undefined, true]);

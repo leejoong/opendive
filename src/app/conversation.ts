@@ -100,6 +100,8 @@ export class Conversation {
   private notice = '';
   /** The person moved the mouse or typed into a program, and that is why the work rests. */
   private tookOver = false;
+  /** "Should I go on?" stood in the bar when the person began to talk or to type. */
+  private wasAsked = false;
   /** The work goes on as soon as the program in front has the keyboard back. */
   private resuming = false;
 
@@ -189,6 +191,7 @@ export class Conversation {
 
   private beginTalk(): void {
     this.pressedAt = this.clock.now();
+    this.noteQuestion();
     this.tapCloses = this.input === 'typing';
     this.stage.hush();
     this.wake();
@@ -212,8 +215,13 @@ export class Conversation {
       this.turnTo('none');
       this.render();
     } else {
-      this.askForKeyboard();
+      this.openField();
     }
+  }
+
+  /** Whoever is talking or typing already was asked before that, or was not. */
+  private noteQuestion(): void {
+    if (this.input === 'none') this.wasAsked = this.session?.state === 'paused' && !this.resuming && this.asking === null && this.notice === '';
   }
 
   /** Eyes and model need a moment, and the person still has to say what to do. */
@@ -224,6 +232,11 @@ export class Conversation {
 
   /** The person would rather type. Also what a click on the icon in the task bar does. */
   askForKeyboard(): void {
+    this.noteQuestion();
+    this.openField();
+  }
+
+  private openField(): void {
     this.wake();
     this.keepOpen();
     this.session?.pause('typing');
@@ -291,6 +304,7 @@ export class Conversation {
 
   /** What the person said or typed. It means something else in each state. */
   private async words(words: string): Promise<void> {
+    this.noteQuestion();
     this.turnTo('none');
     this.notice = '';
     const { asking, session } = this;
@@ -321,11 +335,18 @@ export class Conversation {
       return this.answer(asking, meant?.kind === 'yes');
     }
     if (session) {
+      const reply = (meant ?? instant(words, { asking: 'brain', paused: true, apps: [] }))?.kind;
+      if (reply === 'no') {
+        // A no to "Should I go on?" ends the work. Said to work that was going on, it makes it rest, and then comes that question.
+        if (this.wasAsked) return session.stop();
+        this.tookOver = false;
+        return this.render();
+      }
       this.resuming = true;
       this.render();
       await this.handover;
       this.resuming = false;
-      if (meant?.kind !== 'continue') session.tell(words);
+      if (reply !== 'continue' && !(reply === 'yes' && this.wasAsked)) session.tell(words);
       // Whoever has begun to speak again goes on when that is said.
       if (this.input === 'none') session.resume();
       return;

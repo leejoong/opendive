@@ -481,6 +481,15 @@ describe('asking the person', () => {
     assert.deepEqual(deeds(), ['click']);
   });
 
+  test('a letter in a menu is asked about by the entry it chooses', async () => {
+    const asked: string[] = [];
+    body.app = 'explorer.exe';
+    body.things = [{ role: 'menu item', name: 'Open', x: 0.5, y: 0.3 }, { role: 'menu item', name: 'Delete', x: 0.5, y: 0.35 }];
+    body.focus = body.things[0]!;
+    await start(['press d\n', 'stuck "You said no."'], { approve: async ({ reason, about }) => { asked.push(`${reason}: ${about}`); return false; } }).run();
+    assert.deepEqual([asked, deeds()], [['delete: Delete'], []]);
+  });
+
   test('dropping something on the bin is asked about', async () => {
     body.things = [{ role: 'list item', name: 'Plan', x: 0.2, y: 0.5 }, { role: 'button', name: 'Trash', x: 0.8, y: 0.8 }];
     const asked: string[] = [];
