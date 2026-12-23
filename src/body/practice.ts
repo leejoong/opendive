@@ -40,8 +40,12 @@ const DRAG_STEPS = 12;
 const TYPING_BATCH = 8;
 /** One turn of the wheel, in pixels. */
 const NOTCH = 100;
-/** Turns of the wheel within this time are one gesture to the browser. One that began at the end of a list moves nothing any more. */
-const GESTURE_MS = 550;
+/**
+ * Turns of the wheel within half a second are one gesture to the browser, and
+ * one that began at the end of a list moves nothing any more. On a busy
+ * computer it notices late that the gesture is over.
+ */
+const GESTURE_MS = 800;
 const FRAME_MS = 60;
 /** A computer with a lot to do may need a while until it draws a window that has just been opened. */
 const PICTURE_MS = 20_000;

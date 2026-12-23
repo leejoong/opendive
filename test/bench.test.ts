@@ -136,11 +136,12 @@ async function saveNote(hands: Hands, text: string, name: string): Promise<void>
 
 /** Turns the wheel over the list until the row comes into sight. */
 async function scrollTo(hands: Hands, name: string | RegExp): Promise<void> {
-  await hands.scroll('list item', /./, 'up', 20);
-  for (let i = 0; i < 12; i++) {
+  let direction: 'down' | 'up' = 'down';
+  for (let i = 0; i < 24; i++) {
     const { elements } = await hands.desk.read(1000);
     if (elements.some((row) => row.role === 'list item' && (typeof name === 'string' ? row.name === name : name.test(row.name)))) return;
-    await hands.scroll('list item', /./, 'down', 2);
+    if (!elements.some(({ more }) => more === 'down' || more === 'both')) direction = 'up';
+    await hands.scroll('list item', /./, direction, 2);
   }
 }
 
