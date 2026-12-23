@@ -1,0 +1,32 @@
+<!doctype html><meta charset="utf-8"><video id="v" muted></video>
+<script>
+const { ipcRenderer } = require('electron');
+async function begin() {
+  const facts = {};
+  try {
+    const t0 = performance.now();
+    const stream = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: 15 } }, audio: false });
+    facts.streamMs = performance.now() - t0;
+    facts.settings = stream.getVideoTracks()[0].getSettings();
+    v.srcObject = stream; await v.play();
+    facts.firstFrameMs = performance.now() - t0;
+    let frames = 0, stop = false; const gaps = []; let last = 0;
+    const tick = (now, meta) => { frames++; if (last) gaps.push(now - last); last = now; if (!stop) v.requestVideoFrameCallback(tick); };
+    v.requestVideoFrameCallback(tick);
+    await new Promise((r) => setTimeout(r, 2500));
+    stop = true; facts.framesIn2500ms = frames; gaps.sort((a, b) => a - b); facts.medianGap = gaps[gaps.length >> 1];
+    const w = v.videoWidth, h = v.videoHeight; facts.size = [w, h];
+    const small = new OffscreenCanvas(160, 90), sc = small.getContext('2d', { willReadFrequently: true });
+    const t = []; for (let i = 0; i < 20; i++) { const a = performance.now(); sc.drawImage(v, 0, 0, 160, 90); sc.getImageData(0, 0, 160, 90); t.push(performance.now() - a); }
+    t.sort((a, b) => a - b); facts.printMs = t[10];
+    const big = new OffscreenCanvas(1280, Math.round(1280 * h / w)), bc = big.getContext('2d');
+    const e = []; let blob; for (let i = 0; i < 6; i++) { const a = performance.now(); bc.drawImage(v, 0, 0, big.width, big.height); blob = await big.convertToBlob({ type: 'image/jpeg', quality: 0.75 }); e.push(performance.now() - a); }
+    facts.encodeMs = e.map((x) => +x.toFixed(1)); facts.jpegKb = Math.round(blob.size / 1024);
+    const full = new OffscreenCanvas(w, h), fc = full.getContext('2d'); fc.drawImage(v, 0, 0);
+    const px = (x, y) => [...fc.getImageData(x, y, 1, 1).data];
+    facts.plainWindowPixel = px(340, 280); facts.protectedWindowPixel = px(740, 280);
+    facts.png = new Uint8Array(await blob.arrayBuffer());
+  } catch (error) { facts.error = String(error?.stack ?? error); }
+  ipcRenderer.send('result', facts);
+}
+</script>

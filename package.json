@@ -1,0 +1,27 @@
+{
+  "name": "opendive",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Say it, watch it happen, see the proof. An open desktop agent for Windows that works with the model you choose.",
+  "license": "MIT",
+  "type": "module",
+  "main": "dist/app/main.js",
+  "engines": { "node": ">=22.18" },
+  "scripts": {
+    "build": "node scripts/build.ts",
+    "check": "tsc --noEmit",
+    "start": "npm run build && electron .",
+    "practice": "npm run build && electron . --practice",
+    "bench": "npm run build && electron . --bench",
+    "test": "node --test \"test/*.test.ts\"",
+    "test:windows": "node --test --test-concurrency=1 \"test/windows/*.test.ts\""
+  },
+  "dependencies": {
+    "koffi": "^3.5.1"
+  },
+  "devDependencies": {
+    "@types/node": "^24.9.0",
+    "electron": "^45.8.2",
+    "typescript": "^7.1.2"
+  }
+}

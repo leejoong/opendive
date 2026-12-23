@@ -1,0 +1,30 @@
+name: ci
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: npm }
+      - run: npm ci --no-audit --no-fund
+      - run: npx tsc
+      - name: hands on a real desktop
+        if: always()
+        env: { OPENDIVE_TEST_DESKTOP: 'yes' }
+        run: node --test --test-concurrency=1 --test-reporter=spec "test/windows/*.test.ts"
+      - name: eyes
+        if: always()
+        shell: bash
+        run: npx electron spike/eyes/main.mjs; echo "exit $?"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: { name: eyes, path: spike/out, if-no-files-found: ignore }
