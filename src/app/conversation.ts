@@ -227,6 +227,8 @@ export class Conversation {
     this.session?.pause('typing');
     this.turnTo(this.asking ? 'none' : 'typing');
     this.answersByKeyboard = this.asking !== null;
+    // The field may be open already, but the person has been in another program since.
+    this.hasKeyboard = false;
     this.render();
   }
 
@@ -360,7 +362,7 @@ export class Conversation {
 
   private async begin(request: string, brain: Brain | null): Promise<void> {
     if (!brain) {
-      this.tell(this.texts.bar.noModel, true);
+      this.tell(this.texts.bar.noModel, { inSettings: true });
       return;
     }
     this.stage.putAway();
@@ -444,13 +446,13 @@ export class Conversation {
     return proof.level === 'failed' || (proof.level === 'nothing' && !isUsual) ? this.texts.describeProof(proof) : null;
   }
 
-  /** A word from OpenDive itself. During the work it takes the place of the usual text. */
-  tell(text: string, inSettings = false): void {
+  /** A word from OpenDive itself. During the work it takes the place of the usual text. A lasting one stays until it was seen. */
+  tell(text: string, { inSettings = false, isLasting = inSettings }: { inSettings?: boolean; isLasting?: boolean } = {}): void {
     if (this.session || this.input === 'typing') {
       this.notice = text;
       this.render();
     } else {
-      this.conclude(text, '', [], inSettings, inSettings ? null : MESSAGE_STAYS_MS);
+      this.conclude(text, '', [], inSettings, isLasting ? null : MESSAGE_STAYS_MS);
     }
   }
 

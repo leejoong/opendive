@@ -92,11 +92,12 @@ export class Bar {
    * some other window in front, so the caller names the right one afterwards.
    */
   async setKeyboard(on: boolean): Promise<void> {
-    if (on === this.keyboard) return;
-    this.keyboard = on;
     const { window } = this.page;
-    window.setFocusable(on);
-    window.setSkipTaskbar(true);
+    if (on !== this.keyboard) {
+      this.keyboard = on;
+      window.setFocusable(on);
+      window.setSkipTaskbar(true);
+    }
     if (!on) return;
     // A window takes no keyboard before it is there, and this one waits for its page to know how high it is.
     if (!window.isVisible()) await once(window, 'show', { signal: AbortSignal.timeout(2000) }).catch(() => {});

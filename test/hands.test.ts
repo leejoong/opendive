@@ -4,6 +4,8 @@ import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import { beforeEach, describe, test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
+import type { RawElement } from '../src/body/windows/elements.ts';
+import type { ReaderQuestion } from '../src/body/windows/reader.ts';
 import { BodyError, type BodyErrorCode, type Deed } from '../src/core/types.ts';
 import { win } from './support/windows.ts';
 
@@ -50,6 +52,66 @@ function after(parcels: number, happens: () => void): void {
 }
 const refusal = (code: BodyErrorCode) => (error: unknown): boolean => error instanceof BodyError && error.code === code;
 const click = (x: number, y: number, more: Partial<Extract<Deed, { do: 'click' }>> = {}): Deed => ({ do: 'click', at: { x, y }, button: 'left', count: 1, mods: [], ...more });
+
+/** What a program says about its parts, and how long it thinks about each question. */
+let parts: Map<number, Array<Partial<RawElement> & { name: string }>>;
+let thinks: number;
+/** Plays the reader thread, which needs the real Windows. */
+function giveReader(): void {
+  parts = new Map();
+  thinks = 1;
+  const inside = hands as unknown as { reader: { postMessage(question: ReaderQuestion): void }; readerCalls: Map<number, { resolve(value: unknown): void }> };
+  const whole = (window: number): RawElement[] => (parts.get(window) ?? []).map((part) => ({
+    type: 50000, value: '', left: 0, top: 0, right: 100, bottom: 40, enabled: true, focused: false, focusable: true, secret: false, offscreen: false,
+    pid: 1000 + window, className: '', toggled: null, selected: null, unfolded: null, position: null, scrolled: null, ...part,
+  }));
+  inside.reader = {
+    postMessage({ id, call }) {
+      const value = call.call === 'elements' ? { list: whole(call.window), complete: true }
+        : call.call === 'focused' ? whole(win.front).find(({ focused }) => focused) ?? null
+          : whole(win.at(call.x, call.y)).find(({ left, top, right, bottom }) => call.x >= left && call.x < right && call.y >= top && call.y < bottom) ?? null;
+      setTimeout(() => inside.readerCalls.get(id)?.resolve(value), thinks);
+    },
+  };
+}
+
+describe('what a program says about itself', () => {
+  beforeEach(giveReader);
+
+  test('nothing, and no answer in time, are two things', async () => {
+    const { focus, late } = await hands.front();
+    assert.deepEqual([focus, late, await hands.under({ x: 0.5, y: 0.5 })], [null, undefined, null]);
+    thinks = 200;
+    assert.deepEqual([(await hands.front(20)).late, await hands.under({ x: 0.5, y: 0.5 }, 20)], [true, undefined]);
+    parts.set(editor, [{ name: 'Password', secret: true, focused: true }]);
+    assert.equal((await hands.front(2000)).focus?.name, 'Password');
+  });
+
+  test('is asked of the window that will be pressed, not of the one in front', async () => {
+    const notes = win.open({ app: 'notes.exe', box: [0, 0, 900, 1080], title: 'Notes' });
+    win.front = editor;
+    parts.set(editor, [{ name: 'Print' }]).set(notes, [{ name: 'Delete all' }]);
+    assert.deepEqual(hands.behind({ x: 0.1, y: 0.5 }), { app: 'notes.exe', title: 'Notes', window: notes, elevated: false });
+    const { app, elements } = await hands.read(500, true, { x: 0.1, y: 0.5 });
+    assert.deepEqual([app, elements.map(({ name }) => name)], ['notes.exe', ['Delete all']]);
+    // The window in front, and its menus and dialogs, need no second question.
+    assert.equal(hands.behind({ x: 0.9, y: 0.5 }), null);
+    win.open({ app: 'editor.exe', box: [0, 0, 900, 1080], owner: editor });
+    win.front = editor;
+    assert.equal(hands.behind({ x: 0.1, y: 0.5 }), null);
+  });
+
+  test('a hidden app says nothing at all', async () => {
+    const bank = win.open({ app: 'bank.exe', box: [0, 0, 900, 1080], title: 'Your 1200 dollars' });
+    parts.set(bank, [{ name: 'Transfer', focused: true }]);
+    hands.hidden = new Set(['bank.exe']);
+    const { title, focus } = await hands.front();
+    assert.deepEqual([title, focus, await hands.under({ x: 0.01, y: 0.01 })], ['', null, null]);
+    win.front = editor;
+    assert.equal(hands.behind({ x: 0.1, y: 0.5 })!.title, '');
+    assert.deepEqual((await hands.read(500, true, { x: 0.1, y: 0.5 })).elements, []);
+  });
+});
 
 describe('typing', () => {
   test('letters of any language and line breaks go to the window in front', async () => {
@@ -103,6 +165,14 @@ describe('pressing', () => {
     assert.deepEqual(win.log, []);
   });
 
+  test('the small picture of a hidden app in a view of all windows opens nothing', async () => {
+    win.open({ app: 'bank.exe', box: [0, 0, 400, 400] });
+    win.open({ app: 'explorer.exe', box: [0, 0, 1920, 1080], className: 'XamlExplorerHostIslandWindow' });
+    hands.hidden = new Set(['bank.exe']);
+    await assert.rejects(hands.act(click(0.5, 0.5)), refusal('covered'));
+    assert.deepEqual(win.log, []);
+  });
+
   test('hidden apps, our own windows and those of the administrator are left alone', async () => {
     const bank = win.open({ app: 'bank.exe', box: [0, 0, 400, 400] });
     const ours = win.open({ app: 'opendive.exe', box: [400, 0, 800, 400] });
@@ -128,6 +198,13 @@ describe('letting go', () => {
     assert.deepEqual(win.log, ['left down on editor.exe at 480,540', 'left up on editor.exe at 480,540']);
   });
 
+  test('nothing is dropped on a program that came to that place in the middle of it', async () => {
+    win.open({ app: 'mail.exe', box: [960, 0, 1920, 1080] });
+    after(8, () => win.open({ app: 'chat.exe', box: [1200, 300, 1700, 800] }));
+    await assert.rejects(hands.act(drag), refusal('blocked'));
+    assert.deepEqual(win.log, ['left down on editor.exe at 480,540', 'left up on editor.exe at 480,540']);
+  });
+
   test('a button that Windows did not take back in time comes up later', async () => {
     after(4, () => { win.accepts = false; });
     await assert.rejects(hands.act(drag), refusal('blocked'));
@@ -141,6 +218,31 @@ describe('letting go', () => {
     after(1, takeOver);
     await assert.rejects(hands.act({ do: 'press', keys: ['ctrl', 'a'] }), refusal('paused'));
     assert.deepEqual(win.log, ['ctrl down', 'ctrl up']);
+  });
+});
+
+describe('going on duty', () => {
+  /** As the guard does it: first the wish is heard, then something becomes of it. */
+  const guard = (becomes: () => void): void => {
+    const { wish } = hands as unknown as { wish: number };
+    Atomics.store(shared, SHARED.wish, wish | 1);
+    becomes();
+  };
+
+  test('is over when the guard says so', async () => {
+    Atomics.store(shared, SHARED.armed, 0);
+    const start = hands.arm(true);
+    guard(() => Atomics.store(shared, SHARED.armed, 1));
+    await start;
+  });
+
+  test('waits, when the person calls it off, for the word about what they did', async () => {
+    Atomics.store(shared, SHARED.armed, 0);
+    const start = hands.arm(true);
+    const at = performance.now();
+    guard(takeOver);
+    await assert.rejects(start, refusal('paused'));
+    assert.ok(performance.now() - at >= 15, 'the reason comes by another way and is a little slower');
   });
 });
 
@@ -176,6 +278,14 @@ describe('who gets the keyboard back', () => {
     assert.equal(own.frontHandle(), editor);
     win.front = ours;
     assert.equal(own.frontHandle(), editor);
+  });
+
+  test('not a window that is pinned over the one the person works in', () => {
+    const chat = win.open({ app: 'chat.exe', box: [1500, 0, 1920, 600], pinned: true });
+    win.open({ app: 'explorer.exe', box: [0, 1040, 1920, 1080], className: 'Shell_TrayWnd' });
+    assert.equal(hands.frontHandle(), editor);
+    win.order = win.order.filter((window) => window !== editor);
+    assert.equal(hands.frontHandle(), chat, 'unless there is no other');
   });
 
   test('the desktop, when the person was there', () => {

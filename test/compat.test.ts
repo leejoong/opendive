@@ -225,8 +225,8 @@ describe('a server that does not take everything', () => {
   });
 
   test('may say with a number of its own what went wrong', async () => {
-    for (const [number, code] of [[2049, 'key'], [2056, 'quota'], [1026, 'refused'], [2022, 'model'], [1002, 'busy']] as const) {
-      service.rule = () => complaint(200, { base_resp: { status_code: number, status_msg: 'see our page' } });
+    for (const [number, code, words] of [[2049, 'key', ''], [2056, 'quota', ''], [1026, 'refused', ''], [2022, 'model', 'model is not exist'], [1002, 'busy', '']] as const) {
+      service.rule = () => complaint(200, { base_resp: { status_code: number, status_msg: words || 'see our page' } });
       assert.equal((await failure(answer({ service: 'minimax' }))).code, code, String(number));
     }
   });
@@ -401,12 +401,12 @@ describe('a model on this computer', () => {
   test('is loaded once, however often somebody begins to speak, and the question waits for it', async () => {
     const loaded = Promise.withResolvers<void>();
     service.rule = async ({ path }) => {
-      if (path === '/api/v1/models') return complaint(200, { models: [{ key: 'm', loaded_instances: [] }] });
+      if (path === '/api/v1/models') return complaint(200, { models: [{ key: 'some-model', loaded_instances: [] }] });
       if (path === '/api/v1/models/load') { await loaded.promise; return complaint(200, {}); }
       return say('look\n');
     };
     const here = { service: 'lmstudio', baseUrl: `${service.url}/v1` };
-    const loads = [warm(here.service, here.baseUrl), warm(here.service, here.baseUrl)];
+    const loads = [warm(here.service, here.baseUrl, 'some-model'), warm(here.service, here.baseUrl, 'some-model')];
     const words = answer(here);
     while (service.asked.length < 2) await new Promise((later) => { setTimeout(later, 5); });
     await new Promise((later) => { setTimeout(later, 50); });
@@ -415,6 +415,24 @@ describe('a model on this computer', () => {
     await Promise.all(loads);
     assert.equal((await words).text, 'look\n');
     assert.equal(service.asked.length, 3);
+  });
+
+  test('that breaks down over a question is not asked all evening', async () => {
+    service.rule = () => ({ headers: { 'content-type': 'application/x-ndjson' }, parts: ['{"error":"the runner has stopped"}\n'] });
+    const broken = await failure(answer({ service: 'ollama', baseUrl: service.url }));
+    assert.deepEqual([broken.code, broken.passing], ['busy', false]);
+    assert.match(broken.message, /broke down: the runner has stopped/);
+    // One that has too much to do will answer later, and a service in the cloud gets repaired.
+    service.rule = () => complaint(503, { error: 'server busy, please try again' });
+    assert.equal((await failure(answer({ service: 'ollama', baseUrl: service.url }))).passing, true);
+    service.rule = () => complaint(500, { error: { message: 'Oh.' } });
+    assert.equal((await failure(answer({ service: 'openrouter' }))).passing, true);
+  });
+
+  test('is only told to be started with more room when somebody can do that', async () => {
+    service.rule = () => complaint(400, { error: 'the request exceeds the available context size, try increasing it' });
+    assert.match((await failure(answer())).message, /Start it with a context of at least 16,384 tokens/);
+    assert.match((await failure(answer({ service: 'ollama', baseUrl: service.url }))).message, /more text on this screen than the model can read/);
   });
 
   test('that cannot be loaded is no trouble yet', async () => {
@@ -578,6 +596,42 @@ describe('trying a model out', () => {
   test('that takes no pictures: it gets the list', async () => {
     const result = await trial({ refusesPictures: true });
     assert.deepEqual([result.sees, result.blind, result.hits, result.tries], [false, 'takes-none', 2, 2]);
+  });
+
+  test('that only reads can be used, in whatever words it refuses a picture', async () => {
+    for (const [status, body] of [
+      [400, { error: { message: 'messages[1].content must be a string' } }], // Groq
+      [400, { error: { message: "Invalid type for 'messages[1].content': expected a string, but got an array instead." } }],
+      [500, { error: 'this model is missing data required for image input' }], // Ollama
+      [400, { error: { message: 'Bad Request' } }],
+      [500, { error: { message: 'Oh.' } }],
+    ] as const) {
+      const reader = model({});
+      service.rule = (asked) => (asked.body.includes('image_url') ? complaint(status, body) : reader(asked));
+      const said = JSON.stringify(body);
+      const result = await tryOut(setup({ sees: false }), new AbortController().signal);
+      assert.deepEqual([result.sees, result.blind, result.follows, result.hits], [false, 'takes-none', true, 2], said);
+      assert.deepEqual(result.quirks, {}, said);
+    }
+  });
+
+  test('that nobody can use says why, with a picture or without', async () => {
+    for (const [status, code] of [[401, 'key'], [402, 'quota'], [404, 'model']] as const) {
+      service.rule = () => complaint(status, { error: { message: 'no such model, key or money' } });
+      assert.equal((await failure(tryOut(setup({ sees: false }), new AbortController().signal))).code, code);
+    }
+  });
+
+  test('does not keep what was only guessed during a passing trouble', async () => {
+    const mind = model({});
+    let isOver = false;
+    service.rule = (asked) => {
+      if (isOver) return mind(asked);
+      isOver = true;
+      return complaint(400, { error: { message: 'Bad Request' } });
+    };
+    const { quirks, hits } = await tryOut(setup(), new AbortController().signal);
+    assert.deepEqual([quirks, hits], [{}, 2]);
   });
 
   test('that is said to only read: it gets one chance to show that it sees', async () => {

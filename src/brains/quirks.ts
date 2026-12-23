@@ -65,7 +65,7 @@ const refuses = new RegExp(
 
 /** Every error comes in an envelope. It has a number, a "message" or a "detail", and is an "invalid_request", whatever it is about. */
 const letterIn = (complaint: string): string => complaint
-  .replace(/\\?"\w*(code|status)\\?"\s*:\s*\\?"?\d+/g, ' ')
+  .replace(/\\?"\w*(code|status)\\?"\s*:\s*\\?"?\d+|\bcode\b\W{0,4}\d{3}\b/gi, ' ')
   .replace(/\\?"(errors?|message|msg|details?|type|code|status|reason|title)\\?"\s*:/g, ' ')
   .replace(/invalid_(request(_error)?|argument)/gi, ' ');
 
@@ -73,7 +73,8 @@ const letterIn = (complaint: string): string => complaint
 export function refusesPictures(complaint: string, fields: readonly string[] = []): boolean {
   const letter = letterIn(complaint);
   if (fields.some((name) => mentions(letter, name))) return false;
-  if (/at most 0 image|only '?text'? content|text-only messages/i.test(letter)) return true;
+  // Where a picture goes along, the content is a list. Whoever wants a string there only reads.
+  if (/at most 0 image|only '?text'? content|text-only messages|\bcontent\b.{0,60}(be a (valid )?string|expected a string)|missing data required for image/i.test(letter)) return true;
   return /image|picture|vision|visual|multi-?\s?modal|media/i.test(letter)
     && (refuses.test(letter) || /no endpoints|text[- ]only|not (a |an )?(vision|multi|image)|requires? (a |an )?(vision|multi)|does not have|expected `?text/i.test(letter))
     // This is about the size, the form or the place of the picture. Without pictures nothing would get better.

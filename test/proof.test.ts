@@ -136,6 +136,15 @@ describe('what a step showed', () => {
     assert.match(proof.detail, /did not arrive as written; the field holds "Hello"/);
   });
 
+  test('a text that stood there before is no proof that it was written now', async () => {
+    body.things = [{ role: 'edit', name: 'City', x: 0.5, y: 0.2, value: 'Lisbon', beforeCaret: 'Lisbon' }];
+    body.focus = body.things[0]!;
+    const proof = await after({ do: 'type', text: 'Lisbon' }, () => {});
+    assert.deepEqual([proof.level, proof.detail], ['reacted', 'the field holds "Lisbon", as it did before']);
+    const added = await after({ do: 'type', text: 'Lisbon' }, () => { body.focus!.value = body.focus!.beforeCaret = 'LisbonLisbon'; });
+    assert.equal(added.level, 'shown');
+  });
+
   test('Enter at the end of a message empties the field, as it should', async () => {
     body.things = [{ role: 'edit', name: 'Message', x: 0.5, y: 0.8, beforeCaret: 'Hel', value: 'Hel' }];
     body.focus = body.things[0]!;

@@ -127,9 +127,9 @@ test('an end nobody wished for says why, and where to go from here', () => {
 });
 
 test('waiting for a service says for how long', () => {
-  assert.equal(en.retry('busy', 1), 'The service is busy. I will try again in 1 second.');
+  assert.equal(en.retry('busy', 1), 'The service cannot answer right now. I will try again in 1 second.');
   assert.equal(en.retry('network', 4.2), 'The service cannot be reached. I will try again in 4 seconds.');
-  assert.equal(ko.retry('busy', 0.3), '서비스가 바빠요. 1초 뒤에 다시 해 볼게요.');
+  assert.equal(ko.retry('busy', 0.3), '지금은 서비스가 대답하지 못해요. 1초 뒤에 다시 해 볼게요.');
 });
 
 test('trouble with the microphone and the words has a reason', () => {

@@ -15,6 +15,8 @@ export interface FakeWindow {
   owner?: number;
   /** One does not get there with Alt+Tab. */
   aside?: boolean;
+  /** Stays over all others. */
+  pinned?: boolean;
 }
 
 const SCREEN = { width: 1920, height: 1080 };
@@ -160,7 +162,7 @@ export function GetTokenInformation(token: bigint, _what: number, to: Buffer): n
 export const MapVirtualKeyW = nothing;
 export const SetProcessDpiAwarenessContext = nothing;
 export const FindWindowExW = nothing;
-export const GetWindowLongW = (handle: number): number => (win.all.get(handle)?.aside ? 0x80 : 0);
+export const GetWindowLongW = (handle: number): number => (win.all.get(handle)?.aside ? 0x80 : 0) | (win.all.get(handle)?.pinned ? 0x8 : 0);
 export const IsIconic = nothing;
 export const CreateWindowExW = nothing;
 export const GetMessageW = nothing;

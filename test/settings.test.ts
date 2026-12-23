@@ -1,0 +1,157 @@
+/** The app's side of the settings: which key goes where, and what gets into use. */
+
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { after, afterEach, before, beforeEach, describe, test } from 'node:test';
+import type { Draft, FromSettings, ToSettings } from '../src/app/settings.ts';
+import { Store, type Settings } from '../src/app/store.ts';
+import { pages, takeItsPlace, visited, type FakePage } from './support/electron.ts';
+import { complaint, FakeService, type Asked, type Reply } from './support/service.ts';
+
+takeItsPlace();
+const { SettingsWindow } = await import('../src/app/settings.ts');
+const { keyFor } = await import('../src/app/keys.ts');
+const { SERVICES } = await import('../src/brains/index.ts');
+
+const defaults: Settings = { language: 'en', brain: null, ears: null, talk: ['ctrl', 'alt', 'space'], pace: 'normal', hidden: [], speak: false };
+const service = new FakeService();
+const other = new FakeService();
+let folder: string;
+let canLock: boolean;
+let store: Store;
+let window: InstanceType<typeof SettingsWindow>;
+let page: FakePage;
+let troubles: unknown[];
+
+before(() => Promise.all([service.start(), other.start()]));
+after(() => { service.stop(); other.stop(); });
+beforeEach(async () => {
+  folder = mkdtempSync(path.join(tmpdir(), 'opendive-settings-'));
+  for (const one of [service, other]) Object.assign(one, { asked: [], replies: [], rule: null });
+  canLock = true;
+  troubles = [];
+  store = new Store(folder, { isEncryptionAvailable: () => canLock, encryptString: (text) => Buffer.from(text), decryptString: String }, defaults);
+  window = new SettingsWindow(store, { language: 'en', openApps: async () => ['editor.exe'], apply: async () => true, practise: () => {}, trouble: (error) => troubles.push(error) });
+  await window.open();
+  page = pages.at(-1)!;
+});
+afterEach(() => {
+  delete process.env.VLLM_API_KEY;
+  rmSync(folder, { recursive: true });
+});
+
+type Sent<Kind extends ToSettings['do']> = Extract<ToSettings, { do: Kind }>;
+/** Says something in the name of the page and waits for the answer of this kind. */
+function ask<Kind extends ToSettings['do']>(message: FromSettings, kind: Kind): Promise<Sent<Kind>> {
+  return new Promise((resolve) => {
+    page.onSent = (answer: ToSettings) => { if (answer.do === kind) resolve(answer as Sent<Kind>); };
+    page.say(message);
+  });
+}
+const settle = (): Promise<void> => new Promise((resolve) => { setTimeout(resolve, 60); });
+
+const models = (...ids: string[]): Reply => complaint(200, { data: ids.map((id) => ({ id })) });
+const vllm = SERVICES.find(({ id }) => id === 'vllm')!;
+const at = (server: FakeService, model = 'm'): Draft => ({ service: 'vllm', model, baseUrl: `${server.url}/v1` });
+const keysSeen = (server: FakeService): unknown[] => server.asked.map(({ headers }) => headers.authorization);
+
+describe('a key', () => {
+  test('that was typed in for one server never goes to another', async () => {
+    service.rule = other.rule = () => models('m');
+    await ask({ do: 'key', ...at(service), key: ' secret-of-the-first ' }, 'show');
+    await ask({ do: 'models', ...at(service) }, 'models');
+    await ask({ do: 'models', ...at(other) }, 'models');
+    assert.deepEqual([keysSeen(service), keysSeen(other)], [['Bearer secret-of-the-first'], [undefined]]);
+  });
+
+  test('out of the environment only goes to a new address when the person presses the button', async () => {
+    process.env.VLLM_API_KEY = 'secret-of-the-house';
+    service.rule = ({ headers }: Asked) => (headers.authorization ? models('m') : complaint(401, { error: 'who are you?' }));
+    // The address was typed and the field left. That it wants a key is no news, and nobody has refused one.
+    page.say({ do: 'models', ...at(service) });
+    await settle();
+    assert.deepEqual(keysSeen(service), [undefined]);
+    assert.equal(page.sent.some(({ do: kind }) => kind === 'models'), false);
+
+    await ask({ do: 'check', about: at(service) }, 'checked');
+    assert.equal(keysSeen(service).at(-1), 'Bearer secret-of-the-house');
+  });
+
+  test('out of the environment goes to the usual address, and to the one in use', async () => {
+    process.env.VLLM_API_KEY = 'secret-of-the-house';
+    assert.equal(keyFor(store, vllm), 'secret-of-the-house');
+    service.rule = () => models('m');
+    store.change({ brain: at(service) });
+    await ask({ do: 'models', ...at(service) }, 'models');
+    assert.deepEqual(keysSeen(service), ['Bearer secret-of-the-house']);
+  });
+
+  test('that was refused is a problem', async () => {
+    service.rule = () => complaint(401, { error: 'not this one' });
+    await ask({ do: 'key', ...at(service), key: 'wrong' }, 'show');
+    assert.equal((await ask({ do: 'models', ...at(service) }, 'models')).problem?.code, 'key');
+  });
+
+  test('is not taken where it could not be locked away', async () => {
+    canLock = false;
+    const { view } = await ask({ do: 'key', ...at(service), key: 'secret' }, 'show');
+    assert.equal(view.canKeepKeys, false);
+    assert.deepEqual([store.kept, troubles], [[], []]);
+  });
+
+  test('has a page where one gets it, which the browser of the person opens', async () => {
+    page.say({ do: 'key-page', service: 'openai' });
+    page.say({ do: 'key-page', service: 'https://somewhere-else.example' });
+    await settle();
+    assert.deepEqual(visited, [SERVICES.find(({ id }) => id === 'openai')!.keyPage]);
+  });
+});
+
+describe('a model', () => {
+  /** Answers every test with the same words, so that it passes none of them. */
+  const parrot = ({ path: way }: Asked): Reply => (way.endsWith('/models') ? models('weak', 'strong')
+    : { parts: ['data: {"choices":[{"delta":{"content":"wait 1\\n"},"finish_reason":"stop"}]}\n\n', 'data: [DONE]\n\n'] });
+
+  test('that did not pass is only used when the person says so, and only that one', async () => {
+    service.rule = parrot;
+    const { result } = await ask({ do: 'check', about: at(service, 'weak') }, 'checked');
+    assert.equal(result?.hits, 0);
+    assert.equal(store.settings.brain, null);
+    // Another name was typed meanwhile.
+    await ask({ do: 'use-anyway', about: at(service, 'strong') }, 'show');
+    assert.equal(store.settings.brain, null);
+    await ask({ do: 'use-anyway', about: at(service, 'weak') }, 'show');
+    assert.equal((store.settings as Settings).brain?.model, 'weak');
+  });
+
+  test('whose test was called off does not get into use', async () => {
+    let begun = (): void => {};
+    const started = new Promise<void>((resolve) => { begun = resolve; });
+    service.rule = (asked) => { if (!asked.path.endsWith('/models')) begun(); return { parts: [300, ...parrot(asked).parts] }; };
+    page.say({ do: 'check', about: at(service) });
+    await started;
+    page.say({ do: 'leave-check' });
+    await settle();
+    await ask({ do: 'use-anyway', about: at(service) }, 'show');
+    assert.equal(store.settings.brain, null);
+    assert.equal(page.sent.some(({ do: kind }) => kind === 'checked'), false);
+  });
+
+  test('of a program that has none yet is an empty list and no problem', async () => {
+    service.rule = () => complaint(200, { models: [] });
+    const { models: list, problem } = await ask({ do: 'models', service: 'ollama', baseUrl: service.url }, 'models');
+    assert.deepEqual([list, problem], [[], null]);
+  });
+});
+
+test('pictures of the screen are to be without the settings, but the practice desk shows everything', async () => {
+  window.unseen = true;
+  assert.equal(page.window.log.at(-1), 'left out of pictures');
+  page.window.close();
+  await window.open();
+  assert.deepEqual(pages.at(-1)!.window.log, ['show', 'left out of pictures']);
+  window.unseen = false;
+  assert.equal(pages.at(-1)!.window.log.at(-1), 'may be in pictures');
+});

@@ -78,7 +78,7 @@ const en = {
     key: 'The service did not accept the key.',
     quota: 'The account has no credit left, or has reached its limit.',
     model: 'The service does not have this model.',
-    busy: 'The service is busy.',
+    busy: 'The service cannot answer right now.',
     network: 'The service cannot be reached.',
     refused: 'The service declined to answer.',
     request: 'The service did not understand the question.',
@@ -189,7 +189,7 @@ const ko: typeof en = {
     key: '서비스가 키를 받아 주지 않았어요.',
     quota: '계정에 남은 금액이 없거나 한도에 닿았어요.',
     model: '이 서비스에는 그런 모델이 없어요.',
-    busy: '서비스가 바빠요.',
+    busy: '지금은 서비스가 대답하지 못해요.',
     network: '서비스에 연결할 수 없어요.',
     refused: '서비스가 답하지 않겠다고 했어요.',
     request: '서비스가 질문을 알아듣지 못했어요.',
@@ -298,6 +298,8 @@ export function texts(language: Language) {
     },
     tray: t.tray,
     approval: (reason: Reason) => ({ question: t.questions[reason], no: t.no, yes: t.yes }),
+    /** What is the matter with the service. */
+    problem: (code: ServiceErrorCode) => t.problems[code],
     retry: (code: ServiceErrorCode, seconds: number) => `${t.problems[code]} ${t.again(Math.max(1, Math.round(seconds)))}`,
 
     /** "Clicking “Save”". What the program calls a thing counts more than what the model calls it. */

@@ -9,6 +9,7 @@ import {
 import { originOf } from '../core/addresses.ts';
 import { ServiceError, type Language, type ServiceErrorCode } from '../core/types.ts';
 import { EARS } from '../ears/index.ts';
+import { keyFor, keyName, keyUnasked, variableOf, type Keyed } from './keys.ts';
 import { openPage, type Page } from './page.ts';
 import type { ChosenBrain, Settings, Store } from './store.ts';
 
@@ -78,19 +79,6 @@ export interface SettingsHost {
   /** Something went wrong that the page has no place for. */
   trouble(error: unknown): void;
 }
-
-type Keyed = Pick<ServiceInfo, 'id' | 'baseUrl' | 'ownAddress' | 'variables'>;
-
-/** Another address is another server. It never gets the key that was typed in for the one before. */
-const keyName = ({ id, baseUrl, ownAddress }: Keyed, address: string): string => (ownAddress ? `${id} ${originOf(address || baseUrl)}` : id);
-
-/** The key the person typed in, or else the one in the usual environment variable. */
-export function keyFor(store: Store, service: Keyed, address = ''): string {
-  const variable = variableOf(service);
-  return store.key(keyName(service, address)) || (variable ? process.env[variable]! : '');
-}
-
-const variableOf = ({ variables }: Keyed): string | undefined => variables.find((name) => process.env[name]);
 
 export class SettingsWindow {
   private readonly store: Store;
@@ -171,10 +159,14 @@ export class SettingsWindow {
       }
       case 'models': {
         const { service, baseUrl } = message;
+        const setup = this.setup({ service, model: '', baseUrl }, keyUnasked);
         try {
-          this.page?.send({ do: 'models', service, baseUrl, models: await this.list(this.setup({ service, model: '', baseUrl })), problem: null });
+          this.page?.send({ do: 'models', service, baseUrl, models: await this.list(setup), problem: null });
         } catch (error) {
-          this.page?.send({ do: 'models', service, baseUrl, models: [], problem: problemOf(error) });
+          const problem = problemOf(error);
+          // It got no key, although there is one. Whether it takes that one shows when the person presses the button.
+          if (problem.code === 'key' && setup.key === '') return;
+          this.page?.send({ do: 'models', service, baseUrl, models: [], problem });
         }
         return;
       }
@@ -187,9 +179,9 @@ export class SettingsWindow {
     }
   }
 
-  private setup({ service: id, model, baseUrl }: Draft): BrainSetup {
+  private setup({ service: id, model, baseUrl }: Draft, key: typeof keyUnasked): BrainSetup {
     const service = SERVICES.find((one) => one.id === id)!;
-    return { service: id, model, key: keyFor(this.store, service, baseUrl), ...(baseUrl && baseUrl !== service.baseUrl ? { baseUrl } : {}) };
+    return { service: id, model, key: key(this.store, service, baseUrl), ...(baseUrl && baseUrl !== service.baseUrl ? { baseUrl } : {}) };
   }
 
   private async list(setup: BrainSetup): Promise<ModelInfo[]> {
@@ -205,7 +197,7 @@ export class SettingsWindow {
     const checking = new AbortController();
     this.checking = checking;
     this.doubtful = null;
-    const { key, ...setup } = this.setup(about);
+    const { key, ...setup } = this.setup(about, keyFor);
     try {
       const models = this.lists.get(`${setup.service} ${setup.baseUrl ?? ''}`) ?? await this.list({ ...setup, key }).catch(() => []);
       const told = models.find(({ id }) => id === setup.model);

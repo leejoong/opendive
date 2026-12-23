@@ -9,7 +9,7 @@
 import { aim } from '../core/aim.ts';
 import { buildTurn, type Entry } from '../core/prompt.ts';
 import { ScriptReader } from '../core/script.ts';
-import type { Brain, Element, Frame, Measure, Picture, Scene, Spot, Step, Turn } from '../core/types.ts';
+import { ServiceError, type Brain, type Element, type Frame, type Measure, type Picture, type Scene, type Spot, type Step, type Turn } from '../core/types.ts';
 import { makeBrain } from './brain.ts';
 import { familyOf } from './families.ts';
 import { NoPictures } from './http.ts';
@@ -38,10 +38,18 @@ export interface TryOut {
 export async function tryOut(setup: BrainSetup, signal: AbortSignal): Promise<TryOut> {
   const family = familyOf(setup.model);
   let quirks = setup.quirks ?? {};
+  /** What the server has named itself. A guess helps through this test, but the cause may have been a passing one. */
+  let certain = quirks;
+  let hasGuessed = false;
+  const learned = (lessons: Quirks, isGuess: boolean): void => {
+    quirks = lessons;
+    hasGuessed ||= isGuess;
+    if (!hasGuessed) certain = lessons;
+  };
   let firstWordMs: number | null = null;
   await makeBrain(setup).warm?.(signal);
   const ask = async (test: Question, sees: boolean, measure: Measure): Promise<string> => {
-    const brain = makeBrain({ ...setup, sees, measure, quirks }, { learned: (lessons) => { quirks = lessons; } });
+    const brain = makeBrain({ ...setup, sees, measure, quirks }, { learned });
     const answer = await listen(brain, test.turn(sees ? measure : null), signal);
     firstWordMs = answer.firstWordMs;
     return answer.text;
@@ -81,11 +89,12 @@ export async function tryOut(setup: BrainSetup, signal: AbortSignal): Promise<Tr
     const measure = better();
     if (record[measure].hits > 0) {
       const hasty = await isHasty(measure);
-      return { sees: true, blind: null, measure, follows, hasty, ...record[measure], firstWordMs, quirks };
+      return { sees: true, blind: null, measure, follows, hasty, ...record[measure], firstWordMs, quirks: certain };
     }
     if (!onlyReads) blind = 'misses';
   } catch (error) {
-    if (!(error instanceof NoPictures)) throw error;
+    // Everybody refuses a picture in words of their own. When something else is the matter, the next question shows it.
+    if (!(error instanceof NoPictures || (onlyReads && error instanceof ServiceError))) throw error;
   }
 
   // It cannot look, or looks past everything. Then the names on the screen are the better guide.
@@ -97,7 +106,7 @@ export async function tryOut(setup: BrainSetup, signal: AbortSignal): Promise<Tr
     if (test.passes(steps)) hits++;
   }
   const hasty = follows && await isHasty(first);
-  return { sees: false, blind, measure: first, follows, hasty, hits, tries: LIST_TESTS.length, firstWordMs, quirks };
+  return { sees: false, blind, measure: first, follows, hasty, hits, tries: LIST_TESTS.length, firstWordMs, quirks: certain };
 }
 
 /** Enough for a few steps. Whoever writes more has lost the thread. */

@@ -5,12 +5,14 @@ import type { Draft, FromSettings, Problem, ServiceView, SettingsView, ToSetting
 import type { Settings } from '../../app/store.ts';
 import type { ModelInfo, TryOut } from '../../brains/index.ts';
 import { isNear, originOf, staysHere, withProtocol } from '../../core/addresses.ts';
+import { texts } from '../../core/i18n.ts';
 import { keyName, MODIFIERS, readable } from '../../core/keys.ts';
 import { WORDS } from './words.ts';
 
 const bridge = (window as unknown as { bridge: Bridge<ToSettings, FromSettings> }).bridge;
 const language = new URLSearchParams(location.search).get('language') === 'ko' ? 'ko' : 'en';
 const w = WORDS[language];
+const t = texts(language);
 const root = document.querySelector<HTMLElement>('#settings')!;
 document.documentElement.lang = language;
 
@@ -126,7 +128,9 @@ function keyRow(service: ServiceView, address: () => string): DocumentFragment {
     bridge.send({ do: 'key', service: service.id, baseUrl: address(), key });
     if (service.id !== draft.service) return;
     setDraft({});
-    sendForModels();
+    // What it said with the other key is no longer true. Without any it says nothing.
+    lists.delete(placeOf(draft));
+    if (key !== '') sendForModels();
   };
   field.addEventListener('change', () => {
     const key = field.value.trim();
@@ -157,7 +161,7 @@ function fillModels(): void {
   }));
   document.getElementById('who-sees')!.textContent = whoSees(service);
   const isEmpty = service.group === 'here' && list !== undefined && list.models.length === 0;
-  document.getElementById('model-hint')!.textContent = list?.problem ? w.problems[list.problem.code] : isEmpty ? w.noneYet(service.name) : '';
+  document.getElementById('model-hint')!.textContent = list?.problem ? t.problem(list.problem.code) : isEmpty ? w.noneYet(service.name) : '';
 }
 
 function modelField(service: ServiceView): HTMLElement {
@@ -242,7 +246,7 @@ function knots(): HTMLLIElement[] {
   const knot = (level: string, text: string, more = ''): HTMLLIElement => make('li', { className: level }, text, more !== '' && make('small', { textContent: more }));
   if (check === null) return [];
   if (check === 'running') return [knot('running', w.checking)];
-  if (check.problem) return [knot('failed', w.problems[check.problem.code], check.problem.words)];
+  if (check.problem) return [knot('failed', t.problem(check.problem.code), check.problem.words)];
   const { firstWordMs, follows, blind, hits, tries, hasty }: TryOut = check.result!;
   const list = [
     knot('shown', w.result.answers, firstWordMs === null ? '' : w.result.firstWord((firstWordMs / 1000).toFixed(1))),

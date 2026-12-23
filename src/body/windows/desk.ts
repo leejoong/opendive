@@ -131,6 +131,9 @@ export function isPlaceToWork(window: number): boolean {
   return ((GetWindowLongW(window, GWL_EXSTYLE) as number) & (WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE)) === 0;
 }
 
+/** Pinned over all others. In the order of windows it comes first, wherever the person works. */
+export const isPinned = (window: number): boolean => ((GetWindowLongW(window, GWL_EXSTYLE) as number) & WS_EX_TOPMOST) !== 0;
+
 export function describeWindow(window: number): DeskWindow | null {
   if (DwmGetWindowAttribute(window, DWMWA_EXTENDED_FRAME_BOUNDS, rect, 16) !== 0) return null;
   const [left, top, right, bottom] = [0, 4, 8, 12].map((at) => rect.readInt32LE(at)) as [number, number, number, number];

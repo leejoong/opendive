@@ -1,7 +1,5 @@
 /** What the settings page says. */
 
-import type { ServiceErrorCode } from '../../core/types.ts';
-
 const en = {
   model: 'Model',
   intro: 'OpenDive sees and thinks with the help of an AI model. Which one should it use?',
@@ -49,15 +47,6 @@ const en = {
     hasty: 'It calls things done too early',
     looksAgain: 'So OpenDive takes a second look before it tells you that something is done.',
   },
-  problems: {
-    key: 'The service did not accept the key.',
-    quota: 'The account has no credit left, or has reached its limit.',
-    model: 'The service does not have this model.',
-    busy: 'The service is busy. Try again in a moment.',
-    network: 'The service cannot be reached.',
-    refused: 'The service declined to answer.',
-    request: 'The service did not understand the question.',
-  } satisfies Record<ServiceErrorCode, string>,
   talking: 'Talking',
   hearing: 'Speech to text',
   off: 'Off',
@@ -126,15 +115,6 @@ const ko: Words = {
     tries: (hits, tries) => `${tries}번 중 ${hits}번`,
     hasty: '아직 안 된 일을 다 됐다고 할 때가 있어요',
     looksAgain: '그래서 다 됐다고 알리기 전에 OpenDive가 화면을 한 번 더 확인해요.',
-  },
-  problems: {
-    key: '서비스가 키를 받아 주지 않았어요.',
-    quota: '계정에 남은 금액이 없거나 한도에 닿았어요.',
-    model: '이 서비스에는 그런 모델이 없어요.',
-    busy: '서비스가 바빠요. 잠시 뒤에 다시 해 보세요.',
-    network: '서비스에 연결할 수 없어요.',
-    refused: '서비스가 답하지 않겠다고 했어요.',
-    request: '서비스가 질문을 알아듣지 못했어요.',
   },
   talking: '말하기',
   hearing: '말 알아듣기',

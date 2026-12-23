@@ -163,6 +163,16 @@ describe('asking for something', () => {
     await until('the keyboard is given back', () => !stage.hasKeyboard);
   });
 
+  test('the icon brings the keyboard back to a field the person has left', async () => {
+    const conversation = begin([]);
+    conversation.askForKeyboard();
+    await until('the bar has the keyboard', () => stage.hasKeyboard);
+    stage.hasKeyboard = false; // a click into another program
+    conversation.askForKeyboard();
+    await until('the bar has it again', () => stage.hasKeyboard);
+    assert.equal(stage.views.length, 1, 'what was typed stays');
+  });
+
   test('held, the shortcut opens the microphone for as long as it is held', async () => {
     const conversation = begin(['done "It is Tuesday."\n']);
     await say(conversation, 'what day is it');
@@ -550,6 +560,16 @@ describe('afterwards', () => {
     assert.equal(stage.shows, 'message');
     await bad.fromBar({ do: 'close' });
     assert.equal(stage.shows, 'nothing');
+  });
+
+  test('news that nobody may miss stays too', async () => {
+    const conversation = begin([]);
+    conversation.tell('By the way.');
+    await clock.sleep(20_000);
+    assert.equal(stage.shows, 'nothing');
+    conversation.tell('The hands have ended.', { isLasting: true });
+    await clock.sleep(600_000);
+    assert.equal(stage.text, 'The hands have ended.');
   });
 
   test('it waits while the mouse rests on it', async () => {

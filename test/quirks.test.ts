@@ -102,6 +102,7 @@ describe('learning from complaints', () => {
     for (const said of [
       '{"error":{"code":400,"message":"max_tokens is too large"}}', '{"base_resp":{"status_code":2013,"status_msg":"invalid params, max_tokens"}}',
       '{"error":{"message":"max_tokens is too large","http_status_code":"400"}}',
+      `Error code: 400 - {'error': {'message': "'max_tokens' is too large", 'code': 400}}`, // a proxy written in Python
     ]) assert.deepEqual(learn(said, asked, {}), { without: ['max_tokens'] }, said);
   });
 
@@ -180,11 +181,13 @@ test('servers that take no pictures are recognised, and only they', () => {
     'my-model is not a multimodal model', 'At most 0 image(s) may be provided in one prompt.', "Model only supports text input; received unsupported content type 'image_url'.",
     'Model does not support images. Please use a model that does.', "Only 'text' content type is supported.", 'ripple: text-only messages required',
     'image or audio input requires a multimodal model', // Foundry Local
+    'messages[1].content must be a string', 'input content must be a string.', 'this model is missing data required for image input',
+    '{"detail":[{"type":"string_type","loc":["body","messages",1,"content"],"msg":"Input should be a valid string","input":[{"type":"text"}]}]}',
   ]) assert.equal(refusesPictures(said), true, said);
   for (const said of [
     'Image too large: 5.2 MB exceeds the maximum of 5 MB', 'Could not process image', 'Unsupported parameter: stream_options',
     'image dimensions exceed max allowed size: 8000 pixels', 'Invalid API key', 'Prompting with images is incompatible with system messages.',
-    'Invalid image detected at index 0', 'image URLs are not currently supported, please use base64 encoded data instead', 'image_url must be a data: URL',
+    'reasoning_effort: expected a string', 'Invalid image detected at index 0', 'image URLs are not currently supported, please use base64 encoded data instead', 'image_url must be a data: URL',
   ]) assert.equal(refusesPictures(said), false, said);
 });
 

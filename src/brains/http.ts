@@ -20,6 +20,8 @@ export interface Endpoint {
   /** What goes with every question, the key among it. */
   headers: Record<string, string>;
   model: string;
+  /** The question itself says how long the text may get, so nobody has to see to that. */
+  makesRoom: boolean;
 }
 
 export interface Question {
@@ -34,7 +36,7 @@ export interface Timing {
   first: number;
   /** How long the service may be silent after that. */
   silence: number;
-  /** The waits before the second and the third try. */
+  /** The waits before the second try and those after it. */
   pauses: number[];
 }
 
@@ -44,7 +46,7 @@ const CLOUD: Timing = { first: 30_000, silence: 30_000, pauses: [500, 1500] };
  * read the question, or only that it is still alive. Asking again would make
  * it start from the beginning.
  */
-const LOCAL: Timing = { first: 300_000, silence: 300_000, pauses: CLOUD.pauses };
+const LOCAL: Timing = { first: 300_000, silence: 300_000, pauses: [1000] };
 /** When a service asks for a longer wait, trying again is up to the caller. */
 const LONGEST_PAUSE = 5000;
 
@@ -75,6 +77,7 @@ export function endpoint(service: Reachable, setup: { key: string; model?: strin
     keyPage: service.keyPage,
     headers: { ...(key !== '' && (service.keyHeader ? { [service.keyHeader]: key } : { authorization: `Bearer ${key}` })), ...service.headers },
     model: setup.model?.trim() || (service.models[0]?.id ?? ''),
+    makesRoom: service.protocol === 'ollama',
   };
 }
 
@@ -150,6 +153,9 @@ export async function pauseOrThrow(error: unknown, tries: number, signal: AbortS
   if (!(error instanceof ServiceError) || !error.passing) throw error;
   const pause = timing.pauses[tries];
   const asked = (error.retryAfter ?? 0) * 1000;
+  if (pause === undefined && error instanceof Complaint && error.staysBroken) {
+    throw new ServiceError(error.code, error.message, null, false);
+  }
   if (pause === undefined || asked > LONGEST_PAUSE) throw error;
   await realClock.sleep(Math.max(pause, asked), signal);
 }
@@ -181,10 +187,13 @@ export class Complaint extends ServiceError {
   readonly aboutTheQuestion: boolean;
   /** The screen is too long for the model, whatever else goes with it. */
   readonly noRoom: boolean;
-  constructor({ code, message, retryAfter }: ServiceError, said: string, status: number) {
+  /** At home nobody comes to repair what breaks down with every try, and each one may load the model anew. */
+  readonly staysBroken: boolean;
+  constructor({ code, message, retryAfter }: ServiceError, said: string, status: number, isHome: boolean) {
     super(code, message, retryAfter);
     this.said = said;
     this.noRoom = NO_ROOM.test(said);
+    this.staysBroken = isHome && status === BROKE_DOWN;
     // Servers at home answer with 500 to what they cannot do. And a shorter answer may still be paid for.
     this.aboutTheQuestion = ((code === 'request' || code === 'busy') && [400, 413, 415, 422, 500, 501].includes(status)) || (code === 'quota' && AFFORDS.test(said));
   }
@@ -198,12 +207,12 @@ export class NoPictures extends ServiceError {
 }
 
 /** An error in our words, with some of the service's behind them. */
-export function trouble(code: ServiceErrorCode, to: Endpoint, words = '', retryAfter: number | null = null): ServiceError {
+export function trouble(code: ServiceErrorCode, to: Endpoint, words = '', retryAfter: number | null = null, status = 0): ServiceError {
   const what = {
     key: 'did not accept the key',
     quota: 'says that the account has no credit left or has reached its limit',
     model: `has no model "${to.model}"`,
-    busy: 'is busy or gets too many requests',
+    busy: status === BROKE_DOWN ? 'broke down' : 'is busy or gets too many requests',
     network: 'gave no complete answer',
     refused: 'declined to answer',
     request: 'did not accept the request',
@@ -232,6 +241,7 @@ const NAMES: ReadonlyArray<[ServiceErrorCode, RegExp]> = [
 const NO_ROOM = /exceed_context_size|context_length_exceeded|(maximum|available|exceeds? the) .{0,20}(context|allowed) (length|size|window)|fit in context|(longer|greater) than the (context|maximum model) length|max_kv_size/i;
 /** OpenRouter sets the money for the longest answer aside before it asks. */
 const AFFORDS = /can only afford \d/i;
+const BROKE_DOWN = 500;
 /** Names and numbers that stand for a status that begins with 5. */
 const PASSING = /"(server_error|api_error|timeout_error|overloaded_error|rate_limit_error|rate_limit_exceeded)"|"status_code":\s*(100[0-2]|1024|1033|1039|1041|1045|204[5-7]|206[246])\b/;
 
@@ -239,7 +249,7 @@ const PASSING = /"(server_error|api_error|timeout_error|overloaded_error|rate_li
 export function explain(text: string, to: Endpoint, response?: Response): Complaint {
   const { words, code } = complaintIn(text);
   const status = response?.ok === false ? response.status : typeof code === 'number' && code >= 400 && code < 600 ? code : statusOf(text, response);
-  return new Complaint(inOurWords(text, words, status, to, response), withoutKey(text, to), status);
+  return new Complaint(inOurWords(text, words, status, to, response), withoutKey(text, to), status, to.keyPage === null);
 }
 
 /**
@@ -249,7 +259,7 @@ export function explain(text: string, to: Endpoint, response?: Response): Compla
 function statusOf(text: string, response?: Response): number {
   // 202 is how NVIDIA says that the question still waits its turn.
   if (PASSING.test(text) || response?.status === 202) return 503;
-  return response || NO_ROOM.test(text) || /"invalid_\w+"/.test(text) ? 400 : 500;
+  return response || NO_ROOM.test(text) || /"invalid_\w+"/.test(text) ? 400 : BROKE_DOWN;
 }
 
 function inOurWords(text: string, words: string, status: number, to: Endpoint, response?: Response): ServiceError {
@@ -265,11 +275,13 @@ function inOurWords(text: string, words: string, status: number, to: Endpoint, r
     return trouble('request', to, 'there is nothing at this address. Many of them end with /v1');
   }
   if (kind === 'request' && NO_ROOM.test(text)) {
-    return trouble(kind, to, to.keyPage ? 'the screen does not fit into this model. It needs a context of 16,000 tokens' : 'the screen does not fit into the model. Start it with a context of at least 16,384 tokens');
+    if (to.keyPage) return trouble(kind, to, 'the screen does not fit into this model. It needs a context of 16,000 tokens');
+    // Ollama was told how much room to make, so nobody could start it any better.
+    return trouble(kind, to, to.makesRoom ? 'there is more text on this screen than the model can read at once' : 'the screen does not fit into the model. Start it with a context of at least 16,384 tokens');
   }
   // An error page made for browsers says less than its number.
   const helpful = words.trim() !== '' && !/^\s*</.test(words);
-  return trouble(kind, to, helpful ? words : response ? `status ${status}` : '', wait);
+  return trouble(kind, to, helpful ? words : response ? `status ${status}` : '', wait, status);
 }
 
 function complaintIn(text: string): { words: string; code: unknown } {

@@ -13,8 +13,9 @@ import { Bar } from './bar.ts';
 import { bench } from './bench.ts';
 import { Conversation, type Stage } from './conversation.ts';
 import { practiceDesk, windowsDesk, type Desk } from './desks.ts';
+import { keyFor } from './keys.ts';
 import { Overlay } from './overlay.ts';
-import { keyFor, SettingsWindow } from './settings.ts';
+import { SettingsWindow } from './settings.ts';
 import { Store, type Settings } from './store.ts';
 
 /** On other systems there is only the practice desk so far. */
@@ -118,10 +119,16 @@ async function start(): Promise<void> {
       if (!HAS_HANDS) app.quit();
       // Hands that end as soon as they are there will not do better the next time.
       else if (next.real && performance.now() - satDownAt < 10_000) giveUp(new Error('The part that moves the mouse keeps ending.'));
-      else void move(() => windowsDesk(store.settings), t.bar.handsEnded);
+      // Whoever has closed the practice desk knows what has ended.
+      else void move(newHands, next.real ? t.bar.handsEnded : '');
     });
-    if (!await next.apply(store.settings)) conversation.tell(t.bar.shortcutTaken(readable(store.settings.talk)), true);
+    if (!await next.apply(store.settings)) conversation.tell(t.bar.shortcutTaken(readable(store.settings.talk)), { inSettings: true });
   };
+  /** Without them there is nothing OpenDive could still do here. */
+  const newHands = (): Promise<Desk> => windowsDesk(store.settings).catch((error: unknown) => {
+    giveUp(error);
+    throw error;
+  });
   /** One move after another, however fast somebody clicks. */
   let moved: Promise<void> = Promise.resolve();
   let isMoving = false;
@@ -137,7 +144,7 @@ async function start(): Promise<void> {
       desk = next;
       await old.close();
       await sitDownAt(next);
-      if (isCut && why !== '') conversation.tell(why);
+      if (isCut && why !== '') conversation.tell(why, { isLasting: true });
     }).catch(trouble).finally(() => { isMoving = false; });
     return moved;
   };

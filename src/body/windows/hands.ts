@@ -16,7 +16,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { BodyError, type Button, type Deed, type Element, type Scene, type Spot } from '../../core/types.ts';
 import type { Chord, Signal } from '../../core/watcher.ts';
 import {
-  appOf, classOf, describeWindow, isOutOfReach, isPlaceToWork, openedBy, pidOf, processFacts, shownIn, titleOf, windowAt, windowInFront, windowsFrontToBack,
+  appOf, classOf, describeWindow, isOutOfReach, isPinned, isPlaceToWork, openedBy, pidOf, processFacts, shownIn, titleOf, windowAt, windowInFront, windowsFrontToBack,
   type DeskWindow,
 } from './desk.ts';
 import { INPUT_SIZE, VK, button, key, moveTo, nothing, strokes, wheel } from './input.ts';
@@ -615,7 +615,8 @@ export class Hands {
     const isPassing = ({ pid, className }: DeskWindow): boolean => this.options.ourselves.includes(pid) || TASK_BAR.includes(className);
     const front = this.frontWindow();
     if (front && !isPassing(front)) return front.handle;
-    return windowsFrontToBack().find((window) => !isPassing(window) && (DESKTOP.includes(window.className) || isPlaceToWork(window.handle)))?.handle ?? 0;
+    const others = windowsFrontToBack().filter((window) => !isPassing(window) && (DESKTOP.includes(window.className) || isPlaceToWork(window.handle)));
+    return (others.find(({ handle }) => !isPinned(handle)) ?? others[0])?.handle ?? 0;
   }
 
   /**
