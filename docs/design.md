@@ -161,18 +161,27 @@ asked to begin as soon as the talk shortcut goes down.
 A model of a few billion parameters fits on an ordinary graphics card and makes
 mistakes that large ones do not make. What follows came out of recorded answers of
 such a model on the practice desk. Each wording was tried on the moments at which
-it had gone wrong.
+it had gone wrong, and on others at which it must not change anything.
 
 - **It calls a thing done because it has tried.** The test finds that out, and such
-  a brain is called hasty. Its `done` is followed by one more question, with nothing
-  else in it: does the screen show it?
+  a brain is called hasty. Its `done` is followed by one more question: is the whole
+  request fulfilled? With it go the steps and what came of them, but not what the
+  brain said on the way, because a judge believes too easily what it is told. When a
+  dialog is still open, the question says so: a name typed into it looks like a name
+  that has been saved.
+- **It does not notice that it is finished,** and orders two more lamps. So as soon
+  as something was done, the last thing before its answer is *Is the request
+  fulfilled by now? Then write done.*
+- **It does not take no for an answer.** In ten of eleven recorded moments it pressed
+  "Send" again. Asked what is left to do without it, it stopped in ten of eleven.
 - **It writes on without knowing what its step has brought up.** After a new window,
   a page or a menu, a hasty brain gets a fresh look before its next line counts.
 - **It does the same again.** Told not to, it does it all the more. So what had no
   effect stands at the end as a question: *press f3: no effect. What else can fulfil
   the request?*
 - **It goes round in circles.** The same few steps are not carried out a third time
-  in a row, and the brain is asked what else there is.
+  in a row, and the brain is asked what else there is. One line that is written on
+  and on, ninety times Enter for instance, ends after a few.
 - **It reads what it did five times and does it a sixth time.** Lines that repeat
   are told once, with their number.
 - **It looks everywhere but further down the list.** That a list goes on stands

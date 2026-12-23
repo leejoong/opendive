@@ -117,7 +117,10 @@ describe('the practice desk', { skip: cannotOpen }, () => {
 
   test('only the window for people wants to be on the screen, and that once', async () => {
     // Both have been open by now.
-    assert.equal(await desk.timesShown(), 1);
+    const [at, ...more] = await desk.shownAt();
+    assert.deepEqual(more, []);
+    assert.equal(at!.y + at!.height, 728, 'low, so that the bar has room above it, and there from the beginning');
+    assert.ok(Math.abs(at!.x + at!.width / 2 - 512) <= 1, 'in the middle');
   });
 
   // ───────────── the body ─────────────

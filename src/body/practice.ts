@@ -78,6 +78,7 @@ export async function openPractice(options: { visible: boolean; language: Langua
   await page.debugger.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true });
   if (visible) {
     page.setZoomFactor(width / WIDTH);
+    placeLow(window);
     window.show();
   }
   return new Practice(window, visible ? GLIDE_MS : 0);
@@ -87,6 +88,13 @@ function sizeOnScreen(): { width: number; height: number } {
   const room = screen.getPrimaryDisplay().workAreaSize;
   const scale = Math.min(1, (room.width - 40) / WIDTH, (room.height - 80) / HEIGHT);
   return { width: Math.round(WIDTH * scale), height: Math.round(HEIGHT * scale) };
+}
+
+/** Low on the screen, so that the bar of OpenDive has room above the window. */
+function placeLow(window: BrowserWindow): void {
+  const { x, y, width, height } = screen.getPrimaryDisplay().workArea;
+  const size = window.getBounds();
+  window.setPosition(Math.round(x + (width - size.width) / 2), y + height - size.height);
 }
 
 class Practice implements PracticeBody {

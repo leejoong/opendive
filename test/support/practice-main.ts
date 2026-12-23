@@ -7,7 +7,7 @@ import { readFile, rm } from 'node:fs/promises';
 import { stripTypeScriptTypes } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { BrowserWindow, app, screen } from 'electron';
+import { BrowserWindow, app, screen, type Rectangle } from 'electron';
 import { runBench } from '../../src/bench/run.ts';
 import { openPractice, type PracticeBody } from '../../src/body/practice.ts';
 import { makeScriptedBrain } from '../../src/brains/scripted.ts';
@@ -19,15 +19,15 @@ app.setPath('userData', path.join(import.meta.dirname, '../../.dev/electron', pr
 app.commandLine.appendSwitch('disable-renderer-backgrounding');
 app.on('window-all-closed', () => {});
 // The window for people is tested too, but nothing may appear while somebody works at this computer.
-let shown = 0;
-BrowserWindow.prototype.show = () => { shown++; };
+const shown: Rectangle[] = [];
+BrowserWindow.prototype.show = function show() { shown.push(this.getBounds()); };
 // Without the test process nobody would ever end this one.
 process.on('disconnect', () => app.exit());
 app.on('session-created', (session) => session.protocol.handle('file', servePage));
 // Electron gets ready only after this file has been read to its end, so waiting for it here would take for ever.
 void app.whenReady().then(() => {
   // On a screen as small as this one, the window for people has to be smaller than the desk.
-  screen.getPrimaryDisplay = () => ({ workAreaSize: { width: 1024, height: 728 } }) as Electron.Display;
+  screen.getPrimaryDisplay = () => ({ workAreaSize: { width: 1024, height: 728 }, workArea: { x: 0, y: 0, width: 1024, height: 728 } }) as Electron.Display;
   process.send!('ready');
 });
 
@@ -74,7 +74,7 @@ async function answer({ language, visible, call, args }: Question): Promise<unkn
   const desk = await desks.get(key)!;
   if (call === 'page') return desk.window.webContents.executeJavaScript(args[0] as string);
   if (call === 'command') return desk.window.webContents.debugger.sendCommand(args[0] as string, args[1]);
-  if (call === 'timesShown') return shown + BrowserWindow.getAllWindows().filter((window) => window.isVisible()).length;
+  if (call === 'shownAt') return [...shown, ...BrowserWindow.getAllWindows().filter((window) => window.isVisible()).map((window) => window.getBounds())];
   if (call === 'failToDraw') {
     const page = desk.window.webContents;
     const capturePage = page.capturePage.bind(page);

@@ -3,7 +3,7 @@
  * of the app does not have to know which.
  */
 
-import { globalShortcut, screen, type Rectangle } from 'electron';
+import { globalShortcut, type Rectangle } from 'electron';
 import { openPractice } from '../body/practice.ts';
 import type { Body, Language } from '../core/types.ts';
 import type { Modifier } from '../core/watcher.ts';
@@ -66,10 +66,6 @@ export async function windowsDesk(settings: Settings): Promise<Desk> {
 export async function practiceDesk(language: Language): Promise<Desk> {
   const body = await openPractice({ visible: true, language });
   const { window } = body;
-  // Low on the screen, so that the bar has room above it.
-  const { x, y, width, height } = screen.getPrimaryDisplay().workArea;
-  const size = window.getBounds();
-  window.setPosition(Math.round(x + (width - size.width) / 2), y + height - size.height);
   let onTalk: (down: boolean) => void = () => {};
   return {
     real: false,

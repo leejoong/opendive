@@ -23,15 +23,15 @@ export interface RemoteDesk extends Shared {
   page<T>(script: string): Promise<T>;
   /** One command of the browser's own debugging protocol. */
   command<T>(name: string, parameters?: object): Promise<T>;
-  /** How often a window of this Electron was, or wanted to be, on the screen. */
-  timesShown(): Promise<number>;
+  /** Where each window of this Electron was, or wanted to be, on the screen. */
+  shownAt(): Promise<Array<{ x: number; y: number; width: number; height: number }>>;
   /** Lets the next pictures fail, as they do in a window that has only just opened. */
   failToDraw(times: number): Promise<void>;
   /** Runs the benchmark on a hidden desk of its own, with the scripted brain unless told otherwise. The file it writes is read and removed. */
   bench(options: BenchCall): Promise<BenchResult & { written: string; printed: string }>;
 }
 
-const CALLS = ['look', 'glance', 'read', 'front', 'under', 'act', 'state', 'reset', 'close', 'letGo', 'page', 'command', 'timesShown', 'failToDraw', 'bench'] as const;
+const CALLS = ['look', 'glance', 'read', 'front', 'under', 'act', 'state', 'reset', 'close', 'letGo', 'page', 'command', 'shownAt', 'failToDraw', 'bench'] as const;
 
 export interface Question {
   id: number;
