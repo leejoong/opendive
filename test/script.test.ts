@@ -145,6 +145,7 @@ test('marks that a model or a server leaves around the answer are no part of it'
   // But they can be what somebody wants to have typed.
   assert.deepEqual(steps('type "<s>old</s>"\nlook'), [{ do: 'type', text: '<s>old</s>', careful: false }, { do: 'look' }]);
   assert.deepEqual(steps('type "<s>old</s>\n<answer>42</answer>\nend"'), [{ do: 'type', text: '<s>old</s>\n<answer>42</answer>\nend', careful: false }]);
+  assert.deepEqual(steps('type "Answer like this:\n<answer>42</answer>"\n'), [{ do: 'type', text: 'Answer like this:\n<answer>42</answer>', careful: false }]);
 });
 
 test('chatter is neither a step nor an attempt at one', () => {

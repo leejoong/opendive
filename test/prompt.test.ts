@@ -155,6 +155,10 @@ test('what a check found missing is read out of any form of a no', () => {
     ['yes "Saved as Groceries"', null], ['Yes.', null], ['It is hard to say.', null], ['', null], ['Nothing is missing', null],
     ['no "the old name is still there"', 'the old name is still there'], ['**No**: “still there”.', 'still there'], ['no', 'the screen does not show it'],
     ['no "\"Trip plan\" is still there"', '"Trip plan" is still there'], ['No\nThe name is old.', 'The name is old.'],
+    ['Answer: no "not saved"', 'not saved'], ['**Answer:** yes "saved"', null], ['no the dialog is still open', 'the dialog is still open'],
+    ['Not yet "the dialog is open"', 'the dialog is open'], ['네 "저장됨"', null], ['아니요 "저장 안 됨"', '저장 안 됨'], ['네모는 없어요', null],
+    ['The whole request is fulfilled.\nNo further steps are needed.', null], ['No further steps are needed.', null],
+    ['The note was saved.\n\nNo dialog is open.', null], ['No proof of it is shown.', 'proof of it is shown.'],
   ] as const) assert.equal(missingIn(answer), missing, answer);
 });
 

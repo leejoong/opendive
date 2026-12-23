@@ -153,11 +153,23 @@ function stillOpen({ title, elements }: Scene): string {
   return wayBack ? `${quote(title, 160)} is still open and waits for an answer (#${wayBack.id} ${quote(wayBack.name, 80)}).` : '';
 }
 
+const VERDICT = /^[^\p{L}\p{N}]*(?:(?:final )?answer[^\p{L}\p{N}]+)?(yes|no|not yet|네|예|아니[요오]|아뇨)(?![\p{L}\p{N}])([^\p{L}\p{N}"'“‘]*)(.*)$/iu;
+/** "No further steps are needed" is not a no. */
+const NOTHING_LEFT = /^(further|more|other|additional|steps?|errors?|issues?|problems?|changes?|actions?|need)\b/i;
+
 /** What a check found missing, and null when nothing is, or when the answer cannot be read. */
 export function missingIn(answer: string): string | null {
-  const [, verdict, rest = ''] = /^\W*(yes|no)\b[^\p{L}\p{N}"'“‘]*(.*)$/imu.exec(answer) ?? [];
-  if (verdict?.toLowerCase() !== 'no') return null;
-  return rest.trim().replace(/^["'“‘]|["'”’]\.?$/g, '').replace(/\\(["'])/g, '$1').trim() || 'the screen does not show it';
+  const lines = answer.split('\n').filter((line) => line.trim() !== '');
+  for (const [i, line] of lines.entries()) {
+    const [, verdict, between = '', rest = ''] = VERDICT.exec(line) ?? [];
+    if (!verdict) continue;
+    const isSentence = /^no$/i.test(verdict) && between.trim() === '' && /^[a-z]/i.test(rest);
+    if (isSentence && (i > 0 || NOTHING_LEFT.test(rest))) continue;
+    if (/^(yes|네|예)$/i.test(verdict)) return null;
+    const reason = rest || (lines[i + 1] ?? '');
+    return reason.trim().replace(/^["'“‘]|["'”’]\.?$/g, '').replace(/\\(["'])/g, '$1').trim() || 'the screen does not show it';
+  }
+  return null;
 }
 
 function situation({ request, entries, scene, frame, reader: { measure } }: TurnInput, question: string): Pick<Turn, 'text' | 'picture'> {
