@@ -336,6 +336,15 @@ test('a hand on the mouse stops the typing at once, and Esc twice ends the work'
   assert.match(words, /\nin front: "[^"]*Notepad" \(notepad\.exe\)\n/i);
 });
 
+test('a text that nobody has saved is not closed without a yes', async () => {
+  plan('press alt+f4');
+  await ask('Close the editor');
+  assert.match(await answer('Don’t'), /Unsaved work could be lost\. May I go on\? \| .*Notepad/);
+  await toldThat(/\nperson: no, not that \(/);
+  await atRest();
+  assert.equal(running('notepad.exe'), 1);
+});
+
 test('a form on a web page is filled in, and sent only after a yes', async () => {
   const sent: string[] = [];
   const site = createServer(async (request, response) => {
