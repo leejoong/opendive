@@ -59,7 +59,7 @@ function recite(script: string[]): Brain['think'] {
 
 const desks = new Map<string, Promise<PracticeBody>>();
 
-async function answer({ language, visible, call, args }: Question): Promise<unknown> {
+async function answer({ id, language, visible, call, args }: Question): Promise<unknown> {
   if (call === 'bench') {
     const printed: string[] = [];
     const { script, isHasty, isBroken, ...options } = args[0] as BenchCall;
@@ -69,9 +69,11 @@ async function answer({ language, visible, call, args }: Question): Promise<unkn
       ...(isHasty && { hasty: true }),
       ...(isBroken && { label: 'Broken', think: () => { throw new ServiceError('key', 'this key is not valid'); } }),
     };
-    const { file, ...result } = await runBench({ brain, language, folder: app.getPath('userData'), print: (text) => printed.push(text), ...options });
+    // The file is named after the second and the brain, and two tests that begin together have both in common.
+    const folder = path.join(app.getPath('userData'), `bench-${id}`);
+    const { file, ...result } = await runBench({ brain, language, folder, print: (text) => printed.push(text), ...options });
     const written = await readFile(file, 'utf8');
-    await rm(file);
+    await rm(folder, { recursive: true });
     return { ...result, written, printed: printed.join('\n') };
   }
   if (call === 'crash' && args[0] === 'loading') {
