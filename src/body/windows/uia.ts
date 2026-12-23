@@ -32,7 +32,7 @@ const shape = {
   out: koffi.proto('OD_out', 'int32', ['void *', 'void *']),
   int: koffi.proto('OD_int', 'int32', ['void *', 'int32']),
   intOut: koffi.proto('OD_int_out', 'int32', ['void *', 'int32', 'void *']),
-  pointer: koffi.proto('OD_pointer', 'int32', ['void *', 'void *']),
+  pointerOut: koffi.proto('OD_pointer_out', 'int32', ['void *', 'void *', 'void *']),
   pointerPointerOut: koffi.proto('OD_pointer_pointer_out', 'int32', ['void *', 'void *', 'void *', 'void *']),
   handleCacheOut: koffi.proto('OD_handle_cache_out', 'int32', ['void *', 'intptr', 'void *', 'void *']),
   pointCacheOut: koffi.proto('OD_point_cache_out', 'int32', ['void *', POINT, 'void *', 'void *']),
@@ -48,6 +48,8 @@ function method(object: Pointer, slot: number): Pointer {
 }
 
 function invoke(object: Pointer, slot: number, type: TypeObject, ...args: unknown[]): number {
+  // A missing argument would make Windows write to a random place in memory.
+  if (args.length + 1 !== type.proto!.arguments.length) throw new Error(`wrong number of arguments for slot ${slot}`);
   return koffi.call(method(object, slot), type, object, ...args) as number;
 }
 
@@ -215,7 +217,7 @@ export class Automation {
   }
 
   focused(): RawElement | null {
-    const element = fetchObject((out) => invoke(this.uia, AUTOMATION.focusedElement, shape.pointer, this.cache, out));
+    const element = fetchObject((out) => invoke(this.uia, AUTOMATION.focusedElement, shape.pointerOut, this.cache, out));
     if (!element) return null;
     try {
       const raw = this.describe(element);

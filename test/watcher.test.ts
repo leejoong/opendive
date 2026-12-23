@@ -1,0 +1,155 @@
+import assert from 'node:assert/strict';
+import { beforeEach, describe, test } from 'node:test';
+import { Watcher, type RawEvent } from '../src/core/watcher.ts';
+
+const ESC = 0x1b;
+const ENTER = 0x0d;
+const CTRL = 0x11;
+const ALT = 0x12;
+const SPACE = 0x20;
+const A = 0x41;
+
+let watcher: Watcher;
+let clock = 0;
+
+const press = (vk: number, ours = false) => watcher.feed({ kind: 'key', vk, down: true, ours, at: clock });
+const release = (vk: number, ours = false) => watcher.feed({ kind: 'key', vk, down: false, ours, at: clock });
+const move = (dx: number, dy: number, ours = false) => watcher.feed({ kind: 'move', dx, dy, ours, at: clock });
+
+beforeEach(() => {
+  clock = 1000;
+  watcher = new Watcher({ talk: { mods: ['ctrl', 'alt'], vk: SPACE } });
+});
+
+describe('takeover', () => {
+  test('nothing counts before the hands start working', () => {
+    assert.deepEqual(move(500, 500), []);
+    assert.deepEqual(press(A), []);
+    assert.deepEqual(watcher.feed({ kind: 'button', down: true, ours: false, at: clock }), []);
+  });
+
+  test('our own input never counts, however much of it there is', () => {
+    watcher.arm(true);
+    const events: RawEvent[] = [
+      { kind: 'move', dx: 900, dy: 900, ours: true, at: clock },
+      { kind: 'button', down: true, ours: true, at: clock },
+      { kind: 'wheel', ours: true, at: clock },
+      { kind: 'key', vk: A, down: true, ours: true, at: clock },
+      { kind: 'key', vk: ESC, down: true, ours: true, at: clock },
+      { kind: 'key', vk: ESC, down: false, ours: true, at: clock },
+      { kind: 'key', vk: ESC, down: true, ours: true, at: clock },
+    ];
+    assert.deepEqual(events.flatMap((event) => watcher.feed(event)), []);
+  });
+
+  test('a click, the wheel and a key count at once, and only once', () => {
+    for (const event of [
+      { kind: 'button', down: true, ours: false, at: clock },
+      { kind: 'wheel', ours: false, at: clock },
+      { kind: 'key', vk: A, down: true, ours: false, at: clock },
+    ] satisfies RawEvent[]) {
+      watcher.arm(true);
+      assert.equal(watcher.feed(event).length, 1, event.kind);
+      assert.deepEqual(move(400, 0), [], 'the second sign adds nothing');
+    }
+  });
+
+  test('a bumped desk is not a hand on the mouse', () => {
+    watcher.arm(true);
+    for (let i = 0; i < 200; i++) {
+      clock += 100;
+      assert.deepEqual(move(i % 2 ? 3 : -3, 1), []);
+    }
+  });
+
+  test('reaching for the mouse counts within a few reports', () => {
+    watcher.arm(true);
+    let reports = 0;
+    for (;;) {
+      clock += 8;
+      reports++;
+      if (move(6, 4).length > 0) break;
+      assert.ok(reports < 10);
+    }
+    assert.ok(reports <= 4);
+  });
+
+  test('the Enter that sent the command does not stop the work it started', () => {
+    press(ENTER);
+    watcher.arm(true);
+    for (let i = 0; i < 5; i++) assert.deepEqual(press(ENTER), [], 'auto-repeat');
+    assert.deepEqual(release(ENTER), []);
+    assert.deepEqual(press(ENTER), [{ type: 'takeover', by: 'keyboard' }], 'a new press counts');
+  });
+
+  test('a modifier alone waits for the key that follows', () => {
+    watcher.arm(true);
+    assert.deepEqual(press(CTRL), []);
+    assert.deepEqual(press(A), [{ type: 'takeover', by: 'keyboard' }]);
+  });
+});
+
+describe('stop', () => {
+  test('Esc twice within a second', () => {
+    press(ESC); release(ESC);
+    clock += 700;
+    assert.deepEqual(press(ESC), [{ type: 'stop' }]);
+  });
+
+  test('not when the presses are far apart', () => {
+    press(ESC); release(ESC);
+    clock += 1400;
+    assert.deepEqual(press(ESC), []);
+  });
+
+  test('holding Esc is one press', () => {
+    press(ESC);
+    for (let i = 0; i < 20; i++) { clock += 30; assert.deepEqual(press(ESC), []); }
+  });
+
+  test('the first Esc already takes over while the hands work', () => {
+    watcher.arm(true);
+    assert.deepEqual(press(ESC), [{ type: 'takeover', by: 'keyboard' }]);
+    release(ESC);
+    clock += 200;
+    assert.deepEqual(press(ESC), [{ type: 'stop' }]);
+  });
+});
+
+describe('the talk shortcut', () => {
+  test('is not a takeover, and ends when any part of it is let go', () => {
+    for (const first of [SPACE, CTRL, ALT]) {
+      watcher.arm(true);
+      assert.deepEqual([...press(CTRL), ...press(ALT)], []);
+      assert.deepEqual(press(SPACE), [{ type: 'talk', down: true }]);
+      assert.deepEqual(press(SPACE), [], 'auto-repeat');
+      assert.deepEqual(release(first), [{ type: 'talk', down: false }]);
+      for (const vk of [SPACE, CTRL, ALT]) if (vk !== first) assert.deepEqual(release(vk), []);
+      assert.equal(watcher.isArmed, true);
+    }
+  });
+
+  test('needs exactly its own modifiers', () => {
+    watcher.arm(true);
+    press(CTRL);
+    assert.deepEqual(press(SPACE), [{ type: 'takeover', by: 'keyboard' }]);
+  });
+
+  test('works while nothing is running', () => {
+    press(CTRL); press(ALT);
+    assert.deepEqual(press(SPACE), [{ type: 'talk', down: true }]);
+  });
+
+  test('can be changed or switched off', () => {
+    watcher.setTalk(null);
+    press(CTRL); press(ALT);
+    assert.deepEqual(press(SPACE), []);
+  });
+});
+
+test('a release that got lost can be made up for', () => {
+  press(A);
+  assert.deepEqual(watcher.holding(), [A]);
+  release(A);
+  assert.deepEqual(watcher.holding(), []);
+});
