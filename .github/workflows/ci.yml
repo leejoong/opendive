@@ -42,6 +42,8 @@ jobs:
         with: { node-version: 24, cache: npm }
       - run: npm ci --no-audit --no-fund
       - run: npx install-electron
+      # A browser that has never been opened begins with a tour of itself.
+      - run: reg add HKLM\Software\Policies\Microsoft\Edge /v HideFirstRunExperience /t REG_DWORD /d 1 /f
       - name: hands and eyes
         env: { OPENDIVE_TEST_DESKTOP: 'yes' }
         run: npm run test:windows

@@ -108,6 +108,9 @@ const READ_BUDGET_MS = 400;
 const READ_ALL_BUDGET_MS = 2500;
 /** What a step did has reached the picture after this long. Before that, the next step would get the credit for it. */
 const DRAWN_MS = 120;
+/** So long a program may be too busy to say anything about its window, and so often it is asked. */
+const BUSY_MS = 3000;
+const BUSY_EVERY_MS = 100;
 /** More than this is another page, and the next list shows it. */
 const NEWS_AT_MOST = 6;
 /** A brain gives up on its service sooner, and says why. This is for one that hangs. */
@@ -193,6 +196,8 @@ export class Session {
   /** What moves although nobody does anything, and how that is found out while the brain thinks. */
   private restless: Uint8Array | null = null;
   private unrest: Unrest | null = null;
+  /** Windows that were waited for in vain. Nobody waits for them in every turn. */
+  private readonly silentWindows = new Set<number | undefined>();
   /** What we have clicked and typed into since the last look. That it looks different now is no news. */
   private ours: Box[] = [];
   /** When the last deed was over, on our clock. */
@@ -310,8 +315,7 @@ export class Session {
   private async look(): Promise<View> {
     await this.body.wake?.();
     await this.drawn(this.whole.signal);
-    const base = await this.body.glance();
-    const scene = await this.list();
+    const { base, scene } = await this.answered();
     const frame = await this.body.look();
     this.whole.signal.throwIfAborted();
     if (this.options.hidden?.has(scene.app)) {
@@ -323,6 +327,22 @@ export class Session {
     this.ours = [];
     this.keepNames(scene);
     return { scene, frame, base };
+  }
+
+  /**
+   * The list of a program that has time to give one. The first dialog of its
+   * life can keep a program busy for seconds, and a brain that is asked
+   * meanwhile knows neither what is in front nor what is in it.
+   */
+  private async answered(): Promise<Pick<View, 'base' | 'scene'>> {
+    for (const start = this.clock.now(); ; await this.clock.sleep(BUSY_EVERY_MS, this.whole.signal)) {
+      const base = await this.body.glance();
+      const scene = await this.list();
+      const isBusy = scene.late === true && scene.elements.length === 0 && !this.silentWindows.has(scene.window);
+      if (isBusy && this.clock.now() - start < BUSY_MS) continue;
+      if (isBusy) this.silentWindows.add(scene.window);
+      return { base, scene };
+    }
   }
 
   /** What the brain gets to choose from. */

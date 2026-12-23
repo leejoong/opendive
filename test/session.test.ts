@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { beforeEach, describe, test } from 'node:test';
 import { Session, type SessionOptions } from '../src/core/session.ts';
-import { BodyError, ServiceError, type ApprovalRequest, type SessionEvent, type Usage } from '../src/core/types.ts';
+import { BodyError, ServiceError, type ApprovalRequest, type Scene, type SessionEvent, type Usage } from '../src/core/types.ts';
 import { element, FakeBody, FakeBrain, FakeClock, type Answer, type Thing } from './support/fakes.ts';
 
 let clock: FakeClock;
@@ -105,6 +105,23 @@ describe('working', () => {
     const outcome = await start(['click #1\ntype "Hi"\ndone "Written"\n']).run();
     assert.equal(outcome.text, 'Written');
     assert.equal(outcome.turns, 1);
+  });
+
+  test('a program that is busy with its first dialog is asked again before the brain is', async () => {
+    for (const [busyFor, isAnswered] of [[3500, true], [Infinity, false]] as const) {
+      body = new FakeBody(clock);
+      body.things = [{ role: 'button', name: 'Cancel', x: 0.7, y: 0.7 }];
+      let busyUntil = 0;
+      const [front, read] = [body.front.bind(body), body.read.bind(body)];
+      const hushed = (scene: Scene): Scene => (clock.now() < busyUntil ? { ...scene, focus: null, elements: [], complete: false, late: true } : scene);
+      body.front = async () => hushed(await front());
+      body.read = async (...how) => hushed(await read(...how));
+      body.beforeDeed = () => { busyUntil = clock.now() + busyFor; body.paint(0.5, 0.5, 8); };
+      const from = clock.now();
+      await start(['press ctrl+s\n', 'press f5\n', 'press f6\n', 'stuck "no"']).run();
+      assert.equal(/button "Cancel"/.test(told(2)), isAnswered);
+      if (!isAnswered) assert.ok(clock.now() - from < 9000, `one that never answers is waited for once, not every time: ${clock.now() - from} ms`);
+    }
   });
 
   test('one step that nobody saw working is enough to look again before believing done', async () => {
