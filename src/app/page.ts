@@ -2,6 +2,7 @@
 
 import { fileURLToPath } from 'node:url';
 import { BrowserWindow, type BrowserWindowConstructorOptions } from 'electron';
+import { tryAgain } from '../core/again.ts';
 
 /** What a page sees as `window.bridge`. */
 export interface Bridge<FromApp, ToApp> {
@@ -45,8 +46,8 @@ export function openPage<FromApp, ToApp>(file: URL, options: BrowserWindowConstr
   /** Null while it loads. */
   let loadedAt: number | null = null;
   const load = async (): Promise<void> => {
-    // Its process may end while it loads, when the computer has too much to do. That deserves a second try.
-    await open().catch((error: unknown) => { if (window.isDestroyed()) throw error; return open(); });
+    // Its process may end while it loads, when the computer has too much to do.
+    await tryAgain(open, () => window.isDestroyed());
     loadedAt = performance.now();
   };
   const listeners: Array<() => void> = [];

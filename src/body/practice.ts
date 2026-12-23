@@ -9,6 +9,7 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { BrowserWindow, screen, type NativeImage } from 'electron';
+import { tryAgain } from '../core/again.ts';
 import {
   BodyError, type Body, type Button, type Deed, type Element, type Fingerprint, type Frame, type Language, type Scene, type Spot,
 } from '../core/types.ts';
@@ -72,8 +73,8 @@ export async function openPractice(options: { visible: boolean; language: Langua
   page.setWindowOpenHandler(() => ({ action: 'deny' }));
   page.on('will-navigate', (event) => event.preventDefault());
   const open = (): Promise<void> => window.loadFile(PAGE, { query: { language } });
-  // Its process may end while it loads, when the computer has too much to do. That deserves a second try.
-  await open().catch((error: unknown) => { if (window.isDestroyed()) throw error; return open(); });
+  // Its process may end while it loads, when the computer has too much to do.
+  await tryAgain(open, () => window.isDestroyed());
 
   // The keyboard works on the desk also while another window is the active one, or none is.
   page.debugger.attach('1.3');
