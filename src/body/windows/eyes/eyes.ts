@@ -90,10 +90,20 @@ export class Eyes {
   }
 
   /** Points the eyes at a display. Does nothing when they are there already. */
-  watch(display: Display): Promise<void> {
+  async watch(display: Display): Promise<void> {
+    try {
+      await this.open(display);
+    } catch (error) {
+      if (this.page.window.isDestroyed()) throw error;
+      // A change of the displays calls it off in the middle.
+      await this.open(display);
+    }
+  }
+
+  private open(display: Display): Promise<void> {
     if (this.opening && this.display?.id === display.id) return this.opening;
     this.display = display;
-    const opening: Promise<void> = this.start().catch((error: unknown) => {
+    const opening: Promise<void> = this.start(() => this.opening === opening).catch((error: unknown) => {
       if (this.opening === opening) this.opening = null;
       throw error;
     });
@@ -101,10 +111,11 @@ export class Eyes {
     return opening;
   }
 
-  private async start(): Promise<void> {
+  private async start(isWanted: () => boolean): Promise<void> {
     await this.page.ready;
     // Chromium only lets a page ask for the screen after a click; this stands in for it.
     await this.page.window.webContents.executeJavaScript('0', true);
+    if (!isWanted()) throw new Error('the displays have changed');
     await this.ask({ do: 'open' });
   }
 

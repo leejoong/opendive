@@ -128,10 +128,13 @@ export class WindowsBody implements Body {
 
   async look(): Promise<Frame> {
     this.stayAwake();
-    await this.face(this.current);
-    const { taken, covered } = await this.curtain.take((cover) => this.eyes.take(this.display, cover));
-    this.frames++;
-    return { id: this.frames, at: performance.now(), ...taken, covered };
+    for (let attempt = 0; attempt < 4; attempt++) {
+      await this.face(this.current);
+      const { taken, covered } = await this.curtain.take((cover) => this.eyes.take(this.display, cover));
+      // When the displays have changed meanwhile, hidden windows were painted over at the wrong places.
+      if (arrangement(this.display) === arrangement(this.current)) return { id: ++this.frames, at: performance.now(), ...taken, covered };
+    }
+    throw new BodyError('blocked', 'the displays keep changing');
   }
 
   async glance(): Promise<Fingerprint> {
@@ -145,8 +148,9 @@ export class WindowsBody implements Body {
     return this.hands.call('read', budgetMs, withTexts, near);
   }
 
-  front(): Promise<Scene> { return this.hands.call('front'); }
-  under(at: Spot): Promise<Element | null> { return this.hands.call('under', at); }
+  front(budgetMs?: number): Promise<Scene> { return this.hands.call('front', budgetMs); }
+  under(at: Spot, budgetMs?: number): Promise<Element | null | undefined> { return this.hands.call('under', at, budgetMs); }
+  behind(at: Spot): ReturnType<Body['behind']> { return this.hands.call('behind', at); }
 
   // ───────────── acting ─────────────
 

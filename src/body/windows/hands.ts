@@ -25,7 +25,7 @@ import {
 } from './native.ts';
 import { toElement, type RawElement } from './elements.ts';
 import type { Pixel, PixelRect } from './places.ts';
-import type { ReaderCall, ReaderResults } from './reader.ts';
+import type { ReaderCall, ReaderQuestion, ReaderResults } from './reader.ts';
 import {
   ARM_MESSAGE, GUARD_SILENCE_MS, SHARED, SHARED_BYTES, TALK_MESSAGE, endsWork, packChord, type GuardData, type GuardNews,
 } from './shared.ts';
@@ -45,6 +45,10 @@ const HELD_MS = 5000;
 const LET_GO_AGAIN_MS = 250;
 /** From one window to the next there may be none in front for a moment. */
 const BETWEEN_WINDOWS_MS = 300;
+/** An Enter in the middle of a text can close the window, and that takes a moment. */
+const AFTER_ENTER_MS = 50;
+/** The flag of the guard is faster than its message. What the person did should be known before what came of it. */
+const FLAG_FIRST_MS = 20;
 const SM_SWAPBUTTON = 23;
 const ELEMENT_LIMIT = 220;
 /** With texts the list is all a brain gets, so it may be longer. */
@@ -140,6 +144,8 @@ export class Hands {
         for (const waiting of this.readerCalls.values()) waiting.reject(error);
         this.readerCalls.clear();
         this.reader = null;
+        // Hands that cannot see what they touch are of no use. The app opens the desk again.
+        if (!this.closing) this.options.onEnd?.();
       });
     });
   }
@@ -173,7 +179,10 @@ export class Hands {
       if ((this.wish | (on ? 1 : 0)) !== wish) throw new BodyError('paused', 'the start was called off');
       const heard = Atomics.load(this.shared, SHARED.wish) === wish;
       if (heard && (!on || Atomics.load(this.shared, SHARED.armed) === 1)) return;
-      if (heard && Atomics.load(this.shared, SHARED.taken) === 1) throw new BodyError('paused', 'the person took over');
+      if (heard && Atomics.load(this.shared, SHARED.taken) === 1) {
+        await sleep(FLAG_FIRST_MS);
+        throw new BodyError('paused', 'the person took over');
+      }
       if (!this.guardIsAwake() || (!heard && Date.now() > deadline)) throw new BodyError('no-guard', 'the guard does not answer');
       await sleep(4);
     }
@@ -335,6 +344,7 @@ export class Hands {
     const app = appOf(window);
     if (this.options.ourselves.includes(pid)) throw new BodyError('ourselves', 'that is a window of OpenDive');
     if (this.hidden.has(app)) throw new BodyError('covered', `${app} is on the hidden list`);
+    if (this.isSecret({ app, className: classOf(window) })) throw new BodyError('covered', 'an app on the hidden list can be seen there');
     if (isOutOfReach(pid)) throw new BodyError('elevated', `"${titleOf(window)}" runs as administrator, so Windows ignores our input`);
   }
 
@@ -356,6 +366,14 @@ export class Hands {
     return window;
   }
 
+  /** Waits until a window that closes with the last Enter is gone. */
+  private async staysInFront(window: number): Promise<void> {
+    for (const start = performance.now(); performance.now() - start < AFTER_ENTER_MS; await sleep(10)) {
+      this.check();
+      this.stillInFront(window);
+    }
+  }
+
   /** Keys go to whatever is in front. A window that jumped there in the middle of it must not get the rest. */
   private stillInFront(window: number): void {
     const now = windowInFront();
@@ -372,8 +390,7 @@ export class Hands {
       this.letGo();
       await this.perform(deed);
     } catch (error) {
-      // The flag of the guard is faster than its message. What the person did should be known before what came of it.
-      if (error instanceof BodyError && error.code === 'paused') await sleep(20);
+      if (error instanceof BodyError && error.code === 'paused') await sleep(FLAG_FIRST_MS);
       throw error;
     } finally {
       this.letGo();
@@ -409,7 +426,7 @@ export class Hands {
         const from = this.toPixel(deed.from);
         const to = this.toPixel(deed.to);
         const window = this.inspect(from);
-        this.inspect(to);
+        const goal = this.inspect(to);
         await this.travel(from);
         await this.clear();
         this.inspectAgain(from, window);
@@ -425,7 +442,8 @@ export class Hands {
         await sleep(60);
         // Ctrl would copy what should be moved.
         await this.clear();
-        this.inspect(to);
+        // The window that is being moved may lie there now, or the small picture of the thing. Both belong to where it came from.
+        if (![goal, window].map(pidOf).includes(pidOf(this.inspect(to)))) throw new BodyError('blocked', 'another program came to that place just now, so nothing was dropped there');
         this.releaseButtons();
         return;
       }
@@ -448,8 +466,8 @@ export class Hands {
       case 'type': {
         const window = await this.keyboardWindow();
         if (!window) throw new BodyError('blocked', 'no window is in front, so nobody would get the text');
-        // An Enter can close the window, so what follows it comes in a batch of its own.
-        for (const line of deed.text.replace(/\r\n?/g, '\n').split(/(?<=\n)/)) {
+        for (const [n, line] of deed.text.replace(/\r\n?/g, '\n').split(/(?<=\n)/).entries()) {
+          if (n > 0) await this.staysInFront(window);
           const all = strokes(line);
           for (let i = 0; i < all.length; i += TYPING_BATCH) {
             await this.clear();
@@ -477,14 +495,15 @@ export class Hands {
 
   // ───────────── reading ─────────────
 
-  private ask<K extends ReaderCall['call']>(call: Extract<ReaderCall, { call: K }>, budgetMs: number): Promise<ReaderResults[K] | null> {
+  /** Undefined when the program has not answered in time, which is not the same as nothing. */
+  private ask<K extends ReaderCall['call']>(call: Extract<ReaderCall, { call: K }>, budgetMs: number): Promise<ReaderResults[K] | undefined> {
     const reader = this.reader;
-    if (!reader) return Promise.resolve(null);
+    if (!reader) return Promise.resolve(undefined);
     const id = this.nextCall++;
     const result = new Promise<ReaderResults[K]>((resolve, reject) => this.readerCalls.set(id, { resolve, reject }));
-    reader.postMessage({ id, call });
-    const late = new Promise<null>((resolve) => { setTimeout(() => resolve(null), budgetMs).unref(); });
-    return Promise.race([result.catch(() => null), late]);
+    reader.postMessage({ id, call, until: Date.now() + budgetMs } satisfies ReaderQuestion);
+    const late = new Promise<undefined>((resolve) => { setTimeout(() => resolve(undefined), budgetMs).unref(); });
+    return Promise.race([result.catch(() => undefined), late]);
   }
 
   private frontWindow(): DeskWindow | null {
@@ -514,23 +533,39 @@ export class Hands {
       ...(front ? { window: front.handle } : {}),
       elevated: front ? isOutOfReach(front.pid) : false,
       focus,
+      ...(found === undefined ? { late: true } : {}),
       elements: [],
       complete: false,
     };
   }
 
+  /** Menus and drop-down lists are windows of their own, in front of the main one. */
+  private partsOf(main: DeskWindow, isInFront: boolean): number[] {
+    const parts: number[] = [];
+    for (const window of windowsFrontToBack()) {
+      if (window.handle === main.handle) break;
+      if ((isInFront && window.pid === main.pid) || (openedBy(window.handle) === main.handle && !this.hidden.has(window.app))) parts.push(window.handle);
+    }
+    return [...parts, main.handle];
+  }
+
+  /** The window under a spot, when it is neither the one in front nor a part of it. */
+  behind(spot: Spot): Pick<Scene, 'app' | 'title' | 'window' | 'elevated'> | null {
+    const at = this.toPixel(spot);
+    const front = this.frontWindow();
+    const handle = windowAt(at.x, at.y);
+    const window = handle && !(front && this.partsOf(front, true).includes(handle)) ? describeWindow(handle) : null;
+    return window && { app: window.app, title: this.isSecret(window) ? '' : window.title, window: handle, elevated: isOutOfReach(window.pid) };
+  }
+
   async read(budgetMs: number, withTexts = false, near: Spot | null = null): Promise<Scene> {
     const started = performance.now();
-    const scene = await this.front(Math.min(250, budgetMs));
-    const front = this.frontWindow();
-    if (!front || this.isSecret(front)) return scene;
+    const behind = near && this.behind(near);
+    const scene: Scene = behind ? { ...behind, focus: null, elements: [], complete: false } : await this.front(Math.min(250, budgetMs));
+    const main = behind ? describeWindow(behind.window!) : this.frontWindow();
+    if (!main || this.isSecret(main)) return scene;
 
-    // Menus and drop-down lists are windows of their own, in front of the main one.
-    const windows: number[] = [];
-    for (const window of windowsFrontToBack()) {
-      if (window.handle === front.handle) { windows.push(window.handle); break; }
-      if (window.pid === front.pid || (openedBy(window.handle) === front.handle && !this.hidden.has(window.app))) windows.push(window.handle);
-    }
+    const windows = this.partsOf(main, !behind);
     // One after the other, so that a slow window does not take the menu in front of it along.
     const list: RawElement[] = [];
     scene.complete = true;
@@ -548,12 +583,12 @@ export class Hands {
     return scene;
   }
 
-  async under(spot: Spot): Promise<Element | null> {
+  async under(spot: Spot, budgetMs = 300): Promise<Element | null | undefined> {
     const at = this.toPixel(spot);
     const window = windowAt(at.x, at.y);
     if (window && this.isSecret({ app: appOf(window), className: classOf(window) })) return null;
-    const raw = await this.ask({ call: 'under', ...at }, 300);
-    return raw && this.maySee(raw) ? toElement(raw, 0, this.display) : null;
+    const raw = await this.ask({ call: 'under', ...at }, budgetMs);
+    return raw && (this.maySee(raw) ? toElement(raw, 0, this.display) : null);
   }
 
   /** Windows from front to back, for painting hidden apps over. Ours are left out: the capture does not show them. */

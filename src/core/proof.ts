@@ -292,7 +292,11 @@ async function proveTyping(text: string, watching: Watching): Promise<Proof> {
 
   const there = plain(field!.beforeCaret || field!.value || '');
   const what = there === '' ? 'the field is empty' : `the field holds "${there.slice(-120)}"`;
-  if (isAsBefore(field!)) return { level: 'nothing', detail: `the text did not arrive; ${what}` };
+  if (isAsBefore(field!)) {
+    // The same number once more. Nothing tells whether it was written anew, but it is there.
+    if (signs(field!.value ?? '') === signs(text)) return { level: 'reacted', detail: `${what}, as it did before` };
+    return { level: 'nothing', detail: `the text did not arrive; ${what}` };
+  }
   // Enter sends a message in one program, and only starts a new line in another.
   if (text.endsWith('\n')) return { level: 'reacted', detail: `after the Enter, ${what}` };
   if (arrived === 'almost') return { level: 'reacted', detail: what };

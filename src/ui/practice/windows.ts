@@ -102,6 +102,10 @@ export class Desk {
     return this.windows.at(-1) ?? null;
   }
 
+  windowAt(element: Element | null): DeskWindow | null {
+    return this.windows.find(({ root }) => root.contains(element)) ?? null;
+  }
+
   /** Everything that can hold something to press, from the top down. */
   get layers(): HTMLElement[] {
     return [...document.querySelectorAll<HTMLElement>('.menu'), ...this.windows.map(({ root }) => root).reverse(), this.bar];

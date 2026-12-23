@@ -9,7 +9,8 @@
  * and not guessed.
  */
 
-import { Accent, opensCall, unescape } from './accents.ts';
+import { Accent, opensCall } from './accents.ts';
+import { unescape, unescapePath } from './escapes.ts';
 import { MODIFIERS, chord, keyName } from './keys.ts';
 import type { Button, Direction, Measure, Spot, Step, Target } from './types.ts';
 
@@ -217,7 +218,7 @@ export class ScriptReader {
       }
       case 'open': {
         const { careful, rest } = takeMark(tail);
-        const what = words(rest);
+        const what = words(rest, unescapePath);
         if (what === '') throw new Unclear('open what?');
         return [{ do: 'open', what, careful }];
       }
@@ -331,18 +332,15 @@ function quoted(text: string): { inside: string; after: string } | null {
   return found && { inside: unescape(found[1]!), after: text.slice(found[0].length) };
 }
 
-/** What is written in quotes, or the bare rest when there are none. */
-function words(text: string): string {
-  const trimmed = text.trim().replace(/^[,:;-]\s*/, '');
-  return trimmed.startsWith('"') ? unquote(trimmed) : unescape(trimmed);
-}
+/** The name of a key needs no quotes, and one of them is a backslash. */
+const unquote = (text: string): string => (text.trim().startsWith('"') ? words(text) : text.trim());
 
-function unquote(text: string): string {
-  const trimmed = text.trim();
-  if (!trimmed.startsWith('"')) return trimmed;
+/** What is written in quotes, or the bare rest when there are none. */
+function words(text: string, read = unescape): string {
+  const trimmed = text.trim().replace(/^[,:;-]\s*/, '');
+  if (!trimmed.startsWith('"')) return read(trimmed);
   const end = trimmed.lastIndexOf('"');
-  const inner = end > 0 ? trimmed.slice(1, end) : trimmed.slice(1);
-  return unescape(inner);
+  return read(end > 0 ? trimmed.slice(1, end) : trimmed.slice(1));
 }
 
 /** True when a quote that is open at the start of this text is closed at its end. */

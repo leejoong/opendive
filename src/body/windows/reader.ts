@@ -19,6 +19,13 @@ export interface ReaderResults {
   under: RawElement | null;
 }
 
+/** Nobody waits for the answer any more after this moment, on the clock of Date.now(). */
+export interface ReaderQuestion {
+  id: number;
+  call: ReaderCall;
+  until: number;
+}
+
 const automation = new Automation();
 
 function answer(call: ReaderCall): ReaderResults[ReaderCall['call']] {
@@ -29,8 +36,10 @@ function answer(call: ReaderCall): ReaderResults[ReaderCall['call']] {
   }
 }
 
-parentPort!.on('message', ({ id, call }: { id: number; call: ReaderCall }) => {
+parentPort!.on('message', ({ id, call, until }: ReaderQuestion) => {
   try {
+    // A slow program must not keep the next question waiting with one that was given up.
+    if (Date.now() > until) throw new Error('too late');
     parentPort!.postMessage({ id, value: answer(call) });
   } catch (error) {
     parentPort!.postMessage({ id, error: error instanceof Error ? error.message : String(error) });

@@ -11,6 +11,7 @@
  * that, so the rules and the proof are the same for every accent.
  */
 
+import { unescape } from './escapes.ts';
 import { MODIFIERS, keyName } from './keys.ts';
 
 type Given = Readonly<Record<string, unknown>>;
@@ -183,26 +184,6 @@ function valueOf(written: string): unknown {
   }
   if (/^[[(]/.test(text)) return (text.match(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|-?\d+(?:\.\d+)?/g) ?? []).map(valueOf);
   return /^-?\d+(?:\.\d+)?$/.test(text) ? Number(text) : text;
-}
-
-const ESCAPES: Readonly<Record<string, string>> = { n: '\n', t: '\t', r: '\r', '"': '"', "'": "'", '\\': '\\', '/': '/' };
-
-/** C:\Users as it stands in a program, and not as it would have to be written: C:\\Users. */
-const BARE_PATH = /^[C-Zc-z]:\\(?!\\)/;
-
-/**
- * The escapes of JSON and Python, but a stray backslash stays what it is.
- * C:\new\table.txt holds neither a line break nor a tab. Only at its end, or
- * behind the name of a file, a path can be followed by one.
- */
-export function unescape(text: string): string {
-  const isPath = BARE_PATH.test(text);
-  return text.replace(/\\(?:u([0-9a-fA-F]{4})|([\s\S]))/g, (whole, code: string | undefined, sign: string | undefined, at: number) => {
-    const isPart = isPath && /[nrtu]/.test(whole[1]!) && at + whole.length < text.length && !/\.\w{2,5}$/.test(text.slice(0, at));
-    if (isPart) return whole;
-    if (code !== undefined) return String.fromCharCode(parseInt(code, 16));
-    return ESCAPES[sign!] ?? whole;
-  });
 }
 
 // ───────────────────────────── their words in ours ─────────────────────────────

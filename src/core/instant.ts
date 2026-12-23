@@ -91,7 +91,9 @@ const STOP = waysToSay('stop, stop it, stop that, stop right now, halt, abort, �
 /** What slips out before a stop. */
 const STOPPING = new Set([...STOP, ...waysToSay('no, ok, okay, yes, hey, wait, 아니, 야, 네, 응, 잠깐, 잠깐만')]);
 const CANCEL = waysToSay('cancel, cancel it, cancel that, never mind, forget it, 취소하다, 됐어, 됐어요');
-const CONTINUE = waysToSay('continue, go on, go ahead, carry on, keep going, resume, proceed, 계속하다, 계속 진행하다, 진행하다, 이어서 하다, 하던 거 계속하다');
+const CONTINUE = waysToSay(`continue, go on, go ahead, carry on, keep going, resume, proceed, 계속하다, 계속 진행하다, 진행하다, 이어서 하다, 하던 거 계속하다,
+  done, im done, all done, its done, thats done, i did it, i have done it, ive done it, i typed it, i have typed it, ive typed it, its in, i am ready, im ready, ready, finished, im finished,
+  다 했어, 다 했어요, 했어, 했어요, 했습니다, 다 했습니다, 입력했어, 입력했어요, 입력했습니다, 다 입력했어, 다 입력했어요, 쳤어, 쳤어요, 끝, 끝났어, 끝났어요, 끝냈어, 끝냈어요, 완료, 완료했어, 완료했어요, 완료했습니다`);
 const YES = waysToSay(`yes, yeah, yep, yup, sure, ok, okay, of course, absolutely, certainly, go ahead, go for it, do it, do that,
   allow, allow it, allow this, confirm, approve, approved, sounds good,
   네, 예, 넵, 네네, 응, 응응, ㅇㅇ, ㅇㅋ, 그래, 그래요, 그럼요, 좋아, 좋아요, 맞아, 맞아요, 오케이, 물론, 물론이죠, 물론이지, 당연하지,

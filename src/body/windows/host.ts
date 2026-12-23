@@ -35,9 +35,11 @@ const calls: Record<string, (hands: Hands, ...args: any[]) => unknown> = {
   act: (h, deed) => h.act(deed),
   arm: (h, on) => h.arm(on),
   letGo: (h) => h.letGo(),
-  front: (h, budget) => h.front(budget),
+  // Between two plain processes, a missing number arrives as null.
+  front: (h, budget) => h.front(budget ?? undefined),
   read: (h, budget, withTexts, near) => h.read(budget, withTexts, near),
-  under: (h, spot) => h.under(spot),
+  under: (h, spot, budget) => h.under(spot, budget ?? undefined),
+  behind: (h, spot) => h.behind(spot),
   windows: (h) => h.windows(),
   place: (h) => h.place(),
   frontHandle: (h) => h.frontHandle(),

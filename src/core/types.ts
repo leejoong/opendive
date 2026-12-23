@@ -90,6 +90,8 @@ export interface Scene {
   elevated: boolean;
   /** The element with the keyboard focus. */
   focus: Element | null;
+  /** The program has not said in time what has the focus. That is not the same as nothing. */
+  late?: boolean;
   elements: Element[];
   /** False when reading took too long or the list was cut. */
   complete: boolean;
@@ -145,13 +147,16 @@ export interface Body {
    * Program in front, focus and elements. When the time is up it gives back
    * what it has, and says that this is not complete. With texts, the list also
    * holds what is only there to be read (role 'text'), for a brain that cannot
-   * look at the picture. With a spot, what may be missing is only far from it.
+   * look at the picture. With a spot, it reads the window that is under it, and
+   * what may be missing is only far from it.
    */
   read(budgetMs: number, withTexts?: boolean, near?: Spot | null): Promise<Scene>;
   /** Like read(), without the list of elements. Fast enough to call after every step. */
-  front(): Promise<Scene>;
-  /** The element under a spot, or null when the program does not say. */
-  under(at: Spot): Promise<Element | null>;
+  front(budgetMs?: number): Promise<Scene>;
+  /** The element under a spot, null when the program does not say, or undefined when it has not answered in time. */
+  under(at: Spot, budgetMs?: number): Promise<Element | null | undefined>;
+  /** The window under a spot, when it is neither the one in front nor belongs to it. A click there reaches a program of which front() says nothing. */
+  behind(at: Spot): Promise<Pick<Scene, 'app' | 'title' | 'window' | 'elevated'> | null>;
   /** Carries one deed out. Rejects with a BodyError. */
   act(deed: Deed): Promise<void>;
   /** Resolves once a hand on the mouse or keyboard really sends 'takeover' (or no longer does). */

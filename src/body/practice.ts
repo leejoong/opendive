@@ -149,6 +149,11 @@ class Practice implements PracticeBody {
     return found && { id: 0, ...found };
   }
 
+  async behind(at: Spot): ReturnType<Body['behind']> {
+    const found = await this.ask<{ app: string; title: string } | null>(`desk.behind(${at.x}, ${at.y})`);
+    return found && { ...found, elevated: false };
+  }
+
   state(): Promise<DeskState> {
     return this.ask('desk.state()');
   }

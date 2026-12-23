@@ -67,10 +67,14 @@ function guid(text: string): Buffer {
   return Buffer.concat([bytes.subarray(0, 4).reverse(), bytes.subarray(4, 6).reverse(), bytes.subarray(6, 8).reverse(), bytes.subarray(8)]);
 }
 
-/** Runs a method that hands back an object, and returns null when it does not. */
-function fetchObject(call: (out: Buffer) => number): Pointer | null {
+const TIMEOUT = 0x80131505 | 0;
+
+/** Runs a method that hands back an object, and returns null when it does not. A program that has hung is not the same as one that has nothing. */
+function fetchObject(call: (out: Buffer) => number, isQuestion = false): Pointer | null {
   const out = Buffer.alloc(8);
-  if (!ok(call(out))) return null;
+  const result = call(out);
+  if (isQuestion && result === TIMEOUT) throw new Error('the program did not answer');
+  if (!ok(result)) return null;
   const pointer = out.readBigUInt64LE(0);
   return pointer === 0n ? null : pointer;
 }
@@ -207,7 +211,7 @@ export class Automation {
   }
 
   focused(): RawElement | null {
-    const element = fetchObject((out) => invoke(this.uia, AUTOMATION.focusedElement, shape.pointerOut, this.cache, out));
+    const element = fetchObject((out) => invoke(this.uia, AUTOMATION.focusedElement, shape.pointerOut, this.cache, out), true);
     if (!element) return null;
     try {
       const raw = this.describe(element);
@@ -226,7 +230,7 @@ export class Automation {
    * the words inside a button, so this climbs to the nearest thing one can press.
    */
   under(x: number, y: number): RawElement | null {
-    let element = fetchObject((out) => invoke(this.uia, AUTOMATION.elementFromPoint, shape.pointCacheOut, { x, y }, this.cache, out));
+    let element = fetchObject((out) => invoke(this.uia, AUTOMATION.elementFromPoint, shape.pointCacheOut, { x, y }, this.cache, out), true);
     if (!element) return null;
     const first = this.describe(element);
     let best = first;

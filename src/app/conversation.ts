@@ -298,7 +298,14 @@ export class Conversation {
       if (!session) this.dismiss();
       return;
     }
-    if (asking?.kind === 'question') return this.answer(asking, words);
+    if (asking?.kind === 'question') {
+      if (!asking.isSecret) return this.answer(asking, words);
+      // It may be the secret itself, said aloud. The bar still tells where it belongs.
+      const plain = instant(words, { asking: true, paused: true, apps: [] })?.kind;
+      if (plain === 'no') return this.answer(asking, null);
+      if (plain === 'yes' || plain === 'continue') return this.answer(asking, 'go on');
+      return this.render();
+    }
     if (asking?.kind === 'approval') {
       // Anything but a plain yes is a no, and may say what to do instead.
       if (meant?.kind !== 'yes' && meant?.kind !== 'no') session?.tell(words);
@@ -325,7 +332,8 @@ export class Conversation {
     this.answersByKeyboard = false;
     // Words that are still being written down were meant for this question, not for the next one.
     this.hearing?.abort();
-    if (this.input === 'hearing') this.turnTo('none');
+    this.pressedAt = null;
+    this.turnTo('none');
     this.stage.hush();
     this.render();
     await this.handover;

@@ -197,8 +197,7 @@ describe('a screen that changes under our hands', () => {
   test('in a list that moves up, the button of the next row is not the one that was meant', async () => {
     body.things = [{ role: 'button', name: 'Archive', x: 0.5, y: 0.9, onPress: (screen) => {
       screen.things = [screen.things[0]!, ...row('Lee', 0.3)];
-      screen.paint(0.8, 0.3);
-      screen.paint(0.8, 0.5);
+      for (const x of [0.2, 0.8]) { screen.paint(x, 0.3); screen.paint(x, 0.5); }
     } }, ...row('Kim', 0.3), ...row('Lee', 0.5)];
     const asked: string[] = [];
     await start(['click #1 "Archive"\nclick #3 "Send"\n', 'stuck "Kim is gone"'], {
@@ -207,6 +206,52 @@ describe('a screen that changes under our hands', () => {
     assert.equal(body.deeds.length, 1);
     assert.deepEqual(asked, []);
     assert.match(told(2), /click "Send": not carried out, the screen has changed at that place; now there: button "Send"/);
+  });
+
+  test('a yes is for what the person saw, and not for what has moved into its place', async () => {
+    const mails = (names: string[]) => names.flatMap((name, i) => [
+      { role: 'text', name, x: 0.2, y: 0.2 + i * 0.2 }, { role: 'button', name: 'Delete', x: 0.8, y: 0.2 + i * 0.2, onPress: () => { pressed.push(name); } },
+    ]);
+    const pressed: string[] = [];
+    const show = (names: string[]): void => { body.things = mails(names); };
+    for (const [before, after, line] of [
+      [['Draft', 'Contract'], ['Contract'], 'click #2 "Delete"\n'], [['Draft'], ['New', 'Draft'], 'click #2 "Delete"\n'],
+      [['Draft', 'Contract', 'Party'], ['Contract', 'Party'], 'click #4 "Delete"\n'],
+    ] as const) {
+      show([...before]);
+      const asked: string[] = [];
+      await start([line, 'stuck "It has moved"'], {
+        approve: async ({ about }) => { asked.push(about); show([...after]); return true; },
+      }).run();
+      assert.deepEqual([asked, pressed], [['Delete'], []], `${before} became ${after}`);
+      assert.match(told(2), /click "Delete": not carried out, the screen has changed at that place; now there: button "Delete" of something else/);
+    }
+  });
+
+  test('a yes still counts when only something else on the screen goes on', async () => {
+    body.things = [
+      { role: 'text', name: 'Draft', x: 0.2, y: 0.5 }, { role: 'button', name: 'Delete', x: 0.8, y: 0.5 }, { role: 'text', name: 'Song 1', x: 0.5, y: 0.9 },
+    ];
+    let asked = 0;
+    await start(['click #2 "Delete"\n', 'done "ok"'], {
+      approve: async () => { asked++; body.things[2]!.name = 'Song 2'; body.paint(0.5, 0.9, 2); body.paint(0.5, 0.5, 0); body.paint(0.4, 0.5, 0); return true; },
+    }).run();
+    assert.deepEqual([asked, deeds()], [1, ['click']]);
+  });
+
+  test('a yes for one order is none for the next', async () => {
+    body.title = 'Order 1001 - Shop';
+    body.things = [{ role: 'button', name: 'Delete', x: 0.5, y: 0.5 }];
+    const asked: string[] = [];
+    await start(['click #1 "Delete"\n', 'stuck "x"'], {
+      approve: async ({ title }) => { asked.push(title); body.title = 'Order 1002 - Shop'; return asked.length === 1; },
+    }).run();
+    assert.deepEqual([asked, deeds()], [['Order 1001 - Shop', 'Order 1002 - Shop'], []]);
+    // But a new mail in the count of the title makes no other window of it.
+    body.title = '(3) Inbox';
+    asked.length = 0;
+    await start(['click #1 "Delete"\n', 'done "x"'], { approve: async ({ title }) => { asked.push(title); body.title = '(4) Inbox *'; return true; } }).run();
+    assert.deepEqual([asked, deeds()], [['(3) Inbox'], ['click']]);
   });
 
   test('something with another name is not pressed, however often it is tried', async () => {
@@ -282,6 +327,15 @@ describe('a screen that changes under our hands', () => {
     assert.deepEqual(deeds(), ['click', ...Array<string>(6).fill('press')]);
     assert.match(told(2), /\(type "quiet": not carried out, the keyboard focus is on the slider "Volume", which takes nothing but a number, as in type "30"\)/);
     assert.deepEqual(outcome.steps.at(-1)!.proof, { level: 'shown', detail: 'the slider "Volume" is now at "30"' });
+  });
+
+  test('a click that misses its button proves nothing, although the page takes the focus', async () => {
+    const page = { role: 'document', name: 'Shop', x: 0.7, y: 0.5, box: { x: 0, y: 0.1, w: 1, h: 0.9 }, onPress: (screen: FakeBody) => { screen.focus = screen.things.at(-1)!; } };
+    body.things = [field(), page];
+    body.focus = body.things[0]!;
+    const meantIt: Answer = () => { body.focus = body.things[0]!; return 'click 700,250 "Shop"\ndone "The page has the keyboard"'; };
+    const outcome = await start(['click 700,250 "Add to basket"\ndone "It is in the basket"', meantIt]).run();
+    assert.deepEqual([outcome.text, levels()], ['The page has the keyboard', ['reacted', 'shown']]);
   });
 
   test('letters do not press buttons', async () => {
@@ -411,6 +465,74 @@ describe('asking the person', () => {
     assert.deepEqual(deeds(), ['click']);
   });
 
+  test('the same when a program tells nothing at all about itself', async () => {
+    const asked: string[] = [];
+    const approve = async ({ reason, about }: ApprovalRequest): Promise<boolean> => { asked.push(`${reason}: ${about}`); return true; };
+    await start(['click 500,250 "OK"\n', 'done "ok"'], { approve }).run();
+    assert.deepEqual([asked, deeds()], [['unread: OK'], ['click']]);
+    // What cannot be mistaken for an answer is left to the brain.
+    await start(['click 500,250 "Bold"\nclick 500,250\n', 'done "ok"'], { approve }).run();
+    assert.equal(asked.length, 1);
+    body.things = [{ role: 'text', name: 'Settings saved', x: 0.5, y: 0.4 }];
+    await start(['click 500,250 "OK"\n', 'done "ok"'], { approve }).run();
+    assert.equal(asked.length, 1, 'here it can be read');
+  });
+
+  test('a program that has not said in time what it holds is asked once more, and then the person', async () => {
+    const asked: string[] = [];
+    const approve = async ({ reason, about }: ApprovalRequest): Promise<boolean> => { asked.push(`${reason}: ${about}`); return false; };
+    body.things = [{ ...field(), name: 'Password', secret: true }, { role: 'button', name: 'Yes, delete all', x: 0.5, y: 0.7 }];
+    const front = body.front.bind(body);
+    const under = body.under.bind(body);
+    for (const [wakes, line, focus, expected, level] of [
+      // It wakes up when it gets more time, and tells of a password field.
+      [true, 'type "hunter2"\n', 0, [], 'failed'], [false, 'type "hunter2"\n', 0, ['unread: hunter2'], undefined],
+      [false, 'press enter\n', 1, ['unread: Enter'], undefined], [false, 'click 500,350 "the blue one"\n', null, ['unread: the blue one'], undefined],
+      [true, 'click 500,350 "the blue one"\n', null, ['delete: Yes, delete all'], undefined],
+    ] as const) {
+      asked.length = body.deeds.length = events.length = 0;
+      body.focus = focus === null ? null : body.things[focus]!;
+      body.front = async (budget) => (wakes && budget ? front() : { ...(await front()), focus: null, late: true });
+      body.under = async (at, budget) => (wakes && budget ? under(at) : undefined);
+      brain = new FakeBrain(clock, []);
+      const session = start([line, 'stuck "x"'], { approve });
+      // Text and pictures as from a brain that points at the picture.
+      const read = body.read;
+      body.read = async () => ({ ...(await front()), elements: [], complete: true });
+      await session.run();
+      body.read = read;
+      assert.deepEqual([asked, deeds(), levels()[0]], [expected, [], level], line);
+    }
+  });
+
+  test('a click into a window behind the one in front is judged by that window', async () => {
+    body.things = [{ role: 'text', name: 'Holiday plans', x: 0.2, y: 0.2 }];
+    body.behind = async ({ x }) => (x > 0.5 ? { app: 'kakaotalk.exe', title: 'Boss', window: 7, elevated: false } : null);
+    const read = body.read.bind(body);
+    const spots: Array<number | undefined> = [];
+    body.read = async (budget, withTexts, near) => {
+      if (withTexts) spots.push(near?.x);
+      return near && near.x > 0.5 ? { ...(await body.front()), app: 'kakaotalk.exe', elements: [{ ...(await read(budget, true)).elements[0]!, name: 'Delete this chat for good?', box: { x: 0.6, y: 0.4, w: 0.2, h: 0.1 } }], complete: true } : read(budget, withTexts);
+    };
+    const asked: string[] = [];
+    const approve = async ({ app, title, reason, about }: ApprovalRequest): Promise<boolean> => { asked.push(`${app} ${title} ${reason}: ${about}`); return false; };
+    await start(['click 700,250 "Send"\n', 'click 700,250 "OK"\n', 'stuck "x"'], { approve }).run();
+    assert.equal(asked[0], 'kakaotalk.exe Boss send: Send');
+    assert.equal(asked[1], 'kakaotalk.exe Boss delete: OK (Delete this chat for good?)');
+    assert.ok(spots.every((x) => x === 0.7), 'the texts are read where the click goes');
+    const outcome = await start(['click 700,250 "Smile"\n', 'stuck "x"'], { approve, hidden: new Set(['kakaotalk.exe']) }).run();
+    assert.equal(outcome.steps[0]!.proof!.code, 'covered');
+    assert.deepEqual(deeds(), []);
+  });
+
+  test('a yes is not lost where the picture never rests', async () => {
+    body.things = [];
+    let asked = 0;
+    const again: Answer = () => { body.paint(0.5, 0.5); return 'click 500,250 "Pay now"\n'; };
+    const outcome = await start([again, again, again, 'done "Paid"'], { approve: async () => { asked++; body.paint(0.5, 0.5); return true; } }).run();
+    assert.deepEqual([outcome.state, asked, deeds()], ['done', 1, ['click']]);
+  });
+
   test('the picture of the question is taken when it is put', async () => {
     body.things = [field(), send];
     let looks = 0;
@@ -448,6 +570,9 @@ describe('asking the person', () => {
     for (const [focus, question, expected] of [
       [secret, 'Ready?', true], [null, 'What is your password?', true], [null, '카드 번호를 알려 주세요', true], [null, 'Which PIN?', true],
       [null, 'Which folder?', false], [field(), 'Shall I pin it to the top of the list, or spin it?', true], [null, 'Which shopping list?', false],
+      [null, 'Which code did they send to your phone?', true], [null, 'Please give me the 6-digit code from the text message', true], [null, 'What is your account number?', true],
+      [null, 'Wie lautet dein Passwort?', true], [null, 'パスワードを入力してください', true], [null, '문자로 온 여섯 자리 숫자를 알려 주세요', true], [null, '주민등록번호를 알려 주세요', true],
+      [null, 'What is the postcode?', false], [null, 'Which code editor do you use?', false], [null, 'Which phone shall I call?', false], [null, '전화번호를 알려 주세요', false], [null, '몇 번째 메시지에 답할까요?', false],
     ] as const) {
       body.things = focus ? [focus] : [];
       body.focus = body.things[0] ?? null;

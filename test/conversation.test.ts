@@ -455,6 +455,25 @@ describe('asking for a yes', () => {
     assert.equal(body.deeds.length, 1);
   });
 
+  test('nor do words that are still being spoken when the button is clicked', async () => {
+    body.things.push({ role: 'button', name: 'Delete', x: 0.5, y: 0.7 });
+    const conversation = begin(['click #1 "Save" !\nclick #3 "Delete" !\n', 'done "Saved."\n']);
+    const work = type(conversation, 'save it');
+    await until('the first question', showing('approval'));
+    conversation.talk(true);
+    await clock.sleep(900);
+    await conversation.fromBar({ do: 'yes' });
+    assert.ok(stage.log.includes('forget the recording'));
+    await until('the second question', () => stage.shows === 'approval' && 'about' in stage.view && stage.view.about === 'Delete');
+    heard = 'yes';
+    conversation.talk(false);
+    await conversation.fromBar({ do: 'sound', wav: SOUND });
+    assert.equal(stage.shows, 'approval');
+    await conversation.fromBar({ do: 'no' });
+    await work;
+    assert.equal(body.deeds.length, 1);
+  });
+
   test('stopping takes the question back', async () => {
     const conversation = asking();
     const work = type(conversation, 'go');
@@ -490,6 +509,22 @@ describe('a question of the brain', () => {
     await conversation.fromBar(view.buttons.find(({ strong }) => strong)!.sends);
     await work;
     assert.match(brain.turns[1]!.text, /ask "Please type your password\."\nperson: "go on"/);
+  });
+
+  test('nor does one that is said aloud reach the model', async () => {
+    body.things = [{ role: 'edit', name: 'Password', secret: true, x: 0.5, y: 0.2 }];
+    for (const [words, passes] of [['done', true], ['다 했어요', true], ['go on', true], ['no', true]] as const) {
+      const conversation = begin(['ask "Please type your password, then tell me to go on"\n', 'done "You are in."\n']);
+      const work = type(conversation, 'sign me in');
+      await until('the question', () => stage.shows === 'message' && stage.text.startsWith('Please type'));
+      await say(conversation, 'hunter 2');
+      await type(conversation, 'hunter2');
+      assert.match(stage.text, /^Please type/, 'the question still stands');
+      await say(conversation, words);
+      await work;
+      assert.equal(passes, brain.turns.length === 2);
+      assert.ok(brain.turns.every(({ text }) => !text.includes('hunter')));
+    }
   });
 
   test('closing it is an answer too', async () => {

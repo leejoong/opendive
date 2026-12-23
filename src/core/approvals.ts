@@ -56,7 +56,7 @@ function byItself({ step, scene, element, request }: Situation): Verdict | null 
 }
 
 /** What a step says of itself, word for word. */
-function aboutOf(step: Step, element: Element | null): string {
+export function aboutOf(step: Step, element: Element | null): string {
   switch (step.do) {
     case 'click': return namesOf(step, element)[0] ?? '';
     case 'type': return step.text;

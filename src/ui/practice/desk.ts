@@ -26,6 +26,8 @@ export interface DeskPage {
   elements(withTexts?: boolean): Described[];
   front(): { app: string; title: string; focus: Described | null };
   under(x: number, y: number): Described | null;
+  /** The window at this place, when it is not the one in front. */
+  behind(x: number, y: number): { app: string; title: string } | null;
 }
 
 declare global {
@@ -51,6 +53,10 @@ window.desk = {
   elements: (withTexts = false) => readElements(desk.layers, withTexts),
   front: () => ({ app: desk.front?.app ?? 'desktop', title: desk.front?.title ?? words.desktop, focus: readFocus() }),
   under: readUnder,
+  behind: (x, y) => {
+    const window = desk.windowAt(document.elementFromPoint(x * innerWidth, y * innerHeight));
+    return window && window !== desk.front ? { app: window.app, title: window.title } : null;
+  },
 };
 
 // ───────────────────────────── the clipboard ─────────────────────────────

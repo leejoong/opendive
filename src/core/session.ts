@@ -9,16 +9,17 @@
  */
 
 import { aim, type Aim } from './aim.ts';
-import { judge, needsSurroundings } from './approvals.ts';
+import { aboutOf, judge, needsSurroundings } from './approvals.ts';
 import { realClock, type Clock } from './clock.ts';
 import { isQuiet } from './keys.ts';
 import { buildCheck, buildTurn, missingIn, quote, stepLine, type Entry, type TurnInput } from './prompt.ts';
-import { changedNear, compare, countCells, isExactly, plain, prove, sameName } from './proof.ts';
+import { compare, countCells, isExactly, plain, prove, sameName } from './proof.ts';
 import { ScriptReader, type Line } from './script.ts';
 import { isAmount, slide } from './slider.ts';
+import { findAgain, isSolid, standing, stirAround } from './still.ts';
 import {
   BodyError, ServiceError,
-  type ApprovalRequest, type Body, type Brain, type Deed, type Element, type EndReason, type Fingerprint, type Frame,
+  type ApprovalRequest, type Body, type Box, type Brain, type Deed, type Element, type EndReason, type Fingerprint, type Frame,
   type Language, type Outcome, type Proof, type Reason, type Scene, type SessionEvent, type SessionState, type Spot, type Step,
   type StepRecord, type Target, type Turn, type Usage, type Verdict,
 } from './types.ts';
@@ -58,8 +59,27 @@ interface View {
   base: Fingerprint;
 }
 
+/** What a place is held against. */
+interface Before {
+  elements: readonly Element[];
+  /** Taken before the list was read. */
+  base: Fingerprint;
+  print: Fingerprint;
+  /** The person saw it and said yes. Then the names have to agree, whatever the picture says. */
+  isApproved: boolean;
+}
+
 /** What to do after a line: go on with the next one, look again, or end. */
 type Next = 'next' | 'fresh' | Outcome;
+
+/** What a step will reach, as far as the program says. */
+interface There {
+  element: Element | null;
+  /** It may have become the same button of something else. */
+  isUnsure?: boolean;
+  /** The program has not answered in time. */
+  isLate?: boolean;
+}
 
 /** Why a step was not carried out. */
 interface Gone {
@@ -87,6 +107,10 @@ const NEWS_AT_MOST = 6;
 const FIRST_WORD_MS = 360_000;
 const NEXT_WORD_MS = 45_000;
 const SAME_STEP_TRIES = 5;
+/** A line that was held back so often because the screen had changed is tried all the same, unless something else would get it. */
+const RESTLESS_DROPS = 3;
+/** Something as wide as this, in parts of the display, is a row and not a button in it. */
+const WIDE = 0.2;
 /** A window that comes up this soon after a step is one that the step has opened. */
 const OPENED_MS = 1500;
 /** So often the brain may come back with what the person said no to. */
@@ -94,14 +118,20 @@ const INSISTS = 3;
 /** Whoever does not want this sent does not want it sent with another button either. */
 const FOR_THE_WHOLE_WINDOW: ReadonlySet<Reason> = new Set(['send', 'pay', 'publish']);
 /** A question for one of these gets no answer that a brain could read. */
-const SECRET = /\bpass(?:word|code|phrase)\b|\bpin\b|\botp\b|\bcv[cv]\b|\b(?:one-time|verification|authentication|security|login|sign-in|2fa) code\b|\bcard (?:number|details)\b|비밀 ?번호|비번|암호|인증 ?(?:번호|코드)|보안 ?코드|일회용|카드 ?번호/i;
+const SECRET = new RegExp([
+  String.raw`\bpass(?:word|code|phrase)s?\b|\bpin\b|\botp\b|\bcv[cv]\b|\b(?:card|account|social security|passport) (?:number|details)\b|\bssn\b|\bsecret key\b|\brecovery (?:key|phrase)\b`,
+  // A code by which somebody proves who they are. A postcode or the code of a door is none.
+  String.raw`\b(?:one-time|verification|authentication|authenticator|confirmation|security|login|sign-in|access|backup|2fa|sms) codes?\b`,
+  String.raw`\b(?:codes?|digits)\b.*\b(?:phone|text(?:ed)?(?: message)?|sms|e-?mail|sent|received|got|authenticator)\b|\b(?:sent|received|got|texted|\d+-digit)\b.*\bcodes?\b`,
+  '비밀 ?번호|비번|암호|인증 ?(?:번호|코드)|보안 ?코드|일회용|카드 ?번호|계좌 ?번호|주민 ?(?:등록)? ?번호|여권 ?번호|복구 ?(?:키|코드|문구)',
+  '(?:문자|메시지|휴대폰|핸드폰|전화|이메일|메일|카톡).{0,12}(?:온|받은|받으신|전송된|보낸|도착한).{0,12}(?:번호|숫자|코드)|\\d ?자리 ?(?:번호|숫자|코드)',
+  'passwort|kennwort|mot de passe|contraseña|clave de acceso|senha|parola d.ordine|wachtwoord|hasło|lösenord|пароль|şifre|パスワード|暗証番号|認証コード|密码|密碼|验证码|驗證碼|mật khẩu|kata sandi|รหัสผ่าน|كلمة (?:المرور|السر)',
+].join('|'), 'iu');
 const DEEDS_PER_ANSWER = 40;
 /** So often a brain may be sent back because what it reports cannot be seen. */
 const DOUBTS = 2;
 /** One line was asked for. */
 const LONGEST_CHECK = 1000;
-/** These hold other things. That one is still there says nothing about what is in it. */
-const CONTAINERS = new Set(['document', 'custom', 'pane', 'group', 'window', 'list', 'table', 'grid', 'tree', 'image', 'tabs', 'tool bar']);
 /** The focus on one of these means typed letters would press things instead of writing. */
 const NOT_FOR_TEXT = new Set(['button', 'link', 'check box', 'radio button', 'tab', 'menu item', 'slider', 'image', 'split button']);
 const NOT_SEEN_YET = 'you wrote this before you could see the result. If the screen shows that it is done, write done again; if not, go on';
@@ -138,6 +168,8 @@ export class Session {
   /** The window our last step left in front. Typing goes there and nowhere else. */
   private expected: Pick<Scene, 'app' | 'window'> = { app: '' };
   private restless: Uint8Array | null = null;
+  /** What we have clicked and typed into since the last look. That it looks different now is no news. */
+  private ours: Box[] = [];
   /** When the last deed was over, on our clock. */
   private actedAt = -Infinity;
   /** The names on the last list that was read, for a brain that cannot look. */
@@ -248,8 +280,7 @@ export class Session {
     await this.body.wake?.();
     await this.drawn(this.whole.signal);
     const base = await this.body.glance();
-    const { sees } = this.options.brain;
-    const scene = await this.body.read(sees ? READ_BUDGET_MS : READ_ALL_BUDGET_MS, !sees);
+    const scene = await this.list();
     const frame = await this.body.look();
     this.whole.signal.throwIfAborted();
     if (this.options.hidden?.has(scene.app)) {
@@ -258,8 +289,15 @@ export class Session {
       if (!frame.covered.includes(scene.app)) frame.covered.push(scene.app);
     }
     this.expected = scene;
+    this.ours = [];
     this.listed = namesIn(scene);
     return { scene, frame, base };
+  }
+
+  /** What the brain gets to choose from. */
+  private list(): Promise<Scene> {
+    const { sees } = this.options.brain;
+    return this.body.read(sees ? READ_BUDGET_MS : READ_ALL_BUDGET_MS, !sees);
   }
 
   /** Waits until what the last deed did must be in the picture. */
@@ -463,7 +501,7 @@ export class Session {
           const next = this.trouble(step, 'not asked again, because the person did not want to answer it. Look for it on the screen, or write stuck and say what is missing');
           return this.tries.get(stepLine(step))! >= INSISTS ? this.end('stuck', step.question, 'unanswered') : next;
         }
-        const isSecret = SECRET.test(step.question) || (await this.body.front()).focus?.secret === true;
+        const isSecret = SECRET.test(step.question) || (await this.inFront(true)).focus?.secret === true;
         const text = await this.withPerson('question', signal, () => {
           this.emit({ type: 'question', question: step.question });
           return this.options.answer(step.question, isSecret, this.whole.signal);
@@ -534,43 +572,56 @@ export class Session {
     let around: Scene | null = null;
     /** What the person said yes to. It counts for this step and in this window. */
     let granted = '';
+    let { aims } = places;
+    /** The screen the brain saw, and after a yes the one the person saw. */
+    let before: Before = { elements: view.scene.elements, base: view.base, print: view.frame.print, isApproved: false };
 
     for (;;) {
       await abortable(this.onDuty(), signal);
       // Typed letters are read back from the field, not from the picture.
       if (step.do !== 'type') await this.drawn(signal);
-      const [print, scene] = await Promise.all([this.body.glance(), this.body.front()]);
-      signal.throwIfAborted();
+      const [target] = aims;
+      const [print, front, behind] = await abortable(Promise.all([
+        this.body.glance(), this.inFront(step.do === 'type' || step.do === 'press'), target ? this.body.behind(target.at) : null,
+      ]), signal);
 
-      const check = places.aims.length > 0
-        ? await this.stillThere(places.aims, view, print)
-        : this.stillInFront(step, scene);
+      const check = target
+        ? await abortable(this.stillThere(aims, before, print), signal)
+        : this.stillInFront(step, front);
       if ('gone' in check) {
-        const drops = (this.drops.get(line) ?? 0) + 1;
-        this.drops.set(line, drops);
-        if (drops >= SAME_STEP_TRIES) return this.end('stuck', check.gone, 'no-effect');
-        // A picture that never rests would keep us here for ever, and the brain has now looked three times.
-        if (drops < 3 || check.isOther) return this.trouble(named, check.gone);
+        const next = this.dropped(line, named, check);
+        if (next) return next;
       }
-      const element = 'gone' in check ? null : check.element;
+      const { element, isUnsure, isLate }: There = 'gone' in check ? { element: null } : check;
 
+      // A click also reaches a window that is not in front. Then it is that one which has to be judged.
+      const scene: Scene = behind ? { ...front, ...behind, focus: null } : front;
       if (!around && needsSurroundings({ step: named, scene, element })) {
-        around = await abortable(this.body.read(READ_ALL_BUDGET_MS, true, places.aims[0]?.at ?? (scene.focus ? middle(scene.focus) : undefined)), signal);
+        around = await abortable(this.body.read(READ_ALL_BUDGET_MS, true, target?.at ?? (scene.focus ? middle(scene.focus) : undefined)), signal);
         continue; // reading takes a while: check again
       }
-      const { elements } = around?.elements.length ? around : view.scene;
+      const { elements } = around?.elements.length ? around : behind && step.do !== 'drag' ? { elements: [] } : view.scene;
       const judged = judge({
         step: named, scene: { ...scene, elements }, element, request: this.persons.join('\n'), hidden: this.options.hidden ?? new Set(),
       });
-      // OK can mean anything. When nobody could read the question it answers, the person has to.
-      const verdict: Verdict = judged.kind === 'go' && around?.complete === false
-        ? { kind: 'ask', reason: 'unread', about: element?.name || ('label' in named ? named.label : '') }
-        : judged;
-      const allowed = await this.allow(verdict, named, places.aims[0], scene, granted, signal);
+      // OK can mean anything. When nobody could read the question it answers, or what gets the key, the person has to.
+      const about = aboutOf(named, element);
+      const isUnread = isLate || (around !== null && (!around.complete || (step.do === 'click' && about !== '' && isSilent(around, about))));
+      const verdict: Verdict = judged.kind === 'go' && isUnread ? { kind: 'ask', reason: 'unread', about: about || element?.name || '' } : judged;
+      if (verdict.kind === 'ask' && isUnsure) {
+        const next = this.dropped(line, named, { gone: 'not carried out, the screen has changed beside that place. Look whether it is still what you mean', isOther: false });
+        if (next) return next;
+      }
+      const allowed = await this.allow(verdict, named, target, scene, granted, signal);
       if (typeof allowed === 'object' && 'yes' in allowed) {
-        // The person may have moved things while deciding: check again.
+        // Things may have moved while the person was deciding: check again.
         granted = allowed.yes;
         around = null;
+        const { elements } = allowed;
+        before = { elements, base: print, print, isApproved: true };
+        aims = aims.map((one) => ({ ...one, element: findAgain(one, elements) ?? one.element }));
+        // Where the picture never rests, the yes must not be lost to that.
+        this.drops.set(line, Math.min(this.drops.get(line) ?? 0, RESTLESS_DROPS - 1));
         continue;
       }
       if (allowed !== 'next') return allowed;
@@ -578,8 +629,23 @@ export class Session {
       signal.throwIfAborted();
       this.drops.delete(line);
       this.restless ??= selfMoving(view.frame.print, print);
-      return this.act(named, places.deed, element, { print, scene }, signal);
+      return this.act(named, places.deed, element, { print, scene: front }, signal);
     }
+  }
+
+  /** Counts how often a line was held back. Gives what comes next, or null when it is time to try it all the same. */
+  private dropped(line: string, step: DeedStep, { gone, isOther }: Gone): Next | null {
+    const drops = (this.drops.get(line) ?? 0) + 1;
+    this.drops.set(line, drops);
+    if (drops >= SAME_STEP_TRIES) return this.end('stuck', gone, 'no-effect');
+    // A picture that never rests would keep us here for ever, and the brain has now looked three times.
+    return drops < RESTLESS_DROPS || isOther ? this.trouble(step, gone) : null;
+  }
+
+  /** The window in front. When it matters who gets the keys, a slow program has more time to say what has the focus. */
+  private async inFront(isForKeys: boolean): Promise<Scene> {
+    const scene = await this.body.front();
+    return scene.late && isForKeys ? this.body.front(READ_ALL_BUDGET_MS) : scene;
   }
 
   private places(step: DeedStep, view: View): { aims: Aim[]; deed: Deed } | { problem: string } {
@@ -614,27 +680,32 @@ export class Session {
   }
 
   /** Is what the brain saw still where it saw it? */
-  private async stillThere(aims: Aim[], view: View, now: Fingerprint): Promise<{ element: Element | null } | Gone> {
-    let first: Element | null = null;
+  private async stillThere(aims: Aim[], before: Before, now: Fingerprint): Promise<There | Gone> {
+    const result: There = { element: null };
+    let later: Element[] | null = null;
     for (const [i, place] of aims.entries()) {
-      const there = await this.body.under(place.at);
-      if (i === 0) first = there ?? place.element;
-      if (!changedNear(compare(place.fromList ? view.base : view.frame.print, now), now, place.at)) continue;
-      // In a list that has moved up, the next row has a button of the same name. So a name proves something only when it is the only one.
-      const isCalledSo = there !== null && place.label !== '' && sameName(place.label, there.name);
-      const isMeant = isCalledSo || (there !== null && place.element !== null && isSame(place.element, there));
-      const isOnlyOne = there !== null && view.scene.elements.filter(({ role, name }) => role === there.role && isExactly(name, there.name)).length < 2;
-      if (isMeant && isOnlyOne) continue;
-      return {
-        gone: `not carried out, the screen has changed at that place${there?.name ? `; now there: ${there.role} ${quote(there.name, 80)}` : ''}`,
-        isOther: !isMeant && place.label !== '' && !!there?.name && !CONTAINERS.has(there.role),
-      };
+      const own = place.element && place.element.box.w < WIDE ? [place.element.box] : [];
+      const stir = stirAround(compare(place.fromList ? before.base : before.print, now), now, place.at, [...this.ours, ...own]);
+      const hasMoved = before.isApproved || stir.near || stir.beside || stir.anywhere;
+      let there = await this.body.under(place.at);
+      // As long as nothing has moved, the list says what is there.
+      if (there === undefined && (hasMoved || !place.element)) there = await this.body.under(place.at, READ_ALL_BUDGET_MS);
+      if (i === 0) Object.assign(result, { element: there ?? place.element, isLate: there === undefined && (hasMoved || !place.element) });
+      if (!hasMoved) continue;
+      if (place.element || stir.near) later ??= (await (before.isApproved ? this.body.read(READ_ALL_BUDGET_MS, true, place.at) : this.list())).elements;
+      const verdict = standing(place, there ?? null, before.elements, later ?? [], stir);
+      if (verdict === 'unsure') result.isUnsure = true;
+      if (verdict === 'same' || verdict === 'unsure') continue;
+      const isOther = verdict === 'other';
+      const isTwin = place.element?.name === there?.name;
+      const instead = there?.name && (isOther || !isTwin) ? `; now there: ${there.role} ${quote(there.name, 80)}${isTwin ? ' of something else' : ''}` : '';
+      return { gone: `not carried out, the screen has changed at that place${instead}`, isOther };
     }
-    return { element: first };
+    return result;
   }
 
   /** Letters go to whatever has the focus, so a window that jumped in front must not get them. */
-  private stillInFront(step: DeedStep, scene: Scene): { element: Element | null } | Gone {
+  private stillInFront(step: DeedStep, scene: Scene): There | Gone {
     if (step.do !== 'type' && step.do !== 'press') return { element: null };
     const isOurs = scene.window === this.expected.window || this.clock.now() - this.actedAt < OPENED_MS;
     if (scene.app !== this.expected.app || !isOurs) {
@@ -644,13 +715,17 @@ export class Session {
       const instead = scene.focus.role === 'slider' ? 'which takes nothing but a number, as in type "30"' : 'which takes no text. Click the text field first';
       return { gone: `not carried out, the keyboard focus is on the ${scene.focus.role} ${quote(scene.focus.name, 80)}, ${instead}`, isOther: true };
     }
-    return { element: scene.focus };
+    return { element: scene.focus, isLate: scene.late === true };
   }
 
-  /** Turns a verdict into go or no-go, with the person's help when needed. Gives their yes, or 'next' when nothing is in the way. */
+  /**
+   * Turns a verdict into go or no-go, with the person's help when needed. Gives
+   * their yes and what was on the screen when they were asked, or 'next' when
+   * nothing is in the way.
+   */
   private async allow(
     verdict: Verdict, step: DeedStep, place: Aim | undefined, scene: Scene, granted: string, signal: AbortSignal,
-  ): Promise<{ yes: string } | Next> {
+  ): Promise<{ yes: string; elements: Element[] } | Next> {
     if (verdict.kind === 'go') return 'next';
     if (verdict.kind === 'refuse') {
       const why = {
@@ -664,9 +739,10 @@ export class Session {
     }
 
     const { reason, about } = verdict;
-    const window = [scene.app, scene.window, steady(scene.title)];
-    const yes = JSON.stringify([reason, about, ...window]);
+    const yes = JSON.stringify([reason, about, scene.app, scene.window, steady(scene.title)]);
     if (yes === granted) return 'next';
+    // A yes is for exactly this. A no reaches further: it also holds when the clock in the title goes on.
+    const window = [scene.app, scene.window, scene.title.replace(/[\d()[\]*•●]+/g, '').trim()];
     // Another row is another thing, even when its button has the same name.
     const row = place && [Math.round(place.at.x * 50), Math.round(place.at.y * 50)];
     const no = JSON.stringify(FOR_THE_WHOLE_WINDOW.has(reason) ? [reason, ...window] : [reason, about, ...window, row]);
@@ -675,13 +751,15 @@ export class Session {
       if (++this.insists >= INSISTS) return this.end('stuck', '', 'declined');
       return this.trouble(step, 'not carried out. The person said no to this, and a no is final. Write done, and say what is ready and what you left undone');
     }
-    const { picture } = await abortable(this.body.look(), signal);
+    const [{ picture }, { elements }] = await abortable(Promise.all([
+      this.body.look(), this.body.read(READ_ALL_BUDGET_MS, true, place?.at),
+    ]), signal);
     const request: ApprovalRequest = { step, reason, about, app: scene.app, title: scene.title, spot: place?.at ?? null, picture };
     const allowed = await this.withPerson('approval', signal, () => {
       this.emit({ type: 'approval', request });
       return this.options.approve(request, this.whole.signal);
     });
-    if (allowed) return { yes };
+    if (allowed) return { yes, elements };
     if (this.persons.length > said) return this.trouble(step, 'not carried out yet. The person answered in words of their own instead of a plain yes');
     this.denied.set(no, said);
     this.entries.push({ kind: 'no', about });
@@ -710,6 +788,8 @@ export class Session {
       return proof;
     }
     this.actedAt = this.clock.now();
+    const touched = step.do === 'type' || step.do === 'press' ? before.scene.focus : element;
+    if (isSolid(touched)) this.ours.push(touched.box);
 
     const proof = told ?? await prove(deed, element, { body: this.body, clock: this.clock, signal, before, restless: this.restless })
       .catch((error: unknown) => { this.conclude(record, { level: 'reacted', detail: 'carried out, but there was no time to see the result' }); throw error; });
@@ -717,6 +797,8 @@ export class Session {
     if (step.do === 'click' && element?.name && !isExactly(step.label, element.name)) {
       proof.detail = `it was ${element.role} ${quote(element.name, 80)}; ${proof.detail}`;
     }
+    // A click that misses its button lands on the page behind it, which takes the focus all the same.
+    if (step.do === 'click' && element?.role === 'document' && proof.level === 'shown' && step.label && !sameName(step.label, element.name)) proof.level = 'reacted';
     this.expected = await this.body.front();
     if (!this.options.brain.sees && proof.level !== 'nothing' && proof.level !== 'failed') proof.detail += await this.news();
     return this.conclude(record, proof).proof;
@@ -803,14 +885,11 @@ export class Session {
 
 // ───────────────────────────── small helpers ─────────────────────────────
 
-/** Is this the element from the list? Without a name, only its kind and its place can tell. */
-function isSame(listed: Element, there: Element): boolean {
-  if (listed.role !== there.role || listed.name !== there.name || CONTAINERS.has(there.role)) return false;
-  return listed.name !== '' || (Math.abs(listed.box.x - there.box.x) < 0.003 && Math.abs(listed.box.y - there.box.y) < 0.003);
-}
+/** Some programs draw everything themselves and tell nothing about it, apart from the button at most. */
+const isSilent = ({ elements }: Scene, button: string): boolean => elements.every(({ name }) => name.trim() === '' || isExactly(name, button));
 
 /** A title without what programs change in it all the time: the number of unread messages, the star of an unsaved text. */
-const steady = (title: string): string => title.replace(/[\d()[\]*•●]+/g, '').trim();
+const steady = (title: string): string => title.replace(/\(\d+\+?\)|\[\d+\+?\]|[*•●]/g, '').trim();
 
 const namesIn = (scene: Scene): ReadonlySet<string> => new Set(scene.elements.map(({ name }) => plain(name)).filter(Boolean));
 

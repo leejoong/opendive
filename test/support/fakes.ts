@@ -118,16 +118,17 @@ export class FakeBody implements Body {
     return { id: this.frames, at: this.clock.now(), covered: [], print: this.print(), picture: { mime: 'image/jpeg', data: new Uint8Array([1]), width: 1000, height: 500 } };
   }
   async glance(): Promise<Fingerprint> { return this.print(); }
-  async front(): Promise<Scene> {
+  async front(_budgetMs?: number): Promise<Scene> {
     const focus = this.focus ? this.list()[this.things.indexOf(this.focus)] ?? null : null;
     return { app: this.app, title: this.title, window: this.window, elevated: this.elevated, focus: focus && { ...focus }, elements: [], complete: false };
   }
-  async read(_budgetMs: number, withTexts = false): Promise<Scene> {
+  async read(_budgetMs: number, withTexts = false, _near?: Spot | null): Promise<Scene> {
     return { ...(await this.front()), elements: this.list().filter(({ role }) => withTexts || role !== 'text'), complete: true };
   }
-  async under(at: Spot): Promise<Element | null> {
+  async under(at: Spot, _budgetMs?: number): Promise<Element | null | undefined> {
     return this.list().find(({ box }) => at.x >= box.x && at.x <= box.x + box.w && at.y >= box.y && at.y <= box.y + box.h) ?? null;
   }
+  async behind(_at: Spot): Promise<Pick<Scene, 'app' | 'title' | 'window' | 'elevated'> | null> { return null; }
 
   async act(deed: Deed): Promise<void> {
     if (!this.armed) throw new BodyError('no-guard', 'the guard is off duty');
