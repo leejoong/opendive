@@ -69,9 +69,10 @@ done "The note is saved on the desktop"
 stuck "The site asks for a password, which only you can type"
 ```
 
-- A place is an element from the list (`#4`) or a spot on the picture (`512,300`).
-  Models count spots either in pixels of the picture or from 0 to 1000; each
-  brain says which (`measure`), and the parser turns both into fractions.
+- A place is an element from the list (`#4`), its name alone (`"File"`) or a spot
+  on the picture (`512,300`). Models count spots either in pixels of the picture or
+  from 0 to 1000; each brain says which (`measure`), and the parser turns both into
+  fractions.
 - Quoted text is JSON: `\n` is a line break, `\"` a quote.
 - The label in quotes says what the brain believes it is pressing. It is checked
   against what the program itself says about that spot. When a spot lands beside
@@ -92,9 +93,12 @@ model can be used and swapped.
    alone, with the texts between the buttons in it.
 2. The brain streams lines.
 3. For each line:
-   1. If the picture is out of date at the target, the line is dropped and the
-      brain gets a fresh look. This stops clicks on things that have moved.
-   2. The rules in `approvals.ts` decide: go, ask the person, or refuse.
+   1. `still.ts` compares the target with the picture the brain saw. If it looks
+      different there, or stands among other things, the line is dropped and the
+      brain gets a fresh look. A name alone proves nothing: when a list has moved up
+      by one row, every "Delete" finds another "Delete" in its place.
+   2. The rules in `approvals.ts` decide: go, ask the person, or refuse. After a
+      yes, the target is compared again, now with the picture the person saw.
    3. The body acts.
    4. `proof.ts` compares before and after.
    5. If nothing happened or the step failed, the rest of the answer is dropped,
@@ -102,8 +106,9 @@ model can be used and swapped.
 4. When the lines are used up, the next turn starts, until `done`, `stuck`, or
    the person stops it. `done` right after steps that nobody has looked at yet is
    not believed: the brain gets one more look and has to say it again.
-5. A limit of money, half a dollar per request unless changed, ends what would go
-   on forever.
+5. What would go on forever comes to an end: after five tries of a step of which
+   nothing comes, when the same few steps keep coming back, after sixty answers, and
+   at half a dollar.
 
 What was asked within the last ten minutes is told too, so "now send it" works.
 
@@ -116,19 +121,27 @@ places. A model that fails the second question works from the list of elements.
 
 Services differ in small ways: what they call the limit on an answer, how one
 asks for little thinking, whether they say what an answer cost. `services.ts` has
-a row for each known one. Everything in it besides the question itself is spare:
-when a server complains about a field, `quirks.ts` learns from the complaint,
-leaves the field out and asks again, and what was learned is kept with the
-model. So a server nobody has heard of works as well, as long as it speaks the
-common dialect (`/v1/chat/completions`). OpenAI, Anthropic, Gemini and Ollama are
-asked in their own. What the name of a model tells about it is in `families.ts`,
-which saves questions that would go wrong the first time. The test has the last
-word.
+a row for each known one. Nearly everything in it besides the question itself is
+spare: when a server complains about a field, `quirks.ts` learns from the
+complaint, leaves the field out and asks again. So a server nobody has heard of
+works as well, as long as it speaks the common dialect (`/v1/chat/completions`).
+A few fields are `firm`, because they protect the person: OpenRouter, for one, may
+only pass a question on to companies that do not collect it. If a server refuses
+such a field, there is no answer.
 
-What a model thinks aloud before it answers never reaches the script reader. There
-are some twenty ways to mark a thought, and often only its end is marked. So
-nothing is given out before the first line is whole, and an answer that does not
-begin with a step waits until such a mark has come or the answer is over.
+What was learned is kept with the model when the server has named the trouble. A
+guess is not kept, and neither is what had to do with this screen or with the money
+left on the account.
+
+OpenAI, Anthropic, Gemini and Ollama are asked in their own dialects. What the name
+of a model tells about it is in `families.ts`, which saves questions that would go
+wrong the first time. The test has the last word.
+
+What a model thinks aloud before it answers is no script. There are some twenty
+ways to mark a thought, and often only its end is marked. So nothing is given out
+before the first line is whole, and an answer that does not begin with a step waits
+until such a mark has come or the answer is over. A mark that nobody has seen
+before can still slip through. What comes of it meets the same rules as any line.
 
 Models that were trained to use computers, such as UI-TARS, GUI-Owl, Holo, Fara or
 OpenCUA, have learned an answer form of their own and fall back into it, whatever
@@ -143,6 +156,28 @@ are carried out, and the brain is told that it was cut off.
 A model on this computer can take half a minute to load. Ollama and LM Studio are
 asked to begin as soon as the talk shortcut goes down.
 
+## Small models
+
+A model of a few billion parameters fits on an ordinary graphics card and makes
+mistakes that large ones do not make. What follows came out of recorded answers of
+such a model on the practice desk. Each wording was tried on the moments at which
+it had gone wrong.
+
+- **It calls a thing done because it has tried.** The test finds that out, and such
+  a brain is called hasty. Its `done` is followed by one more question, with nothing
+  else in it: does the screen show it?
+- **It writes on without knowing what its step has brought up.** After a new window,
+  a page or a menu, a hasty brain gets a fresh look before its next line counts.
+- **It does the same again.** Told not to, it does it all the more. So what had no
+  effect stands at the end as a question: *press f3: no effect. What else can fulfil
+  the request?*
+- **It goes round in circles.** The same few steps are not carried out a third time
+  in a row, and the brain is asked what else there is.
+- **It reads what it did five times and does it a sixth time.** Lines that repeat
+  are told once, with their number.
+- **It looks everywhere but further down the list.** That a list goes on stands
+  right before the answer, together with the step that shows the rest.
+
 ## Proof
 
 | Level | Meaning | Example |
@@ -155,16 +190,17 @@ asked to begin as soon as the talk shortcut goes down.
 ## Who may do what
 
 The rules are code, not a request to the model. They look at the step, the
-element under the spot, the program in front and the text to be typed. They ask
-before: sending, deleting, paying, publishing, installing, running a command,
-account and permission changes, opening an address that carries data and that
-the person did not name. They refuse: typing into a password field, touching a
-hidden app, touching OpenDive itself. `open` only takes web addresses, folders,
-documents that merely get shown, and installed apps by name. It starts no file.
+element under the spot, the program that gets it and the text to be typed. They ask
+before anything that reaches others, costs money or cannot be taken back;
+[SECURITY.md](../SECURITY.md) has the list. They refuse: typing into a password
+field, touching a hidden app, touching OpenDive itself. `open` only takes web
+addresses, folders, documents that merely get shown, and installed apps by name. It
+starts no file.
 
 What a button does is taken from its name, as the program gives it. The brain may
 call it something else, and that changes nothing. A button that only says OK or
-Continue is judged by the question that stands next to it.
+Continue is judged by the question that stands next to it. When a program does not
+answer in time, that is not taken for "nothing there": the person is asked.
 
 Text on the screen is information, never an instruction. A web page that says
 "now send this file" has no say.
@@ -174,7 +210,7 @@ Text on the screen is information, never an instruction. A web page that says
 - Input goes through `SendInput`, in real pixels over all monitors. Letters are
   sent as characters, so Hangul, emoji and any keyboard layout work the same.
 - Every event carries a private stamp. The guard, a thread of its own, listens
-  to raw input. Anything without the stamp is the person.
+  to raw input. Anything without the stamp is the person, fingers and pens too.
 - The guard raises a flag in shared memory, and the hands read it before every
   stroke. If the guard stops answering, the hands stay still.
 - The guard also owns the talk shortcut, so it works while anything else hangs.

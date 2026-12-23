@@ -1,7 +1,8 @@
 /**
  * Runs inside Electron, started by app.ts next to it: the whole app, in a box.
- * None of its windows ever appears, it takes no shortcut and puts no icon into
- * the task bar. Everything else is the app as it is.
+ * None of its windows ever appears, it takes no shortcut, puts no icon into the
+ * task bar, and has no hands that could reach the real desktop. Everything else
+ * is the app as it is.
  */
 
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -9,7 +10,10 @@ import { registerHooks } from 'node:module';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { app, BrowserWindow, dialog, globalShortcut, type Menu } from 'electron';
+import type { Desk } from '../../src/app/desks.ts';
+import { realClock } from '../../src/core/clock.ts';
 import type { AppQuestion, Part } from './app.ts';
+import { FakeBody } from './fakes.ts';
 
 const [folder, settings, ...flags] = process.argv.slice(2) as [string, string, ...string[]];
 const main = path.join(import.meta.dirname, '../../dist/app/main.js');
@@ -45,19 +49,42 @@ dialog.showErrorBox = (_title, text) => fail(text);
 process.on('uncaughtException', fail);
 process.on('unhandledRejection', fail);
 
-/** An icon in the task bar is there as soon as it is made, so the app gets one that only remembers its menu. */
-const box = globalThis as unknown as { trayMenu: Menu };
+const box = globalThis as unknown as { trayMenu: Menu; madeUpDesk: () => Promise<Desk> };
+/** What the app gets instead of the real thing. */
+const MADE_UP: Record<string, string> = {
+  // An icon in the task bar is there as soon as it is made. This one only remembers its menu.
+  electron: "export * from 'electron';\nexport class Tray { setImage() {} setToolTip() {} on() {} setContextMenu(menu) { globalThis.trayMenu = menu; } }",
+  './desks.js': "export { practiceDesk } from './desks.js';\nexport const windowsDesk = () => globalThis.madeUpDesk();",
+};
+const mainUrl = pathToFileURL(main).href;
 registerHooks({
   resolve(specifier, context, next) {
-    if (specifier === 'electron' && context.parentURL === pathToFileURL(main).href) return { url: 'box:electron', format: 'module', shortCircuit: true };
-    return next(specifier, context.parentURL === 'box:electron' ? { ...context, parentURL: import.meta.url } : context);
+    if (context.parentURL === mainUrl && specifier in MADE_UP) return { url: `box:${specifier}`, format: 'module', shortCircuit: true };
+    return next(specifier, context.parentURL?.startsWith('box:') ? { ...context, parentURL: specifier === 'electron' ? import.meta.url : mainUrl } : context);
   },
   load(url, context, next) {
-    if (url !== 'box:electron') return next(url, context);
-    const source = "export * from 'electron';\nexport class Tray { setImage() {} setToolTip() {} on() {} setContextMenu(menu) { globalThis.trayMenu = menu; } }";
-    return { format: 'module', shortCircuit: true, source };
+    if (!url.startsWith('box:')) return next(url, context);
+    return { format: 'module', shortCircuit: true, source: MADE_UP[url.slice('box:'.length)]! };
   },
 });
+
+/** How often the app got hands, and what it does when they end. */
+const hands = { opened: 0, end: (): void => {} };
+/** The real desktop, but one that only exists in memory. */
+box.madeUpDesk = async () => {
+  await realClock.sleep(300);
+  hands.opened++;
+  return {
+    real: true, body: new FakeBody(realClock), wake: () => {}, apps: () => [], openApps: async () => [], front: async () => 1, bringForward: async () => {},
+    onArea: (listener) => listener({ x: 0, y: 0, width: 1280, height: 720 }), apply: async () => true, onTalk: () => {},
+    onClosed: (listener) => { hands.end = listener; }, close: async () => {},
+  };
+};
+
+/** So that nobody has to wait for what only counts after a while. */
+let ahead = 0;
+const now = performance.now.bind(performance);
+performance.now = () => now() + ahead;
 
 // ───────────────────────────── what the test asks for ─────────────────────────────
 
@@ -95,6 +122,10 @@ const answers = {
   /** What Alt+F4 and the cross in the corner do. */
   closeWindow: (part: Part) => windowOf(part)?.close(),
   menu: (index: number) => box.trayMenu.items[index]!.click(),
+  hands: () => hands.opened,
+  endHands: () => hands.end(),
+  later: (ms: number) => { ahead += ms; },
+  spelling: () => BrowserWindow.getAllWindows().flatMap(({ webContents }) => webContents.session.getSpellCheckerLanguages()),
   /** As often as an impatient person clicks. */
   quit: (times: number) => { for (let i = 0; i < times; i++) app.quit(); },
 } satisfies Record<AppQuestion['call'], (...args: any[]) => unknown>;

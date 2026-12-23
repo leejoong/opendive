@@ -12,7 +12,7 @@ export type Part = 'bar' | 'overlay' | 'settings' | 'practice';
 
 export interface AppQuestion {
   id: number;
-  call: 'isShown' | 'page' | 'type' | 'press' | 'closeWindow' | 'menu' | 'quit';
+  call: 'isShown' | 'page' | 'type' | 'press' | 'closeWindow' | 'menu' | 'hands' | 'endHands' | 'later' | 'spelling' | 'quit';
   args: unknown[];
 }
 
@@ -67,6 +67,13 @@ export class BoxedApp {
   closeWindow(part: Part): Promise<void> { return this.ask('closeWindow', part); }
   /** Picks a line of the menu in the task bar. */
   menu(line: 'ask' | 'practice' | 'settings'): Promise<void> { return this.ask('menu', ['ask', 'practice', 'settings'].indexOf(line)); }
+  /** How often it has got hands for the real desktop, which only exists in memory here. */
+  hands(): Promise<number> { return this.ask('hands'); }
+  endHands(): Promise<void> { return this.ask('endHands'); }
+  /** Lets the clock of the app jump ahead. */
+  later(ms: number): Promise<void> { return this.ask('later', ms); }
+  /** The languages in which its pages check the spelling. */
+  spelling(): Promise<string[]> { return this.ask('spelling'); }
   quit(times = 1): void { this.ask('quit', times).catch(() => {}); }
 
   /** Waits until the page shows something that fits, and gives its text. */
@@ -85,10 +92,12 @@ export class BoxedApp {
     await this.page(part, `document.querySelector(${JSON.stringify(selector)}).click()`);
   }
 
-  async untilShown(part: Part, isShown: boolean): Promise<void> {
-    for (const start = performance.now(); performance.now() - start < LONGEST_WAIT_MS; await sleep(40)) {
-      if (await this.isShown(part) === isShown) return;
-    }
-    throw new Error(`the ${part} is still ${isShown ? 'hidden' : 'shown'}. ${this.troubles.join('\n')}`);
+  async untilTrue(check: () => boolean | Promise<boolean>, otherwise = 'that never came true'): Promise<void> {
+    for (const start = performance.now(); performance.now() - start < LONGEST_WAIT_MS; await sleep(40)) if (await check()) return;
+    throw new Error(`${otherwise}. ${this.troubles.join('\n')}`);
+  }
+
+  untilShown(part: Part, isShown: boolean): Promise<void> {
+    return this.untilTrue(async () => await this.isShown(part) === isShown, `the ${part} is still ${isShown ? 'hidden' : 'shown'}`);
   }
 }

@@ -71,7 +71,8 @@ no server of ours and no telemetry.
 
 Any model of these services can be used, not only the ones in the list. Before a
 model is used, a test of a few seconds shows whether it keeps to the script, how
-it counts places on the screen, and whether it hits what it should press.
+it counts places on the screen, whether it hits what it should press, and whether
+it calls things done too early.
 
 **LLMs that cannot see pictures work too.** They get the window as a list of
 buttons, fields and texts. That works in programs that describe themselves to
@@ -96,8 +97,9 @@ A server that does not know one of our fields says so, and OpenDive leaves the
 field out, asks again and remembers it. That is why a service nobody has heard of
 usually works as well.
 
-OpenRouter passes a question on to other companies. OpenDive asks it to use only
-those that do not collect what they get.
+OpenRouter passes a question on to other companies. OpenDive only lets it use those
+that do not collect what they get. A model that nobody else offers cannot be used
+there.
 
 ## Limits
 

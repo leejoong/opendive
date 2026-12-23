@@ -137,7 +137,7 @@ interface Sight {
 
 /** The only place that knows how the text of a turn is laid out. */
 function read(text: string): Sight {
-  const parts = /^REQUEST\n(.*?)\n\n(?:SO FAR\n(.*?)\n\n)?SCREEN\n(.*?)\n\nELEMENTS[^\n]*\n(.*?)\n\nNext steps:/s.exec(text);
+  const parts = /^REQUEST\n(.*?)\n\n(?:SO FAR\n(.*?)\n\n)?SCREEN\n(.*?)\n\nELEMENTS[^\n]*\n(.*?)\n\n/s.exec(text);
   const [, request = '', past = '', screen = '', list = ''] = parts ?? [];
   const front = /^in front: ("(?:[^"\\]|\\.)*") \((.*)\)$/m.exec(screen);
   return {

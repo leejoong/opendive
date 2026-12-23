@@ -36,6 +36,15 @@ export function aim(target: Target, label: string, scene: Scene): Aim | { proble
   return { at: target.spot, element: hit, label, fromList: false };
 }
 
+/** These hold other things and do nothing themselves. */
+const WHOLES = new Set(['list', 'tree', 'table', 'grid', 'tabs', 'tool bar', 'menu bar']);
+
+/** What a click on a whole list would hit: whatever just happens to be in its middle. */
+export function hitInside({ at, element, fromList }: Aim, scene: Scene): Element | null {
+  const hit = fromList && element && WHOLES.has(element.role) ? smallestAround(at, scene) : null;
+  return hit !== element ? hit : null;
+}
+
 /** A name alone will do when it leaves no doubt. */
 function byName(name: string, scene: Scene): Aim | { problem: string } {
   const called = scene.elements.filter((element) => isExactly(name, element.name));

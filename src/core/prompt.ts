@@ -6,6 +6,7 @@
 
 import { isQuiet } from './keys.ts';
 import { circleAtEnd, roundFrom } from './rounds.ts';
+import { isWayBack } from './words.ts';
 import type { Element, Frame, Language, Measure, Proof, Scene, Spot, Step, Target, Turn } from './types.ts';
 
 const LANGUAGE_NAMES: Record<Language, string> = { en: 'English', ko: 'Korean' };
@@ -97,15 +98,17 @@ export function buildTurn(input: TurnInput): Turn {
 /**
  * What small models do not see by themselves. They do the same again and
  * again: told not to, they do it all the more, and asked what else there is,
- * they find something. And they look for a mail everywhere but further down
- * the list, unless the step that leads there stands right before their answer.
+ * they find something. They look for a mail everywhere but further down the
+ * list, unless the step that leads there stands right before their answer. And
+ * when the two lamps are ordered they order two more, unless somebody asks.
  */
 function hints({ entries, scene, reader }: TurnInput): string[] {
   const vain = withoutEffect(entries);
   const circle = vain.length > 0 ? [] : inCircles(entries);
   const lost = vain.length > 0 ? `${vain.join('; ')}: no effect` : circle.length > 0 ? `${circle.join('; ')}: the same again and again` : '';
   const rest = lost !== '' || reader.measure === null ? furtherOn(scene, lost !== '') : '';
-  return [lost && `${lost}. What else can fulfil the request?`, rest].filter((hint) => hint !== '');
+  const hasWorked = entries.slice(entries.findLastIndex(({ kind }) => kind === 'words') + 1).some(({ kind }) => kind === 'step');
+  return [lost && `${lost}. What else can fulfil the request?`, rest, hasWorked ? 'Is the request fulfilled by now? Then write done.' : ''].filter((hint) => hint !== '');
 }
 
 /** What the list leaves out, with the step that shows it. */
@@ -125,9 +128,21 @@ Answer with one line and nothing else:
 yes "the words on the screen or in the proof that show it"
 no "what is missing or is not shown"`;
 
-/** Asks whether what the brain wants to report is so. The one who looks is not the one who did it, and that makes it honest. */
+/**
+ * Asks whether what the brain wants to report is so. The one who looks is not
+ * the one who did it, and that makes it honest. So it does not get to hear what
+ * the other one said on the way either, only what was done and what came of it.
+ */
 export function buildCheck(input: TurnInput, claim: string): Turn {
-  return { system: CHECK, ...situation(input, `The assistant says: ${quote(claim, 1000)}\nIs the whole request fulfilled?`) };
+  const entries = input.entries.filter(({ kind }) => kind !== 'said' && kind !== 'trouble');
+  const question = [`The assistant says: ${quote(claim, 1000)}`, stillOpen(input.scene), 'Is the whole request fulfilled?'].filter((line) => line !== '');
+  return { system: CHECK, ...situation({ ...input, entries }, question.join('\n')) };
+}
+
+/** A name in a dialog looks like a name that has been saved, unless somebody says that the dialog is still there. */
+function stillOpen({ title, elements }: Scene): string {
+  const wayBack = elements.find(({ role, name, enabled }) => role === 'button' && enabled && isWayBack(name));
+  return wayBack ? `${quote(title, 160)} is still open and waits for an answer (#${wayBack.id} ${quote(wayBack.name, 80)}).` : '';
 }
 
 /** What a check found missing, and null when nothing is, or when the answer cannot be read. */

@@ -591,6 +591,15 @@ describe('afterwards', () => {
     assert.equal(stage.shows, 'nothing');
   });
 
+  test('a long answer stays for as long as it takes to read it', async () => {
+    const conversation = begin([`done "${'The driver comes on Friday. '.repeat(20)}"\n`]);
+    await type(conversation, 'go');
+    await clock.sleep(40_000);
+    assert.equal(stage.shows, 'message');
+    await clock.sleep(20_000);
+    assert.equal(stage.shows, 'nothing');
+  });
+
   test('news that nobody may miss stays too', async () => {
     const conversation = begin([]);
     conversation.tell('By the way.');

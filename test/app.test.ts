@@ -10,12 +10,15 @@ import type { Turn } from '../src/core/types.ts';
 import type { DeskState } from '../src/ui/practice/world.ts';
 import { BoxedApp } from './support/app.ts';
 import { cannotOpen } from './support/practice.ts';
-import { complaint, FakeService, type Asked, type Reply } from './support/service.ts';
+import { complaint, FakeService, HOLD, type Asked, type Reply } from './support/service.ts';
 
 const { move, note, reply } = demoRequests('en');
 const onTheDesk = (app: BoxedApp): Promise<DeskState> => app.page('practice', 'desk.state()');
 const start = (context: TestContext, settings: Partial<Settings> = {}, ...flags: string[]): BoxedApp =>
   new BoxedApp(context, { language: 'en', ...settings }, '--practice', ...flags);
+/** Not on the practice desk, but on a desktop that only exists in memory. */
+const startForReal = (context: TestContext, brain: Partial<Settings['brain']> = {}): BoxedApp =>
+  new BoxedApp(context, { language: 'en', brain: { service: 'custom', model: 'little-reader', baseUrl: 'http://127.0.0.1:9', sees: false, measure: 'pixels', quirks: {}, ...brain } });
 
 /** Quits, and makes sure that nothing went wrong on the way there. */
 async function endWell(app: BoxedApp): Promise<void> {
@@ -70,6 +73,62 @@ describe('the whole app', { skip: cannotOpen, concurrency: false }, () => {
     app.quit(3);
     assert.equal(await app.ended, 0);
     assert.deepEqual(app.troubles, []);
+  });
+
+  test('a service that only a newer OpenDive knows does not keep it from starting', async (context) => {
+    const app = start(context, { brain: { service: 'of-tomorrow', model: 'm', sees: true, measure: 'pixels', quirks: {} } }, '--settings');
+    await app.until('settings', '#service');
+    await app.menu('ask');
+    await app.until('bar', 'input');
+    await app.write('bar', move);
+    await app.until('bar', 'details');
+    assert.deepEqual(await app.spelling(), [], 'and nobody fetches a dictionary for its pages');
+    await endWell(app);
+  });
+
+  describe('away from the practice desk', { skip: process.platform !== 'win32' && 'only Windows has hands so far' }, () => {
+    test('a click while one desk takes the place of another means the new one', async (context) => {
+      const app = startForReal(context);
+      await app.untilTrue(async () => await app.hands() === 1);
+      await app.menu('practice');
+      await app.menu('ask');
+      await app.until('bar', '.examples button');
+      await app.untilShown('bar', true);
+      await app.closeWindow('practice');
+      await app.menu('ask');
+      await app.untilTrue(async () => await app.hands() === 2);
+      await app.until('bar', '#bar:not(:has(.examples)) input');
+      await app.untilShown('bar', true);
+      await endWell(app);
+    });
+
+    test('hands that end are replaced, and the person hears that the work was cut short', async (context) => {
+      const service = new FakeService();
+      await service.start();
+      context.after(() => service.stop());
+      service.rule = () => ({ parts: [HOLD] });
+      const app = startForReal(context, { baseUrl: service.url });
+      await app.untilTrue(async () => await app.hands() === 1);
+      await app.menu('ask');
+      await app.until('bar', 'input');
+      await app.write('bar', 'Write to Kim');
+      await app.untilTrue(() => service.asked.length > 0);
+      await app.later(11_000);
+      await app.endHands();
+      await app.until('bar', '#bar', /was started again\. Your request is not finished/);
+      assert.equal(await app.hands(), 2);
+      await endWell(app);
+    });
+
+    test('hands that end at once will not do better the next time', async (context) => {
+      const app = startForReal(context);
+      await app.untilTrue(async () => await app.hands() === 1);
+      await app.menu('ask');
+      await app.until('bar', 'input');
+      await app.endHands();
+      assert.equal(await app.ended, 1);
+      assert.deepEqual(app.troubles, ['The part that moves the mouse keeps ending.']);
+    });
   });
 
   describe('with a server of its own', () => {
@@ -127,6 +186,16 @@ describe('the whole app', { skip: cannotOpen, concurrency: false }, () => {
       await app.press('settings', '#check');
       await app.until('settings', '.line.under li:nth-child(4)');
       assert.equal(await app.page('settings', 'document.querySelector("#model").value'), 'little-reader');
+      await endWell(app);
+    });
+
+    test('a program that has no model yet is said to have none', async (context) => {
+      service.rule = () => ({ headers: { 'content-type': 'application/json' }, parts: ['{"models":[]}'] });
+      const app = start(context, {}, '--settings');
+      await app.until('settings', '#service');
+      await pick(app, '#service', 'ollama');
+      await pick(app, '#address', service.url);
+      assert.equal(await app.until('settings', '#model-hint', /./), 'There is no model in Ollama yet. Get one there first.');
       await endWell(app);
     });
 

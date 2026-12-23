@@ -8,7 +8,7 @@
  * stop means now.
  */
 
-import { aim, type Aim } from './aim.ts';
+import { aim, hitInside, type Aim } from './aim.ts';
 import { aboutOf, judge, needsSurroundings } from './approvals.ts';
 import { realClock, type Clock } from './clock.ts';
 import { isQuiet } from './keys.ts';
@@ -177,8 +177,9 @@ export class Session {
   private ours: Box[] = [];
   /** When the last deed was over, on our clock. */
   private actedAt = -Infinity;
-  /** The names on the last list that was read. */
+  /** The names on the last list that was read, and on all of them. */
   private listed: ReadonlySet<string> = new Set();
+  private readonly known = new Set<string>();
   /** The last step brought up a window, a menu or a page. */
   private hasNew = false;
   /** What was said to the person already, so that they do not hear it again. */
@@ -297,7 +298,7 @@ export class Session {
     }
     this.expected = scene;
     this.ours = [];
-    this.listed = namesIn(scene);
+    this.keepNames(scene);
     return { scene, frame, base };
   }
 
@@ -684,6 +685,8 @@ export class Session {
       case 'move': {
         const place = one(step.at, step.label);
         if ('problem' in place) return place;
+        const inside = step.do === 'click' ? hitInside(place, view.scene) : null;
+        if (inside) return { problem: `that is the whole ${place.element!.role}, and a click there would hit #${inside.id} ${quote(inside.name, 80)}. Give the number of what you mean in it` };
         return {
           aims: [place],
           deed: step.do === 'move' ? { do: 'move', at: place.at } : { do: 'click', at: place.at, button: step.button, count: step.count, mods: step.mods },
@@ -842,24 +845,32 @@ export class Session {
     this.expected = front;
     const { sees, hasty } = this.options.brain;
     if ((sees && !hasty) || proof.level === 'nothing' || proof.level === 'failed') return proof;
-    const fresh = await this.news(signal);
+    const { fresh, first, isWhole } = await this.news(signal);
     // Letters change a title at most, and words that can only be read are told with the proof.
     if (hasty && step.do !== 'type') {
-      this.hasNew = front.window !== before.scene.window || front.title !== before.scene.title || fresh.some(({ role }) => role !== 'text');
+      this.hasNew = !isWhole || front.window !== before.scene.window || front.title !== before.scene.title || fresh.some(({ role }) => role !== 'text');
     }
-    const names = [...new Set(fresh.map(({ name }) => plain(name)))];
-    // A notice may be gone before the next list.
-    if (!sees && names.length > 0 && names.length <= NEWS_AT_MOST) proof.detail += `; new on the screen: ${names.map((name) => quote(name, 160)).join(', ')}`;
+    // A notice may be gone before the next list. Where a whole page has come back, it is what nobody has seen before.
+    const names = [fresh, first].map((some) => [...new Set(some.map(({ name }) => plain(name)))]).find(({ length }) => length <= NEWS_AT_MOST) ?? [];
+    if (!sees && names.length > 0) proof.detail += `; new on the screen: ${names.map((name) => quote(name, 160)).join(', ')}`;
     return proof;
   }
 
-  /** What has come up since the last list was read. */
-  private async news(signal: AbortSignal): Promise<Element[]> {
-    const before = this.listed;
+  /** What has come up since the last list was read, and what of it has never been on any. */
+  private async news(signal: AbortSignal): Promise<{ fresh: Element[]; first: Element[]; isWhole: boolean }> {
+    const [before, known] = [this.listed, new Set(this.known)];
     const now = await this.body.read(READ_BUDGET_MS, true);
     signal.throwIfAborted();
-    this.listed = namesIn(now);
-    return now.elements.filter(({ name }) => plain(name) !== '' && !before.has(plain(name)));
+    this.keepNames(now);
+    // What a slow program has not told in time is not gone, and would be news the next time.
+    if (!now.complete) this.listed = new Set([...before, ...this.listed]);
+    const fresh = now.elements.filter(({ name }) => plain(name) !== '' && !before.has(plain(name)));
+    return { fresh, first: fresh.filter(({ name }) => !known.has(plain(name))), isWhole: now.complete };
+  }
+
+  private keepNames(scene: Scene): void {
+    this.listed = namesIn(scene);
+    for (const name of this.listed) this.known.add(name);
   }
 
   private begin(step: DeedStep, target = ''): StepRecord {

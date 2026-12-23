@@ -23,12 +23,17 @@ export interface EyesReply {
   error?: string;
 }
 
+/** Longer than the page waits for its first picture. Whoever has not answered by then hangs. */
+const LATE_MS = 15_000;
+
 type Ask = EyesCall extends infer C ? (C extends { id: number } ? Omit<C, 'id'> : never) : never;
 
 export class Eyes {
   private readonly page: Page<EyesCall, EyesReply>;
-  private readonly calls = new Map<number, { resolve: (value: EyesReply['value']) => void; reject: (error: Error) => void }>();
+  private readonly calls = new Map<number, (reply: EyesReply) => void>();
   private next = 1;
+  /** Everybody who waits for the page, to be told when it ends. */
+  private readonly waiting = new Set<(error: Error) => void>();
   /** The display the capture shows, or should show once it has started. */
   private display: Display | null = null;
   private opening: Promise<void> | null = null;
@@ -48,12 +53,7 @@ export class Eyes {
       show: false, width: 100, height: 100, skipTaskbar: true,
       webPreferences: { session: own, backgroundThrottling: false },
     });
-    this.page.listen(({ id, value, error }) => {
-      const call = this.calls.get(id);
-      this.calls.delete(id);
-      if (error === undefined) call?.resolve(value);
-      else call?.reject(new Error(error));
-    });
+    this.page.listen((reply) => this.calls.get(reply.id)?.(reply));
     this.page.window.webContents.on('render-process-gone', () => this.fail('the eyes ended'));
     this.page.window.on('closed', () => {
       screen.off('display-added', this.forget).off('display-removed', this.forget).off('display-metrics-changed', this.forget);
@@ -76,16 +76,27 @@ export class Eyes {
   };
 
   private fail(why: string): void {
-    for (const { reject } of this.calls.values()) reject(new Error(why));
-    this.calls.clear();
+    for (const reject of this.waiting) reject(new Error(why));
     this.opening = null;
   }
 
   private ask<T extends EyesReply['value']>(call: Ask): Promise<T> {
     const id = this.next++;
-    return new Promise((resolve, reject) => {
-      this.calls.set(id, { resolve: resolve as (value: EyesReply['value']) => void, reject });
-      this.page.send({ ...call, id } as EyesCall);
+    const answer = new Promise<T>((resolve, reject) => {
+      this.calls.set(id, ({ value, error }) => (error === undefined ? resolve(value as T) : reject(new Error(error))));
+    });
+    this.page.send({ ...call, id } as EyesCall);
+    return this.inTime(answer).finally(() => this.calls.delete(id));
+  }
+
+  /** A page that hangs is ended, which everybody who waits hears of. It is loaded afresh, and what it hung on is gone. */
+  private inTime<T>(answer: Promise<T>): Promise<T> {
+    const { window } = this.page;
+    return new Promise<T>((resolve, reject) => {
+      const late = setTimeout(() => { if (!window.isDestroyed()) window.webContents.forcefullyCrashRenderer(); }, LATE_MS);
+      this.waiting.add(reject);
+      const settled = (): void => { clearTimeout(late); this.waiting.delete(reject); };
+      answer.then(resolve, reject).finally(settled);
     });
   }
 
@@ -114,7 +125,7 @@ export class Eyes {
   private async start(isWanted: () => boolean): Promise<void> {
     await this.page.ready;
     // Chromium only lets a page ask for the screen after a click; this stands in for it.
-    await this.page.window.webContents.executeJavaScript('0', true);
+    await this.inTime(this.page.window.webContents.executeJavaScript('0', true));
     if (!isWanted()) throw new Error('the displays have changed');
     await this.ask({ do: 'open' });
   }

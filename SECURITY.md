@@ -13,38 +13,57 @@ happen. Fixes go into the newest release only.
 ## What protects you
 
 **The rules are code.** Before every step OpenDive looks at what is about to be
-pressed or typed, and in which program. It asks you before it sends, deletes,
-pays, publishes, installs, runs a command, changes accounts or permissions, or
-opens an address you did not name that carries data. It waits as long as it takes,
-and anything but a plain yes is a no. The model can add a question. It cannot
-remove one, and neither can a web page.
+pressed or typed, and in which program. It asks you before it
 
-**You always win.** Every movement OpenDive makes carries a private stamp. Input
-without it is yours, and the hands stop before the next stroke. If the part that
-watches for you stops answering, they stop as well.
+- sends something or starts a call,
+- deletes something, or closes what has not been saved,
+- pays, orders or books, or calls something off,
+- publishes something,
+- installs a program, starts one from a file, or runs a command,
+- changes an account, a permission or a security setting, or accepts terms,
+- types what looks like a card number, an identity number or a secret key,
+- opens an address that carries data and that you did not name.
+
+It waits as long as it takes, and anything but a plain yes is a no. The model can
+add a question. It cannot remove one, and neither can a web page.
+
+**A yes counts for what you saw.** When something else stands at that place by the
+time you have answered, you are asked again. When a program does not say in time
+what stands next to a button called OK, you are asked as well.
+
+**You always win.** Every movement OpenDive makes carries a private stamp. What
+comes without it is yours, whether from the mouse, the keyboard, a touch screen or
+a pen, and the hands stop before the next stroke. If the part that watches for you
+stops answering, they stop as well.
 
 **Some things it never does.** It does not type into password fields. It does not
 touch apps on your hidden list, or itself. `open` starts an installed app by its
-name, shows a web address, a folder or a document, and nothing else.
+name, shows a web address, a folder or a document of this computer, and nothing
+else.
 
 **Text on the screen is information.** The model is told so, and what is read from
 the screen is handed over apart from what you said.
 
 **Your keys** are locked by Windows for your account. They go in a header to the
 service you chose, and never into an address, an error or a log. Redirects are not
-followed, so no server can send them elsewhere.
+followed, so no server can send them elsewhere. A key from an environment variable
+goes to the usual address of its service, and to another one only after you have
+pressed **Check and use** there.
 
 **What leaves your computer:**
 
 | What | To whom | When |
 |---|---|---|
-| Your request, a picture of one display or the list of its elements, the steps so far | the model you chose | on every turn of a task |
+| Your request, the steps so far, a picture of one display and the list of what is in its front window. A model that cannot see gets the list alone | the model you chose | on every turn of a task |
 | A recording | the speech service you chose | when you let go of the talk shortcut |
+| The question which models there are, with your key | the service open in the settings | when you choose it, or give it a key or an address |
 | A made-up picture and a few questions | the model you are trying | when you press **Check and use** |
+| The request to load the model | Ollama or LM Studio, if you use one of them | when you press the talk shortcut or open the typing field |
 
 Nothing else does: no telemetry, no check for updates. Windows of hidden apps are
-painted over before a picture leaves. The pages of OpenDive itself run in a
-sandbox and cannot reach the network.
+painted over before a picture leaves, and the model learns no more than the name of
+the program. The pages of OpenDive itself run in a sandbox and cannot reach the
+network.
 
 ## What does not
 
@@ -55,6 +74,8 @@ sandbox and cannot reach the network.
 - **The rules go by names.** A button that has no name, or a harmless one, and
   still sends something is only caught when the model itself marks the step. A
   password field that does not say it is one looks like any other field.
+- **Documents are edited freely.** Rows, slides and comments go without a question,
+  because `Ctrl+Z` brings them back.
 - **Hiding works by program.** A message of a hidden app that shows up as a
   notification, or in a browser tab, can be seen.
 - **It acts with your rights.** Whatever you can do without being asked for a

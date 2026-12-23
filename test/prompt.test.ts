@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { buildTurn, missingIn, quote, stepLine, systemText, type Entry, type TurnInput } from '../src/core/prompt.ts';
+import { buildCheck, buildTurn, missingIn, quote, stepLine, systemText, type Entry, type TurnInput } from '../src/core/prompt.ts';
 import { ScriptReader } from '../src/core/script.ts';
 import type { Proof, Scene, Step } from '../src/core/types.ts';
 import { element } from './support/fakes.ts';
@@ -64,12 +64,15 @@ test('long work keeps its beginning, its end and everything the person said', ()
   assert.doesNotMatch(text, /press f20 /);
 });
 
+/** What stands before the answer as soon as something has been done. */
+const END = 'Is the request fulfilled by now? Then write done.\nNext steps:';
+
 test('what had no effect is put as a question at the end, until something has one', () => {
   const tried = (keys: string[], level: Proof['level']): Entry => ({ kind: 'step', step: { do: 'press', keys, careful: false }, proof: { level, detail: 'x' }, tries: 1 });
   const asked = (...entries: Entry[]): string => buildTurn(input({ entries })).text.split('\n\n').at(-1)!;
   const vain = [tried(['f1'], 'nothing'), tried(['f2'], 'shown'), tried(['f3'], 'nothing'), tried(['f3'], 'nothing'), tried(['ctrl', 'c'], 'nothing'), tried(['f4'], 'failed')];
-  assert.equal(asked(...vain, { kind: 'said', text: 'Hm' }), 'press f3; press f4: no effect. What else can fulfil the request?\nNext steps:');
-  assert.equal(asked(...vain, tried(['f5'], 'reacted')), 'Next steps:');
+  assert.equal(asked(...vain, { kind: 'said', text: 'Hm' }), `press f3; press f4: no effect. What else can fulfil the request?\n${END}`);
+  assert.equal(asked(...vain, tried(['f5'], 'reacted')), END);
   assert.equal(asked(), 'Next steps:');
 });
 
@@ -81,7 +84,7 @@ test('a line that is written again and again is told once, with its number', () 
   assert.equal(past(tried(1), tried(2), tried(3)), 'press f3  => nothing: x. This was the third try without effect: find another way.');
   assert.equal(past(broken(1), broken(2), broken(3), broken(4)), '("right the file" was not carried out: where?) This was the fourth try without effect: find another way.');
   assert.equal(past(tried(1), step(1), tried(2)).split('\n').length, 3, 'only when they follow each other');
-  assert.equal(closing({ entries: [step(1), broken(1), broken(2)] }), '"right the file": no effect. What else can fulfil the request?\nNext steps:');
+  assert.equal(closing({ entries: [step(1), broken(1), broken(2)] }), `"right the file": no effect. What else can fulfil the request?\n${END}`);
 });
 
 const click = (name: string, detail = 'x'): Entry => ({ kind: 'step', step: { do: 'click', at: { by: 'name', name }, label: name, button: 'left', count: 1, mods: [], careful: false }, proof: { level: 'reacted', detail }, tries: 0 });
@@ -92,11 +95,11 @@ test('a round of steps is told once too, and whoever goes round in circles is as
   const entries = [click('Inbox'), ...round, ...round, ...round];
   const { text } = buildTurn(input({ entries }));
   assert.match(text, /SO FAR\nclick "Inbox" {2}=> reacted: x\.\nclick "Mail" {2}=> reacted: x\.\nclick "Notes" {2}=> reacted: x\.\n\(these 2 lines 3 times in a row\)\n\nSCREEN/);
-  assert.equal(closing({ entries }), 'click "Mail"; click "Notes": the same again and again. What else can fulfil the request?\nNext steps:');
+  assert.equal(closing({ entries }), `click "Mail"; click "Notes": the same again and again. What else can fulfil the request?\n${END}`);
   // Once back and forth is no circle, new words change everything, and with two keys one goes down a list.
-  assert.equal(closing({ entries: [...round, click('Mail')] }), 'Next steps:');
+  assert.equal(closing({ entries: [...round, click('Mail')] }), END);
   assert.equal(closing({ entries: [...entries, { kind: 'words', text: 'look in the junk mail' }] }), 'Next steps:');
-  assert.equal(closing({ entries: [step(1), step(2), step(1), step(2)] }), 'Next steps:');
+  assert.equal(closing({ entries: [step(1), step(2), step(1), step(2)] }), END);
   // However long it lasted, it does not push out what came before.
   assert.match(buildTurn(input({ entries: [...Array.from({ length: 30 }, (_, i) => step(i)), ...Array.from({ length: 40 }, () => round).flat()] })).text, /press f29 {2}=> shown: ok\.\nclick "Mail"[^\n]+\nclick "Notes"[^\n]+\n\(these 2 lines 40 times in a row\)/);
 });
@@ -112,7 +115,29 @@ test('that a list goes on is said right before the answer, with the step that le
   assert.equal(closing(of(list('down'))), 'Next steps:');
   const lost = [click('Mail'), click('Notes'), click('Mail'), click('Notes')];
   assert.match(closing({ ...of(list('down')), entries: lost }), /again and again\. What else can fulfil the request\?\nNot on this list: what comes further down in #6 /);
-  assert.match(closing({ ...of(list('up')), entries: lost }), /\nNot on this list: what comes further up in #6 "Mails" \(scroll #6 up 5\)\.\nNext steps:$/);
+  assert.match(closing({ ...of(list('up')), entries: lost }), /\nNot on this list: what comes further up in #6 "Mails" \(scroll #6 up 5\)\.\nIs the request/);
+});
+
+test('whether the request is fulfilled is asked as soon as something was done for it, and anew after new words', () => {
+  assert.equal(closing({ entries: [{ kind: 'said', text: 'Hm' }] }), 'Next steps:');
+  assert.equal(closing({ entries: [step(1), { kind: 'note', text: 'x' }] }), END);
+  assert.equal(closing({ entries: [step(1), { kind: 'words', text: 'and in blue' }] }), 'Next steps:');
+  assert.equal(closing({ entries: [step(1), { kind: 'words', text: 'and in blue' }, step(2)] }), END);
+});
+
+test('a check hears what was done and not what was said about it', () => {
+  const entries: Entry[] = [
+    { kind: 'said', text: 'It is saved.' }, click('Save as…', 'now in front: "Save the note"'),
+    { kind: 'trouble', line: 'done "Saved"', text: 'done "Saved": you wrote this before you could see the result', tries: 1 }, { kind: 'note', text: 'total 7' },
+  ];
+  const { text } = buildCheck(input({ entries }), 'Saved');
+  assert.match(text, /SO FAR\nclick "Save as…" {2}=> [^\n]+\nnote "total 7"\n\nSCREEN/);
+  assert.match(text, /\n\nThe assistant says: "Saved"\nIs the whole request fulfilled\?$/);
+
+  const dialog = { ...scene, title: 'Save the note', elements: [element(3, 'button', 'Save', 0.4, 0.7), element(4, 'button', 'Cancel', 0.5, 0.7)] };
+  assert.match(buildCheck(input({ entries, scene: dialog }), 'Saved').text, /says: "Saved"\n"Save the note" is still open and waits for an answer \(#4 "Cancel"\)\.\nIs the whole/);
+  const closed = { ...dialog, elements: dialog.elements.map((one) => ({ ...one, enabled: false })) };
+  assert.doesNotMatch(buildCheck(input({ entries, scene: closed }), 'Saved').text, /still open/);
 });
 
 test('what a check found missing is read out of any form of a no', () => {

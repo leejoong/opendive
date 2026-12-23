@@ -253,6 +253,8 @@ const VAGUE = patterns(`ok, okay, yes, i'm sure, confirm, continue, continue any
   はい, 確認, 次へ, 次に進む, 続行, 続ける, 進む, 完了, 確定, 开始, 是, 是的, 确定, 确认, 继续, 繼續, 下一步, 完成, 好, 好的,
   aceptar, sí, confirmar, continuar, siguiente, oui, confirmer, continuer, suivant, valider, terminer, ja, bestätigen, weiter, fortfahren, fertig`);
 const REFUSALS = patterns('no, n, no thanks, 아니요, 아니오, 아니, いいえ, 否, 不, nein, non');
+/** Whoever offers this is waiting for an answer. */
+const WAYS_BACK = patterns('cancel, 취소, 취소하기, キャンセル, 取消, 取消する, cancelar, annuler, abbrechen');
 const SAVES = patterns('save …, …저장, …保存, …存储, guardar …, enregistrer …, … speichern');
 /** They send what stands in the field next to them. Without that, they only open the field. */
 const ANSWERS = patterns(`reply, reply all, comment, add comment, add reply, 답장, 전체 답장, 회신, 전체 회신, 답글, 답글 달기, 댓글, 댓글 달기, 返信, コメント, 回复, 回覆, 评论, 評論,
@@ -327,6 +329,7 @@ const YES_FIRST = /^\s*(?:yes|네|예|はい|是的?|sí|oui|ja)[\s,.!，、]+\S
 /** OK, Yes, Continue: what it does depends on what was asked. */
 export const isVague = (name: string): boolean => saysOnly(VAGUE, name) || YES_FIRST.test(name);
 export const isRefusal = (name: string): boolean => saysOnly(REFUSALS, name);
+export const isWayBack = (name: string): boolean => saysOnly(WAYS_BACK, name);
 export const isAnswer = (name: string): boolean => saysOnly(ANSWERS, name);
 export const isMenu = (name: string): boolean => saysOnly(MENUS, name);
 export const isPart = (name: string): boolean => fitsAny(PARTS, wholeOf(name));

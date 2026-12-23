@@ -1,7 +1,7 @@
 /** The app's side of the eyes. The page that really looks is tried in app.test.ts and in test/windows. */
 
 import assert from 'node:assert/strict';
-import { afterEach, beforeEach, describe, test } from 'node:test';
+import { afterEach, beforeEach, describe, mock, test } from 'node:test';
 import type { Display } from 'electron';
 import type { EyesCall, EyesReply } from '../src/body/windows/eyes/eyes.ts';
 import { pages, screen, takeItsPlace, type FakePage } from './support/electron.ts';
@@ -69,6 +69,33 @@ describe('the capture of a display', () => {
     assert.deepEqual(asked, ['open', 'open']);
     instead = () => undefined;
     assert.deepEqual(await eyes.glance(left), PRINT);
+  });
+
+  test('of a page that hangs is not waited for: the page is ended, and asked again', async () => {
+    await eyes.glance(left);
+    mock.timers.enable({ apis: ['setTimeout'] });
+    try {
+      for (const mute of ['glance', 'open'] as const) {
+        asked = [];
+        let isFirst = true;
+        if (mute === 'open') await eyes.rest();
+        instead = ({ do: what }) => { if (what === mute && isFirst) { isFirst = false; return null; } return undefined; };
+        const seen = eyes.glance(left);
+        await settle();
+        mock.timers.tick(14_000);
+        await settle();
+        assert.equal(page.window.log.length, 0, 'a slow one is given its time');
+        mock.timers.tick(1000);
+        assert.deepEqual(await seen, PRINT);
+        assert.deepEqual(asked, mute === 'glance' ? ['glance', 'open', 'glance'] : ['close', 'open', 'open', 'glance']);
+        assert.deepEqual(page.window.log.splice(0), ['ended']);
+      }
+      // Nobody waits any more, so nothing is ended later.
+      mock.timers.tick(60_000);
+      assert.equal(page.window.log.length, 0);
+    } finally {
+      mock.timers.reset();
+    }
   });
 
   test('is not left running when nobody looks any more', async () => {

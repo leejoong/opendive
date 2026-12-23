@@ -201,6 +201,17 @@ describe('a brain that calls things done too early', () => {
     }
   });
 
+  test('also when a slow program has not told in time what is there now', async () => {
+    const page = [field(), { role: 'button', name: 'Send off', x: 0.3, y: 0.8 }];
+    body.things = [{ role: 'button', name: 'New', x: 0.3, y: 0.3, onPress: (screen) => { screen.things.push(...page); isLate = true; } }];
+    let isLate = false;
+    const read = body.read.bind(body);
+    body.read = async (...how) => { const scene = await read(...how); if (!isLate) return scene; isLate = false; return { ...scene, elements: [], complete: false }; };
+    await hasty(['click #1 "New"\ntype "Dear Kim"\n', 'click "Subject"\ntype "Hi"\n', 'done "ok"', 'yes "ok"']).run();
+    assert.deepEqual(deeds(), ['click', 'click', 'type']);
+    assert.match(told(2), /edit "Subject"/);
+  });
+
   test('but goes on when only a word or a value is new', async () => {
     const clicks = (name: string, onPress: (screen: FakeBody) => void) => { body.things.push({ role: 'button', name, x: 0.1 * (body.things.length + 1), y: 0.3, onPress }); };
     clicks('7', (screen) => { screen.things.push({ role: 'text', name: '7', x: 0.5, y: 0.1 }); });
@@ -951,6 +962,32 @@ test('a language model that cannot see works from the list alone', async () => {
   assert.equal(brain.turns[0]!.picture, null);
   assert.match(told(1), /#2 text "Unread: 3" 500,500/);
   assert.doesNotMatch(brain.turns[0]!.system, /picture|512,300/);
+});
+
+test('of a page that has come back, only what nobody has seen before is told', async () => {
+  const words = (...names: string[]) => names.map((name, i) => ({ role: 'text', name, x: 0.7, y: 0.1 + i / 20 }));
+  const page = words('Hi,', 'are you free on Thursday?', 'Mina', 'Received', 'Yesterday', 'Lunch', 'Forward');
+  const keep = { role: 'button', name: 'Keep it', x: 0.3, y: 0.8, onPress: (screen: FakeBody) => { screen.things = [...page, ...words('Kept for Mina.')]; } };
+  body.things = [{ role: 'button', name: 'Reply', x: 0.3, y: 0.3, onPress: (screen) => { screen.things = [keep]; } }, ...page];
+  const session = start(['click "Reply"\n', 'click "Keep it"\n', 'done "Kept"\n']);
+  brain.sees = false;
+  await session.run();
+  assert.match(told(2), /click "Reply" {2}=> [^\n]*; new on the screen: "Keep it"\./);
+  assert.match(told(3), /click "Keep it" {2}=> [^\n]*; new on the screen: "Kept for Mina\."\./);
+});
+
+test('a click on a whole list goes nowhere, because it would hit whatever is in its middle', async () => {
+  const items = ['Mina', 'Daniel', 'Library'].map((name, i) => ({ role: 'list item', name, x: 0.3, y: 0.4 + i / 10 }));
+  body.things = [...items, { role: 'list', name: 'Mails', x: 0.3, y: 0.5, box: { x: 0.1, y: 0.2, w: 0.4, h: 0.6 } }];
+  await start(['click #4 "Mails"\n', 'scroll #4 down 5\nclick #1 "Mina"\n', 'click #1 "Mina"\n', 'done "ok"\n']).run();
+  assert.match(told(2), /click "Mails": that is the whole list, and a click there would hit #2 "Daniel"\. Give the number/);
+  assert.deepEqual(deeds(), ['scroll', 'click']);
+
+  // Beside its things it is like any other place.
+  body = new FakeBody(clock);
+  body.things = [{ role: 'list', name: 'Files', x: 0.3, y: 0.5, box: { x: 0.1, y: 0.2, w: 0.4, h: 0.6 } }];
+  await start(['right #1 "Files"\n', 'done "ok"\n']).run();
+  assert.deepEqual(deeds(), ['click']);
 });
 
 test('an app on the hidden list is neither described nor touched', async () => {

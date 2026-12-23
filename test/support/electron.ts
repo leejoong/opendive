@@ -11,6 +11,7 @@ class FakeWindow extends EventEmitter {
   readonly log: string[] = [];
   readonly webContents = Object.assign(new EventEmitter(), {
     executeJavaScript: async (): Promise<void> => { if (this.isGone) throw new Error('Object has been destroyed'); },
+    forcefullyCrashRenderer: (): void => { this.log.push('ended'); setImmediate(() => this.webContents.emit('render-process-gone')); },
   });
   private isGone = false;
   show(): void { this.log.push('show'); }
