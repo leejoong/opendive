@@ -6,7 +6,7 @@ import {
   listModels, SERVICES, tryOut,
   type BrainSetup, type ModelInfo, type ServiceGroup, type ServiceInfo, type TryOut,
 } from '../brains/index.ts';
-import { originOf } from '../core/addresses.ts';
+import { isNamed, originOf } from '../core/addresses.ts';
 import { ServiceError, type Language, type ServiceErrorCode } from '../core/types.ts';
 import { EARS } from '../ears/index.ts';
 import { keyFor, keyName, keyUnasked, variableOf, type Keyed } from './keys.ts';
@@ -200,7 +200,7 @@ export class SettingsWindow {
     const { key, ...setup } = this.setup(about, keyFor);
     try {
       const models = this.lists.get(`${setup.service} ${setup.baseUrl ?? ''}`) ?? await this.list({ ...setup, key }).catch(() => []);
-      const told = models.find(({ id }) => id === setup.model);
+      const told = models.find(({ id }) => isNamed(id, setup.model));
       const result = await tryOut({ ...setup, key, ...(typeof told?.sees === 'boolean' && { sees: told.sees }) }, checking.signal);
       if (checking.signal.aborted) return;
       const { sees, measure, hasty, quirks } = result;

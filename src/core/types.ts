@@ -246,7 +246,9 @@ export class ServiceError extends Error {
   /** Seconds to wait before another try, when the service said so. */
   readonly retryAfter: number | null;
   /** Whether the same question may well be answered a little later. */
-  readonly passing: boolean;
+  passing: boolean;
+  /** The service had taken the question, so it may cost something although no answer came. */
+  taken = false;
   constructor(code: ServiceErrorCode, message: string, retryAfter: number | null = null, passing = code === 'busy' || code === 'network') {
     super(message);
     this.name = 'ServiceError';

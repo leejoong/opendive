@@ -147,8 +147,10 @@ wrong the first time. The test has the last word.
 What a model thinks aloud before it answers is no script. There are some twenty
 ways to mark a thought, and often only its end is marked. So nothing is given out
 before the first line is whole, and an answer that does not begin with a step waits
-until such a mark has come or the answer is over. A mark that nobody has seen
-before can still slip through. What comes of it meets the same rules as any line.
+until such a mark has come or the answer is over. Between the quotes of a step, a
+mark is part of the text. Otherwise a mail that holds one, copied word for word,
+would turn its second half into steps. A mark that nobody has seen before can still
+slip through. What comes of it meets the same rules as any line.
 
 Models that were trained to use computers, such as UI-TARS, GUI-Owl, Holo, Fara or
 OpenCUA, have learned an answer form of their own and fall back into it, whatever
@@ -159,6 +161,11 @@ the same for every accent.
 
 An answer can end in the middle, at a limit or with the network. Only whole lines
 are carried out, and the brain is told that it was cut off.
+
+Some models think without a word, and nothing tells their silence from that of a
+broken line. A service that is silent for half a minute is asked once more, and gets
+two minutes for it. A question that took long and came to nothing is not asked again
+and again, because each try begins from the beginning and costs as much.
 
 A model on this computer can take half a minute to load. Ollama and LM Studio are
 asked to begin as soon as the talk shortcut goes down.

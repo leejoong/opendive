@@ -4,7 +4,7 @@ import type { Bridge } from '../../app/page.ts';
 import type { Draft, FromSettings, Problem, ServiceView, SettingsView, ToSettings } from '../../app/settings.ts';
 import type { Settings } from '../../app/store.ts';
 import type { ModelInfo, TryOut } from '../../brains/index.ts';
-import { isNear, originOf, staysHere, withProtocol } from '../../core/addresses.ts';
+import { isNamed, isNear, originOf, staysHere, withProtocol } from '../../core/addresses.ts';
 import { texts } from '../../core/i18n.ts';
 import { keyName, MODIFIERS, readable } from '../../core/keys.ts';
 import { WORDS } from './words.ts';
@@ -82,14 +82,15 @@ const placeOf = ({ service, baseUrl }: Pick<Draft, 'service' | 'baseUrl'>): stri
 
 /** Whether the program on this computer passes everything for this model on to another one. */
 function isAway(service: ServiceView): boolean {
-  const listed = lists.get(placeOf(draft))?.models.find(({ id }) => id === draft.model);
+  const listed = lists.get(placeOf(draft))?.models.find(({ id }) => isNamed(id, draft.model));
   return listed?.away ?? (isInUse(service) && view.settings.brain!.away === true);
 }
 
 /** Who gets to see the screen. */
 function whoSees(service: ServiceView): string {
   const address = draft.baseUrl || service.baseUrl;
-  if (staysHere(address, '')) return staysHere(address, draft.model) && !isAway(service) ? w.stays : w.passesOn(nameOf(service));
+  // Whatever answers here as "another server" may pass everything on, and nobody can tell.
+  if (staysHere(address, '') && service.group !== 'other') return staysHere(address, draft.model) && !isAway(service) ? w.stays : w.passesOn(nameOf(service));
   const leaves = w.leaves(receiver(service, address));
   return /^http:/i.test(address) && !isNear(address) ? `${leaves} ${w.open}` : leaves;
 }
@@ -277,7 +278,7 @@ function talkingSection(): HTMLElement {
     return row(name, field);
   };
   return section(w.talking,
-    row(w.hearing, ears, ear ? hint(staysHere(address, settings.ears?.model ?? '') ? w.recordingsStay : w.recordings(receiver(ear, address))) : null),
+    row(w.hearing, ears, ear ? hint(w.recordings(receiver(ear, address))) : null),
     own('baseUrl', w.address), own('model', w.name),
     ear && ear.id !== draft.service && (ear.key !== 'not needed' || ear.ownAddress) ? keyRow(ear, () => view.settings.ears?.baseUrl ?? '') : null,
     row(w.shortcut, shortcutButton(), talkFree === false ? hint(w.taken) : null),

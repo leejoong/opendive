@@ -17,6 +17,9 @@ interface Counts {
   cost?: unknown;
   estimated_cost?: unknown;
   cost_in_usd_ticks?: unknown;
+  /** With a key of one's own at OpenRouter, the cost is only its fee. What the company behind it charges stands among the details. */
+  is_byok?: boolean;
+  cost_details?: { upstream_inference_cost?: unknown } | null;
 }
 
 const TICKS_IN_A_DOLLAR = 1e10;
@@ -28,12 +31,22 @@ function amount(said: unknown): number | undefined {
   return typeof number === 'number' && Number.isFinite(number) ? number : undefined;
 }
 
+/** In dollars, for those who say it. */
+function priceOf(used: Counts): number | undefined {
+  const ticks = amount(used.cost_in_usd_ticks);
+  const cost = amount(used.cost) ?? amount(used.estimated_cost) ?? (ticks === undefined ? undefined : ticks / TICKS_IN_A_DOLLAR);
+  const behind = used.is_byok ? amount(used.cost_details?.upstream_inference_cost) : undefined;
+  return behind === undefined ? cost : behind + (cost ?? 0);
+}
+
 interface Chunk {
   choices?: { delta?: Said | null; message?: Said | null; finish_reason?: string | null; error?: unknown }[] | null;
   usage?: Counts | null;
   error?: unknown;
   /** Groq keeps some things to itself. */
   x_groq?: { usage?: Counts | null; error?: unknown } | null;
+  /** MiniMax says in every answer that nothing went wrong, with the number 0. */
+  base_resp?: { status_code?: number } | null;
 }
 
 /** Ways to end that are no end. */
@@ -64,22 +77,22 @@ export const chat: Dialect = {
     };
   },
 
-  read({ choices, usage, error, x_groq: groq }: Chunk): Piece {
+  read({ choices, usage, error, x_groq: groq, base_resp: verdict }: Chunk): Piece {
     const { delta, message, finish_reason: end, error: failure } = choices?.[0] ?? {};
     // Some servers do not know how to stream and send the whole answer at once.
     const { content, refusal } = delta ?? message ?? {};
     const used = usage ?? groq?.usage;
     const { prompt_tokens: asked = 0, completion_tokens: written = 0, total_tokens: total = 0 } = used ?? {};
-    const ticks = amount(used?.cost_in_usd_ticks);
-    const dollars = amount(used?.cost) ?? amount(used?.estimated_cost) ?? (ticks === undefined ? undefined : ticks / TICKS_IN_A_DOLLAR);
+    const dollars = used ? priceOf(used) : undefined;
     return {
       text: typeof content === 'string' ? content : content?.map((part) => (part.type === 'text' ? part.text ?? '' : '')).join(''),
+      all: !delta,
       usage: used && { inputTokens: asked, outputTokens: Math.max(written, total - asked), ...(dollars !== undefined && { dollars }) },
       whole: Boolean(end),
       cut: end ? CUT.test(end) : false,
       // A refusal comes word by word, and one word of it explains nothing.
       refused: (end && DECLINED.test(end)) || refusal ? '' : null,
-      error: error ?? groq?.error ?? failure ?? (end && FAILED.test(end) ? { type: 'server_error', message: end } : null),
+      error: error ?? groq?.error ?? failure ?? (verdict?.status_code ? verdict : null) ?? (end && FAILED.test(end) ? { type: 'server_error', message: end } : null),
     };
   },
 };

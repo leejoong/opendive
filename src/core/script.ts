@@ -48,7 +48,8 @@ const ANNOUNCED = /^[\s*_#>-]{0,5}action[\s*_]{0,3}:[*_]{0,3}(?:\s+|$)/i;
 const TWO_WORDS = /^((?:\w+\+)*)(left|right|middle|double|triple)[\s_-]?click(?=[\s:(]|$)/i;
 
 /** What some models and servers put around an answer: <answer>, <|im_end|>, <|START_TEXT|>, <|close|>response<|sep|>. */
-const WRAPPING = /^\s*(?:<(?:answer|nothink|\|(?:open\|>response<\|sep|[\w ]+)\|)>\s*)+|(?:<(?:\/answer|\/s|turn\||\|(?:close\|>response<\|sep|[\w ]+)\|)>\s*)+$/g;
+const WRAPPED_BEFORE = /^\s*(?:<(?:answer|nothink|\|(?:open\|>response<\|sep|[\w ]+)\|)>\s*)+/;
+const WRAPPED_BEHIND = /(?:<(?:\/answer|\/s|turn\||\|(?:close\|>response<\|sep|[\w ]+)\|)>\s*)+$/;
 
 export class ScriptReader {
   private readonly options: ReaderOptions;
@@ -100,7 +101,8 @@ export class ScriptReader {
   }
 
   private take(whole: string): Line[] {
-    const bare = whole.replace(WRAPPING, '');
+    const inner = whole.replace(WRAPPED_BEHIND, '');
+    const bare = this.open ? inner : inner.replace(WRAPPED_BEFORE, '');
     // In the middle of a text to type, such a mark may belong to the text.
     const line = (this.open || /^\W*type\s+"/i.test(bare)) && !closesQuote(bare) ? whole : bare;
     if (this.open) {
@@ -123,8 +125,8 @@ export class ScriptReader {
       this.call = text.length > LONGEST_CALL || STEP_SHAPE.test(line) ? null : text;
       if (this.call !== null) return [];
     }
-    const start = line.replace(/^\s*(?:[-*•]\s+|\d{1,3}[.)]\s+)?/, '');
-    if (/^type\s+"/i.test(start) && !closesQuote(start.replace(/^type\s+"/i, ''))) {
+    const start = startOf(line);
+    if (opensText(start)) {
       this.open = [start];
       return [];
     }
@@ -353,4 +355,20 @@ function words(text: string, read = unescape): string {
 /** True when a quote that is open at the start of this text is closed at its end. */
 function closesQuote(text: string): boolean {
   return /(?:^|[^\\])(?:\\\\)*"\s*!?\s*$/.test(text);
+}
+
+/** A line without the number or the dot of a list in front of it. */
+const startOf = (line: string): string => line.replace(/^\s*(?:[-*•]\s+|\d{1,3}[.)]\s+)?/, '');
+
+/** The text to type goes on in the next line. */
+const opensText = (line: string): boolean => /^type\s+"/i.test(line) && !closesQuote(line.replace(/^type\s+"/i, ''));
+
+/** Whether a script breaks off between the quotes of a step. What stands there next is part of what it types or says. */
+export function endsInQuote(script: string): boolean {
+  const lines = script.split('\n');
+  const last = lines.pop()!;
+  let isOpen = false;
+  for (const line of lines) isOpen = isOpen && !STEP_SHAPE.test(line) ? !closesQuote(line) : opensText(startOf(line));
+  const quotes = last.replace(/\\./g, '').split('"').length - 1;
+  return (quotes % 2 === 1) !== (isOpen && !STEP_SHAPE.test(last));
 }

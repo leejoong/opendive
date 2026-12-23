@@ -25,7 +25,7 @@ export interface TryOut {
   measure: Measure;
   /** It answered in our script. */
   follows: boolean;
-  /** How often it pressed the right thing. */
+  /** How often it pressed the right thing, out of all it was shown. */
   hits: number;
   tries: number;
   /** It called something done although the screen showed that it was not. */
@@ -68,6 +68,7 @@ export async function tryOut(setup: BrainSetup, signal: AbortSignal): Promise<Tr
   const other = first === 'pixels' ? 'thousand' : 'pixels';
   const worth = (measure: Measure): number => record[measure].hits * 2 - record[measure].tries;
   const better = (): Measure => (worth(other) > worth(first) ? other : first);
+  let shown = 0;
   let follows = false;
   let blind: TryOut['blind'] = 'takes-none';
 
@@ -77,6 +78,7 @@ export async function tryOut(setup: BrainSetup, signal: AbortSignal): Promise<Tr
     for (const test of PICTURE_TESTS) {
       const measure = better();
       const text = await ask(test, true, measure);
+      shown++;
       follows ||= stepsIn(text, measure).length > 0;
       const across: Measure = measure === 'pixels' ? 'thousand' : 'pixels';
       const [hit, hitAcross] = [test.passes(stepsIn(text, measure)), test.passes(stepsIn(text, across))];
@@ -89,7 +91,7 @@ export async function tryOut(setup: BrainSetup, signal: AbortSignal): Promise<Tr
     const measure = better();
     if (record[measure].hits > 0) {
       const hasty = await isHasty(measure);
-      return { sees: true, blind: null, measure, follows, hasty, ...record[measure], firstWordMs, quirks: certain };
+      return { sees: true, blind: null, measure, follows, hasty, hits: record[measure].hits, tries: shown, firstWordMs, quirks: certain };
     }
     if (!onlyReads) blind = 'misses';
   } catch (error) {

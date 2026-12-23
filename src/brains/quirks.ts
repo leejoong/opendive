@@ -146,4 +146,6 @@ const saying = (word: string, value: Fields): Fields =>
 const wordsIn = (value: unknown): string[] =>
   typeof value === 'string' ? [value] : typeof value === 'object' && value !== null ? Object.values(value).flatMap(wordsIn) : [];
 
-const numbersIn = (text: string): number[] => [...text.matchAll(/\d[\d,]*/g)].map(([digits]) => Number(digits.replaceAll(',', '')));
+/** Numbers that stand for themselves, also as the end of "1-4096". Those in a date, in the name of a model or in the id of a request mean something else. */
+const numbersIn = (text: string): number[] =>
+  [...text.matchAll(/(?<![\w./-])(?:[01](?:-|\.\.+))?(\d{1,3}(?:,\d{3})+(?!\d)|\d+)(?:-?tokens?)?(?![\w/-]|\.\d)/gi)].map(([, digits]) => Number(digits!.replaceAll(',', '')));

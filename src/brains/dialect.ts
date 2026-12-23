@@ -35,6 +35,8 @@ export interface Shape {
 
 export interface Piece {
   text?: string | null;
+  /** This is the whole answer. Some servers say everything once more at the end, others say it only once. */
+  all?: boolean;
   /** Counted so far. A later number replaces an earlier one. */
   usage?: Partial<Usage> | null;
   /** The answer is complete, or ends here because of the cap on its length. */

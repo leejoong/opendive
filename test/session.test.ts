@@ -983,18 +983,32 @@ describe('trouble with the service', () => {
     assert.deepEqual([outcome.why, outcome.turns, outcome.usage.outputTokens], ['silent', 3, 3 * 8192]);
   });
 
+  test('a question that was taken is paid for although no answer came', async () => {
+    const cost = async (error: ServiceError): Promise<number | null> => (await start([Object.assign(error, { passing: false })]).run()).dollars;
+    assert.equal(await cost(new ServiceError('network', 'cannot be reached')), 0);
+    assert.ok((await cost(Object.assign(new ServiceError('network', 'nothing came for 120 seconds'), { taken: true })))! > 0);
+  });
+
   test('a wrong key ends it with the reason', async () => {
     const outcome = await start([new ServiceError('key', 'invalid key')]).run();
     assert.equal(outcome.state, 'failed');
     assert.equal(outcome.why, 'key');
   });
 
-  test('silence is not waited for without end', async () => {
+  test('silence is not waited for without end, and not twice', async () => {
     const outcome = await start(Array.from({ length: 4 }, () => async function* (_turn: unknown, signal: AbortSignal) {
       await clock.sleep(1e9, signal);
       yield '';
     } as unknown as Answer)).run();
-    assert.equal(outcome.why, 'network');
+    assert.deepEqual([outcome.why, brain.turns.length], ['network', 1]);
+    assert.ok(outcome.dollars! > 0);
+  });
+
+  test('the last answer is part of the cost, also when it ends with a line break', async () => {
+    for (const answer of ['done "It is 14:05"', 'done "It is 14:05"\n']) {
+      const { usage, dollars } = await start([answer]).run();
+      assert.ok(usage.inputTokens > 0 && dollars! > 0, JSON.stringify(answer));
+    }
   });
 
   test('an answer without a step is explained, and three of them are enough', async () => {

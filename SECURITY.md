@@ -95,3 +95,6 @@ network.
   well, and that includes unlocking what you have locked.
 - **The service sees what it is sent.** How long it keeps that is in its terms, not
   in our hands. If that is not acceptable, use a model on your own computer.
+- **A program on your computer can pass everything on.** Ollama does it for some
+  models, and the settings say so. Of **Another server** they only say its address,
+  even when it runs right here, because nobody can tell what it does.

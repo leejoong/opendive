@@ -139,6 +139,18 @@ describe('a model', () => {
     assert.equal(page.sent.some(({ do: kind }) => kind === 'checked'), false);
   });
 
+  test('of Ollama that runs elsewhere is known by its short name too', async () => {
+    const listed = { models: [{ name: 'helper:latest', model: 'helper:latest', remote_model: 'big', remote_host: 'https://ollama.com:443' }] };
+    service.rule = ({ path: way }) => (way === '/api/tags' ? complaint(200, listed)
+      : { parts: [`${JSON.stringify({ message: { content: 'wait 1\n' }, done: true, done_reason: 'stop' })}\n`] });
+    for (const model of ['helper:latest', 'helper']) {
+      const about: Draft = { service: 'ollama', model, baseUrl: service.url };
+      await ask({ do: 'check', about }, 'checked');
+      await ask({ do: 'use-anyway', about }, 'show');
+      assert.deepEqual([store.settings.brain?.model, store.settings.brain?.away], [model, true]);
+    }
+  });
+
   test('of a program that has none yet is an empty list and no problem', async () => {
     service.rule = () => complaint(200, { models: [] });
     const { models: list, problem } = await ask({ do: 'models', service: 'ollama', baseUrl: service.url }, 'models');

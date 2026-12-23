@@ -668,6 +668,41 @@ describe('silence', () => {
     assert.equal(service.asked.length, 1);
   });
 
+  test('may be a thought: the model gets one more try, with more time, and keeps it', async () => {
+    const slow = (): Reply => reply(150, whole('openai'));
+    service.replies.push(slow(), slow(), slow());
+    const thinker = brain('openai', {}, { first: 60, silence: 60, thinking: 5000 });
+    assert.equal((await listen(thinker.think(TURN, new AbortController().signal))).text, PIECES.join(''));
+    assert.equal(service.asked.length, 2);
+    await listen(thinker.think(TURN, new AbortController().signal));
+    assert.equal(service.asked.length, 3, 'the next question is not asked twice');
+  });
+
+  test('is expected of a model that always thinks', async () => {
+    service.replies.push(reply(150, whole('custom')));
+    const grok = makeBrain({ service: 'xai', key: KEY, model: 'grok-4.7', baseUrl: service.url }, { timing: { first: 60, silence: 60, thinking: 5000 } });
+    assert.equal((await listen(grok.think(TURN, new AbortController().signal))).text, PIECES.join(''));
+    assert.equal(service.asked.length, 1);
+  });
+
+  test('that does not end is not asked for again and again, and may have cost something', async () => {
+    service.rule = () => reply(HOLD);
+    const error = await failure(think('openai', {}, { first: 60, silence: 60, thinking: 90, long: 40 }));
+    assert.equal(service.asked.length, 2);
+    assert.deepEqual([error.code, error.passing, error.taken], ['network', false, true]);
+  });
+
+  test('of a model at work that a gateway has no patience for is no reason to go on asking either', async () => {
+    service.rule = async () => { await sleep(60); return complaint(504, { error: { message: 'Gateway Time-out' } }); };
+    const error = await failure(think('openai', {}, { long: 40 }));
+    assert.equal(service.asked.length, 2);
+    assert.deepEqual([error.code, error.passing, error.taken], ['busy', false, false]);
+    service.asked = [];
+    service.rule = () => complaint(503, { error: { message: 'Overloaded' } });
+    assert.equal((await failure(think('openai', {}, { long: 5000 }))).passing, true, 'who only says no, and at once, may be asked later');
+    assert.equal(service.asked.length, 3);
+  });
+
   test('is broken by any sign of life', async () => {
     const alive = ': still here\n\n';
     service.replies.push(reply(begun('openai'), 400, alive, 400, alive, 400, STREAMS.openai.end));
@@ -676,10 +711,10 @@ describe('silence', () => {
 
   test('is not what a slow caller hears', async () => {
     service.replies.push(reply(begun('openai', ['wait 1\n']), 50, STREAMS.openai.piece('wait 2'), 300, STREAMS.openai.end));
-    const words = brain('openai', {}, { silence: 200 }).think(TURN, new AbortController().signal);
+    const words = brain('openai', {}, { silence: 700 }).think(TURN, new AbortController().signal);
     await words.next();
     assert.equal((await words.next()).value, 'wait 2');
-    await sleep(400);
+    await sleep(1000);
     assert.deepEqual(await words.next(), { value: USED, done: true });
   });
 });
@@ -724,7 +759,7 @@ describe('a brain', () => {
 
   test('does not make up a price for another model, unless it runs right here', () => {
     assert.equal(of('openai', 'gpt-9').price, null);
-    assert.deepEqual(of('custom', 'some-model', { baseUrl: 'http://localhost:1234' }).price, { input: 0, output: 0 });
+    assert.deepEqual(of('llamacpp', 'some-model').price, { input: 0, output: 0 });
   });
 
   test('believes what it is told about a model', () => {

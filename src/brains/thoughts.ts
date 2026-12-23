@@ -7,9 +7,12 @@
  * all that was thought. Whoever does not begin with a step is therefore only
  * believed at the end, when no such mark has come. The network can cut
  * everything anywhere.
+ *
+ * Between quotes, a mark is part of a text: a mail that holds one, copied word
+ * for word, must not turn its second half into steps.
  */
 
-import { isChatter } from '../core/script.ts';
+import { endsInQuote, isChatter } from '../core/script.ts';
 
 /** How a thought begins and ends, in the ways different families write it. */
 const MARKS: ReadonlyArray<readonly [begin: string, end: string]> = [
@@ -43,6 +46,10 @@ const LONGEST = Math.max(...ENDS.map(({ length }) => length));
 export class ThoughtFilter {
   /** What cannot be judged yet. */
   private held = '';
+  /** What was given out of a step that is not whole yet. */
+  private given = '';
+  /** Up to here, all marks in what is held stand between quotes. */
+  private passed = 0;
   /** The mark that ends the thought we are in. */
   private until: string | null;
   /** Nothing was given out yet, and all of it may still turn out to be the answer. */
@@ -69,17 +76,18 @@ export class ThoughtFilter {
     let clear = '';
     for (;;) {
       if (this.until !== null) {
-        const at = this.held.indexOf(this.until);
-        if (at < 0) {
-          if (!this.undecided) this.held = this.held.slice(1 - this.until.length);
+        const end = this.find([this.until]);
+        if (!end) {
+          // The quotes of the last line tell whether the next mark counts.
+          if (!this.undecided) this.leave(this.held.lastIndexOf('\n') + 1);
           return clear;
         }
-        this.leave(at + this.until.length);
+        this.leave(end.at + end.mark.length);
         this.until = null;
         this.undecided = false;
         continue;
       }
-      if (this.atLineStart && !this.doubted) {
+      if (this.atLineStart && !this.doubted && !endsInQuote(this.given)) {
         const start = this.held.trimStart();
         const mark = MARKS.find(([begin]) => start.startsWith(begin));
         if (mark) {
@@ -89,7 +97,7 @@ export class ThoughtFilter {
         }
         if (MARKS.some(([begin]) => begin.startsWith(start))) return clear; // too early to tell
       }
-      const lone = this.loneEnd();
+      const lone = this.find(ENDS);
       const line = this.held.indexOf('\n') + 1;
       if (lone && (this.doubted || line === 0 || lone.at < line)) {
         const opened = MARKS.some(([begin, end]) => end === lone.mark && this.held.slice(0, lone.at).includes(begin));
@@ -103,8 +111,10 @@ export class ThoughtFilter {
         if (!this.begun) return clear;
         const safe = this.held.length - beginningOfMark(this.held);
         clear += this.held.slice(0, safe);
+        this.given += this.held.slice(0, safe);
         if (safe > 0) this.atLineStart = false;
         this.held = this.held.slice(safe);
+        this.passed = Math.max(0, this.passed - safe);
         return clear;
       }
       const text = this.held.slice(0, line);
@@ -112,29 +122,42 @@ export class ThoughtFilter {
         this.doubted = true;
         continue;
       }
-      // A line with nothing but a mark is no beginning yet.
-      this.begun ||= /\w{2}/.test(text.replace(/<[^>]*>|```\w*/g, ''));
+      this.begun ||= isBeginning(text);
       clear += text;
+      const given = this.given + text;
       this.leave(line);
+      if (endsInQuote(given)) this.given = given;
     }
   }
 
   /** What was held back and never became a thought. When the answer was cut off, the mark that ends one may just not have come yet. */
   end(isCut: boolean): string {
-    if (this.until !== null ? !this.undecided || isCut : this.doubted && isCut) return '';
-    return this.held;
+    if (this.until === null && !this.doubted) return this.held;
+    if ((this.until !== null && !this.undecided) || isCut) return '';
+    // A mark between quotes can have been the end of a thought after all, unless the answer began with a step.
+    const first = this.held.split('\n').find((line) => isBeginning(line) || isChatter(line)) ?? '';
+    return this.passed > 0 && isChatter(first) ? '' : this.held;
   }
 
-  /** The first mark in what is held that ends a thought. */
-  private loneEnd(): { mark: string; at: number } | undefined {
-    return ENDS.map((mark) => ({ mark, at: this.held.indexOf(mark) })).filter(({ at }) => at >= 0).sort((a, b) => a.at - b.at)[0];
+  /** The first of these marks that is not part of a text. */
+  private find(marks: readonly string[]): { mark: string; at: number } | undefined {
+    for (;;) {
+      const [first] = marks.map((mark) => ({ mark, at: this.held.indexOf(mark, this.passed) })).filter(({ at }) => at >= 0).sort((a, b) => a.at - b.at);
+      if (!first || !endsInQuote(this.given + this.held.slice(0, first.at))) return first;
+      this.passed = first.at + first.mark.length;
+    }
   }
 
   private leave(length: number): void {
     this.held = this.held.slice(length);
+    this.given = '';
+    this.passed = 0;
     this.atLineStart = true;
   }
 }
+
+/** A line with nothing but a mark is no beginning yet. */
+const isBeginning = (line: string): boolean => /\w{2}/.test(line.replace(/<[^>]*>|```\w*/g, ''));
 
 /** How many letters at the end of the text could be the beginning of a mark that ends a thought. */
 function beginningOfMark(text: string): number {

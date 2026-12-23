@@ -17,7 +17,8 @@ import { MAX_OUTPUT_TOKENS, type Dialect, type Shape } from './dialect.ts';
 import { familyOf } from './families.ts';
 import { gemini } from './gemini.ts';
 import {
-  answerTo, brokenOff, Complaint, endpoint, explain, NoPictures, pauseOrThrow, send, timingFor, trouble, understand, type Endpoint, type Timing,
+  answerTo, brokenOff, Complaint, endpoint, explain, NoPictures, patient, pauseOrThrow, send, Silence, timingFor, trouble, understand,
+  type Endpoint, type Timing,
 } from './http.ts';
 import { ollama } from './ollama.ts';
 import { barest, lasting, learn, refusesPictures, taken, type Asked, type Fields, type Lessons, type Quirks } from './quirks.ts';
@@ -52,6 +53,7 @@ export function makeBrain(setup: BrainSetup, options: BrainOptions = {}): Brain 
     // Some services take "no thinking" for a model that always thinks, and let it think as long as it likes.
     .filter((way) => !family.alwaysThinks || !/"(none|minimal|disabled)"|:(false|0)\b/.test(JSON.stringify(way)));
   const timing = timingFor(to, options.timing ?? {});
+  const way: Way = { service, dialect, to, ways, timing: family.alwaysThinks ? patient(timing) : timing };
   let quirks: Quirks = { ...(family.noSystem && { noSystem: true }), ...setup.quirks };
   let isGuess = false;
   const learned = (lessons: Quirks, guessed: boolean): void => {
@@ -60,7 +62,7 @@ export function makeBrain(setup: BrainSetup, options: BrainOptions = {}): Brain 
     options.learned?.(lessons, isGuess);
   };
   const warm = WARM[service.id];
-  const free = staysHere(to.baseUrl, to.model) && !setup.away;
+  const free = staysHere(to.baseUrl, to.model) && !setup.away && service.group !== 'other';
   return {
     label: to.model,
     sees: setup.sees ?? family.sees ?? true,
@@ -70,7 +72,7 @@ export function makeBrain(setup: BrainSetup, options: BrainOptions = {}): Brain 
     ...(warm && { warm: (signal) => warmUp(to, () => warm(to, (question) => answerTo(question, to, (said) => said, signal, timing))) }),
     async *think(turn, signal) {
       await beforeQuestion(to, signal);
-      return yield* think({ service, dialect, to, ways, timing }, turn, signal, quirks, learned);
+      return yield* think(way, turn, signal, quirks, learned);
     },
   };
 }
@@ -81,6 +83,7 @@ interface Way {
   to: Endpoint;
   /** Ways to ask for as little thinking as possible, the best one first. */
   ways: readonly Fields[];
+  /** Grows once the model has been silent for longer. */
   timing: Timing;
 }
 
@@ -115,7 +118,7 @@ function shapeFor({ service, dialect, ways }: Way, quirks: Lessons, tried: reado
 async function* think(
   way: Way, turn: Turn, signal: AbortSignal, known: Quirks, learned: (quirks: Quirks, isGuess: boolean) => void,
 ): AsyncGenerator<string, Usage, void> {
-  const { dialect, to, timing } = way;
+  const { dialect, to } = way;
   let quirks: Lessons = known;
   let lessons = 0;
   let isGuess = false;
@@ -129,11 +132,13 @@ async function* think(
     const usage: Partial<Usage> = {};
     const filter = new ThoughtFilter(quirks.thinksUntil ?? null, (mark) => { quirks = { ...quirks, thinksUntil: mark }; passOn(); });
     let written = '';
+    let hasBegun = false;
     let whole = false;
     let cut = false;
+    const began = performance.now();
     try {
       const read = dialect.form === 'lines' ? readLines : readEvents;
-      for await (const data of read(send(dialect.ask(to, turn, shape), to, signal, timing))) {
+      for await (const data of read(send(dialect.ask(to, turn, shape), to, signal, way.timing))) {
         if (data === '[DONE]') {
           whole = true;
           continue; // leaving here would close a connection that the next turn can use
@@ -144,7 +149,9 @@ async function* think(
         whole ||= piece.whole ?? false;
         cut ||= piece.cut ?? false;
         Object.assign(usage, piece.usage);
-        const text = filter.push(piece.text ?? '');
+        const said: string = piece.all && hasBegun ? '' : piece.text ?? '';
+        hasBegun ||= said !== '';
+        const text = filter.push(said);
         if (text === '') continue;
         if (written === '') passOn();
         written += text;
@@ -175,7 +182,8 @@ async function* think(
           if (error.code === 'request') throw first;
         }
       }
-      await pauseOrThrow(error, tries++, signal, timing);
+      if (error instanceof Silence) way.timing = patient(way.timing);
+      await pauseOrThrow(error, tries++, performance.now() - began, signal, way.timing);
       continue;
     }
     return { ...estimate(turn, written), ...usage, ...(cut && { cut }) };

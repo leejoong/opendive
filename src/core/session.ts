@@ -235,7 +235,8 @@ export class Session {
       await this.offDuty();
     }
     this.setState(outcome.state);
-    return outcome;
+    // The last answer is only paid for once nobody listens to it any more.
+    return { ...outcome, usage: this.usage, dollars: this.dollars };
   }
 
   /** More words from the person while it works. The current answer did not know them, so it is dropped. */
@@ -410,6 +411,7 @@ export class Session {
     const both = AbortSignal.any([signal, stream.signal]);
     let written = '';
     let used: Usage | null = null;
+    let isTaken = false;
     try {
       const words = this.options.brain.think(turn, both);
       for (;;) {
@@ -418,9 +420,12 @@ export class Session {
         written += chunk.value;
         yield chunk.value;
       }
+    } catch (error) {
+      isTaken = error instanceof ServiceError && error.taken;
+      throw error;
     } finally {
       stream.abort();
-      if (used || written !== '' || signal.aborted) this.pay(used ?? estimate(turn, written));
+      if (used || written !== '' || isTaken || signal.aborted) this.pay(used ?? estimate(turn, written));
     }
   }
 
@@ -475,7 +480,8 @@ export class Session {
   private async inTime<T>(work: Promise<T>, limitMs: number, signal: AbortSignal): Promise<T> {
     const done = new AbortController();
     const late = this.clock.sleep(limitMs, AbortSignal.any([signal, done.signal])).then(() => {
-      throw new ServiceError('network', `no answer for ${Math.round(limitMs / 1000)} seconds`);
+      // Whoever has said nothing for so long before the first word will not do better the next time.
+      throw Object.assign(new ServiceError('network', `no answer for ${Math.round(limitMs / 1000)} seconds`, null, limitMs < FIRST_WORD_MS), { taken: true });
     });
     late.catch(() => {});
     try {

@@ -22,6 +22,8 @@ export interface Endpoint {
   model: string;
   /** The question itself says how long the text may get, so nobody has to see to that. */
   makesRoom: boolean;
+  /** The person has typed the address, so it can be wrong. */
+  ownAddress: boolean;
 }
 
 export interface Question {
@@ -36,17 +38,21 @@ export interface Timing {
   first: number;
   /** How long the service may be silent after that. */
   silence: number;
+  /** How long both may take for a model that thinks without a word. */
+  thinking: number;
+  /** What came to nothing after more than this is only asked for once more. The model was perhaps at work, and would begin from the beginning. */
+  long: number;
   /** The waits before the second try and those after it. */
   pauses: number[];
 }
 
-const CLOUD: Timing = { first: 30_000, silence: 30_000, pauses: [500, 1500] };
+const CLOUD: Timing = { first: 30_000, silence: 30_000, thinking: 120_000, long: 15_000, pauses: [500, 1500] };
 /**
  * A server on this computer says nothing before the model is loaded and has
  * read the question, or only that it is still alive. Asking again would make
  * it start from the beginning.
  */
-const LOCAL: Timing = { first: 300_000, silence: 300_000, pauses: [1000] };
+const LOCAL: Timing = { first: 300_000, silence: 300_000, thinking: 300_000, long: 15_000, pauses: [1000] };
 /** When a service asks for a longer wait, trying again is up to the caller. */
 const LONGEST_PAUSE = 5000;
 
@@ -55,6 +61,7 @@ interface Reachable {
   name: string;
   protocol?: string;
   baseUrl: string;
+  ownAddress?: boolean;
   path?: string;
   keyPage: string | null;
   keyHeader?: string;
@@ -78,10 +85,15 @@ export function endpoint(service: Reachable, setup: { key: string; model?: strin
     headers: { ...(key !== '' && (service.keyHeader ? { [service.keyHeader]: key } : { authorization: `Bearer ${key}` })), ...service.headers },
     model: setup.model?.trim() || (service.models[0]?.id ?? ''),
     makesRoom: service.protocol === 'ollama',
+    ownAddress: service.ownAddress ?? false,
   };
 }
 
 export const timingFor = (to: Endpoint, changes: Partial<Timing>): Timing => ({ ...(to.keyPage ? CLOUD : LOCAL), ...changes });
+
+/** The same with time to think. */
+export const patient = (timing: Timing): Timing =>
+  ({ ...timing, first: Math.max(timing.first, timing.thinking), silence: Math.max(timing.silence, timing.thinking) });
 
 /** Sends a question and gives the bytes of the answer as they arrive. */
 export async function* send(question: Question, to: Endpoint, signal: AbortSignal, timing: Timing): AsyncGenerator<Uint8Array, void, void> {
@@ -91,8 +103,7 @@ export async function* send(question: Question, to: Endpoint, signal: AbortSigna
   const line = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
   const hangUpAfter = (ms: number): void => {
-    const { message } = trouble('network', to, `nothing came for ${Math.round(ms / 1000)} seconds`);
-    timer = setTimeout(() => line.abort(new ServiceError('network', message, null, to.keyPage !== null)), ms);
+    timer = setTimeout(() => line.abort(new Silence(to, ms)), ms);
   };
   let connected = false;
   try {
@@ -138,24 +149,24 @@ export async function answerTo<Said, Answer>(
   question: Question, to: Endpoint, read: (said: Said) => Answer, signal: AbortSignal, timing: Timing,
 ): Promise<Answer> {
   for (let tries = 0; ; tries++) {
+    const began = performance.now();
     try {
       const chunks: Uint8Array[] = [];
       for await (const chunk of send(question, to, signal, timing)) chunks.push(chunk);
       return understand(Buffer.concat(chunks).toString(), to, read);
     } catch (error) {
-      await pauseOrThrow(error, tries, signal, timing);
+      await pauseOrThrow(error, tries, performance.now() - began, signal, timing);
     }
   }
 }
 
-/** Waits a little before another try, or throws the error when another try is of no use. */
-export async function pauseOrThrow(error: unknown, tries: number, signal: AbortSignal, timing: Timing): Promise<void> {
+/** Waits a little before another try, or throws the error when another try is of no use. This one has taken so many milliseconds. */
+export async function pauseOrThrow(error: unknown, tries: number, took: number, signal: AbortSignal, timing: Timing): Promise<void> {
   if (!(error instanceof ServiceError) || !error.passing) throw error;
-  const pause = timing.pauses[tries];
+  const isLong = took > timing.long;
+  const pause = isLong && tries > 0 ? undefined : timing.pauses[tries];
   const asked = (error.retryAfter ?? 0) * 1000;
-  if (pause === undefined && error instanceof Complaint && error.staysBroken) {
-    throw new ServiceError(error.code, error.message, null, false);
-  }
+  if (pause === undefined && (isLong || (error instanceof Complaint && error.staysBroken))) error.passing = false;
   if (pause === undefined || asked > LONGEST_PAUSE) throw error;
   await realClock.sleep(Math.max(pause, asked), signal);
 }
@@ -199,6 +210,14 @@ export class Complaint extends ServiceError {
   }
 }
 
+/** The line is open, but nothing comes. A model may be thinking all the time, and the service does not say so. */
+export class Silence extends ServiceError {
+  constructor(to: Endpoint, ms: number) {
+    super('network', trouble('network', to, `nothing came for ${Math.round(ms / 1000)} seconds`).message, null, to.keyPage !== null);
+    this.taken = true;
+  }
+}
+
 /** The model only reads. It can still work, with the screen as text. */
 export class NoPictures extends ServiceError {
   constructor(to: Endpoint) {
@@ -224,7 +243,7 @@ export function trouble(code: ServiceErrorCode, to: Endpoint, words = '', retryA
 /** Some services repeat the key in their complaint. A very short one is made up for a server at home, and stands in the middle of other words. */
 const withoutKey = (words: string, { key }: Endpoint): string => (key.length < 8 ? words : words.replaceAll(key, '(key)'));
 
-export const brokenOff = (to: Endpoint): ServiceError => trouble('network', to, 'it broke off in the middle');
+export const brokenOff = (to: Endpoint): ServiceError => Object.assign(trouble('network', to, 'it broke off in the middle'), { taken: true });
 
 /**
  * Names that tell more than the status does. Each service puts them in another
@@ -270,8 +289,8 @@ function inOurWords(text: string, words: string, status: number, to: Endpoint, r
     // Quoting the service is no option: some repeat a part of the key.
     return trouble(kind, to, to.keyPage ? `check it, or make a new one at ${to.keyPage}` : to.key === '' ? 'there is none' : 'check it');
   }
-  // Whoever has no such model says so. Whoever does not say so has nothing at all at this address.
-  if (kind === 'model' && !/model|endpoints/i.test(text)) {
+  // Whoever has no such model says so. Whoever does not say so has nothing at all at this address, unless we know the address.
+  if (kind === 'model' && to.ownAddress && !/model|endpoints|deployment/i.test(text)) {
     return trouble('request', to, `there is nothing at this address${to.makesRoom ? '' : '. Many of them end with /v1'}`);
   }
   if (kind === 'request' && NO_ROOM.test(text)) {

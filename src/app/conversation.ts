@@ -283,9 +283,11 @@ export class Conversation {
     }
     const hearing = new AbortController();
     this.hearing = hearing;
+    // Everybody whose language OpenDive does not know gets it in English, so English says nothing about what they speak.
+    const spoken = this.options.language === 'en' ? null : this.options.language;
     let words: string;
     try {
-      words = (await this.options.ears()?.hear(wav, this.options.language, hearing.signal)) ?? '';
+      words = (await this.options.ears()?.hear(wav, spoken, hearing.signal)) ?? '';
     } catch (error) {
       if (hearing.signal.aborted) return;
       this.turnTo('none');

@@ -19,6 +19,9 @@ export function isNear(address: string): boolean {
   return host !== '' && (!host.includes('.') || /\.(localhost|local|lan|home|internal|home\.arpa)$/.test(host));
 }
 
+/** Whether a typed name means this model of a list. Ollama lists "gemma4" as "gemma4:latest". */
+export const isNamed = (listed: string, typed: string): boolean => listed === typed || listed === `${typed}:latest`;
+
 /** Whether what a model there gets to see stays on this computer. */
 export function staysHere(address: string, model: string): boolean {
   const host = URL.parse(address)?.hostname ?? '';

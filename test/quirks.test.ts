@@ -23,6 +23,17 @@ describe('learning from complaints', () => {
     ]) assert.deepEqual(learn(said, asked, {}), { longest: 2048 }, said);
   });
 
+  test('and not from the id of a request, a date or the name of a model', () => {
+    for (const said of [
+      '{"error":{"message":"Range of max_tokens should be [1, 4096]"},"request_id":"a3f1c7d2-5812-9012-8021-333312345678"}',
+      '{"error":{"message":"Range of max_tokens should be [1,4096]"},"id":"req_011CTabc2048"}',
+      'max_tokens: integer above maximum value, expected a value <= 4096, but got 8192 instead. Request id: 021742900000000fde0a0865fdffdde7f8cd4a4f',
+      'max_tokens must not be larger than 4096 for the model some-vl-2603',
+      'max_tokens may be 1-4096 for llama-405b since 2026-10-21, see docs/v1/2048.',
+      'max_tokens is above the 4,096-token limit of glm-4.6-2512',
+    ]) assert.deepEqual(learn(said, asked, {}), { longest: 4096 }, said);
+  });
+
   test('a field it does not know', () => {
     assert.deepEqual(learn('{"detail":[{"type":"extra_forbidden","loc":["body","stream_options"],"msg":"Extra inputs are not permitted"}]}', asked, {}), { without: ['stream_options'] });
     assert.deepEqual(learn("property 'temperature' is unsupported", asked, { without: ['stream_options'] }), { without: ['stream_options', 'temperature'] });

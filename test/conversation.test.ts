@@ -49,11 +49,14 @@ let brain: FakeBrain;
 let stage: FakeStage;
 /** What the ears make of the next recording. */
 let heard: string | Error;
+/** The language that the ears were told to expect. */
+let told: string | null;
 /** Ears that take their time, when a test wants them to. */
 let slow: Promise<string> | null;
 const ears: Ears = {
   label: 'fake ears',
-  hear: async (_wav, _language, signal) => {
+  hear: async (_wav, language, signal) => {
+    told = language;
     if (slow) return Promise.race([slow, new Promise<never>((_resolve, reject) => signal.addEventListener('abort', () => reject(signal.reason)))]);
     if (heard instanceof Error) throw heard;
     return heard;
@@ -192,6 +195,13 @@ describe('asking for something', () => {
     await say(conversation, 'what day is it');
     assert.deepEqual(stage.log.slice(0, 6), ['record', 'listening with microphone', 'stop recording', 'listening', 'puts the settings away', 'working']);
     assert.match(brain.turns[0]!.text, /what day is it/);
+  });
+
+  test('the ears are only told a language that the person is known to speak', async () => {
+    await say(begin(['done "It is Tuesday."\n']), 'welcher Tag ist heute');
+    assert.equal(told, null, 'whoever speaks German gets OpenDive in English');
+    await say(begin(['done "화요일이에요."\n'], { language: 'ko' }), '오늘 무슨 요일이야');
+    assert.equal(told, 'ko');
   });
 
   test('the recording of a mere tap is thrown away', async () => {

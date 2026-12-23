@@ -332,6 +332,49 @@ describe('what an answer cost', () => {
     const { usage } = await answer();
     assert.ok(usage.inputTokens > 1000 && usage.outputTokens > 0, JSON.stringify(usage));
   });
+
+  test('with a key of one\'s own at OpenRouter is more than its fee', async () => {
+    const paid = async (more: object): Promise<number | undefined> => {
+      const usage = { prompt_tokens: 1, completion_tokens: 1, cost: 0.01, cost_details: { upstream_inference_cost: 0.2 }, ...more };
+      service.rule = () => ({ parts: [chunk({ content: 'look\n' }, { finish_reason: 'stop' }), `data: ${JSON.stringify({ choices: [], usage })}\n\n`] });
+      return (await answer({ service: 'openrouter' })).usage.dollars;
+    };
+    assert.deepEqual([await paid({ is_byok: true }), await paid({ is_byok: true, cost: 0 }), await paid({ is_byok: false })], [0.21000000000000002, 0.2, 0.01]);
+  });
+});
+
+test('whoever says everything once more at the end is only heard once', async () => {
+  const whole = { message: { role: 'assistant', content: 'say "On it."\nlook\n' }, finish_reason: 'stop' };
+  service.replies = [{ parts: [chunk({ content: 'say "On' }), chunk({ content: ' it."\nlook\n' }), `data: ${JSON.stringify({ choices: [whole] })}\n\n`] }];
+  assert.equal((await answer({ service: 'minimax' })).text, 'say "On it."\nlook\n');
+  service.replies = [{ parts: [`data: ${JSON.stringify({ choices: [whole] })}\n\n`] }];
+  assert.equal((await answer({ service: 'minimax' })).text, 'say "On it."\nlook\n', 'also when it says it only there');
+});
+
+test('MiniMax says "200 OK" and means it only with the number 0', async () => {
+  const verdict = (code: number, words: string): string => `data: ${JSON.stringify({ choices: null, base_resp: { status_code: code, status_msg: words } })}\n\n`;
+  service.replies = [{ parts: [chunk({ content: 'look\n' }), chunk({}, { finish_reason: 'stop' }), verdict(0, 'success')] }];
+  assert.equal((await answer({ service: 'minimax' })).text, 'look\n');
+  service.replies = [{ parts: [verdict(1008, 'insufficient balance')] }];
+  const error = await failure(answer({ service: 'minimax' }));
+  assert.deepEqual([error.code, service.asked.length], ['quota', 2]);
+  assert.match(error.message, /insufficient balance/);
+});
+
+test('a model that a service does not have is not taken for a wrong address', async () => {
+  const plain = (words: string): Reply => ({ status: 404, headers: { 'content-type': 'text/plain' }, parts: [words] });
+  for (const [id, reply, code, words] of [
+    ['azure', complaint(404, { error: { code: 'DeploymentNotFound', message: 'The API deployment for this resource does not exist.' } }), 'model', /has no model "some-model": The API deployment/],
+    ['nvidia', plain('404 page not found'), 'model', /NVIDIA.* has no model "some-model"/],
+    ['nvidia', complaint(404, { status: 404, title: 'Not Found', detail: "Function '9b96341b': Not found for account 'abc'" }), 'model', /has no model "some-model"/],
+    ['custom', plain('404 page not found'), 'request', /there is nothing at this address/],
+    ['azure', plain('Resource not found'), 'request', /there is nothing at this address/],
+  ] as const) {
+    service.replies = [reply];
+    const error = await failure(answer({ service: id }));
+    assert.equal(error.code, code, `${id}: ${error.message}`);
+    assert.match(error.message, words);
+  }
 });
 
 test('trouble that comes after "200 OK" is trouble', async () => {
@@ -452,6 +495,7 @@ describe('a model on this computer', () => {
     assert.equal(price({ away: true }), null);
     assert.equal(price({ model: 'gpt-oss:120b-cloud' }), null);
     assert.equal(price({ baseUrl: 'http://192.168.0.7:1234/v1' }), null);
+    assert.equal(price({ service: 'custom', baseUrl: 'http://localhost:4000/v1' }), null, 'nobody knows what "another server" does');
   });
 });
 
@@ -655,6 +699,13 @@ describe('trying a model out', () => {
       const result = await trial({ looks });
       assert.deepEqual([result.sees, result.blind, result.hits], [false, 'misses', 2]);
     }
+  });
+
+  test('that misses once has not passed, also when it counts in another way than it was told', async () => {
+    const places = ['click 805,750', 'click 500,500', 'click 1130,200'];
+    let shown = 0;
+    const { measure, hits, tries } = await trial({ looks: () => places[shown++]! });
+    assert.deepEqual([shown, measure, hits, tries], [3, 'pixels', 1, 3]);
   });
 
   test('that takes what it has tried for done', async () => {
