@@ -187,8 +187,8 @@ export class Session {
   private readonly denied = new Map<string, number>();
   /** The same for questions that got no answer. */
   private readonly unanswered = new Map<string, number>();
-  /** The lines that would have sent a message without a word in it, and were held back for that once. */
-  private readonly wordless = new Set<string>();
+  /** What is most likely a mistake is held back once. Whoever writes the same line again means it. */
+  private readonly warned = new Set<string>();
   private insists = 0;
   private doubts = 0;
   /** The window our last step left in front. Typing goes there and nowhere else. */
@@ -624,9 +624,13 @@ export class Session {
           return 'next';
         }
         const line = stepLine(step);
-        if (this.options.brain.hasty && step.do === 'click' && isOnOpenList(step, view.scene)) {
-          const next = this.trouble(step, 'left out, because this list is open already. Type the name of the entry you want in it, and press enter');
-          return next === 'fresh' ? 'next' : next;
+        if (this.options.brain.hasty && step.do === 'click') {
+          if (isOnOpenList(step, view.scene)) {
+            const next = this.trouble(step, 'left out, because this list is open already. Type the name of the entry you want in it, and press enter');
+            return next === 'fresh' ? 'next' : next;
+          }
+          const wrong = misnamed(step, view.scene);
+          if (wrong && this.isFirst(`${wrong}: ${line}`)) return this.trouble(step, `not carried out, ${wrong}. Give the number of what you mean, or write this line again when it is that`);
         }
         const deed: Done = { line, kind: step.do, where: spotOf(step, view.scene), isCounted: step.do === 'press' && step.isCounted === true };
         const round = roundBefore(answer.done, deed);
@@ -681,6 +685,10 @@ export class Session {
     const text = `${line}: held back, because the ${length === 1 ? 'same step' : `same ${length} steps`} came ${often} in a row just now. Look what came of them first`;
     this.entries.push({ kind: 'trouble', text });
     return held >= SAME_STEP_TRIES ? this.end('stuck', text, 'circles') : 'fresh';
+  }
+
+  private isFirst(mistake: string): boolean {
+    return this.warned.size < this.warned.add(mistake).size;
   }
 
   private trouble(step: Step, text: string): Next {
@@ -773,9 +781,12 @@ export class Session {
       const { focus } = front;
       const isWordless = verdict.kind === 'ask' && verdict.reason === 'send' && (named.do === 'click' || named.do === 'press')
         && !behind && !front.late && focus?.role === 'edit' && focus.beforeCaret === '' && !focus.value;
-      if (isWordless && !granted && !this.wordless.has(line)) {
-        this.wordless.add(line);
+      if (isWordless && !granted && this.isFirst(`wordless: ${line}`)) {
         return this.trouble(named, `not carried out, nothing stands before the caret in the ${nameOf(focus)}. Write the text first, or this line again when nothing belongs there`);
+      }
+      // Nobody should have to think about a button that does nothing.
+      if (verdict.kind === 'ask' && !granted && named.do === 'click' && element?.enabled === false && this.isFirst(`disabled: ${line}`)) {
+        return this.trouble(named, `not carried out, the ${nameOf(element)} is disabled and would do nothing. Look what has happened already, or what is still missing`);
       }
       const allowed = await this.allow(verdict, named, target, scene, granted, signal);
       if (typeof allowed === 'object' && 'yes' in allowed) {
@@ -1155,6 +1166,20 @@ function isOnOpenList({ at, label }: Extract<Step, { do: 'click' }>, scene: Scen
   const place = aim(at, label, scene);
   const element = 'problem' in place ? null : place.element;
   return element?.id === box.id || (element?.role === 'list' && element.name === box.name);
+}
+
+/**
+ * A hasty brain guesses the number of what it expects to come up. Then its
+ * words fit neither to the thing with that number nor to anything else.
+ */
+function misnamed({ at, label }: Extract<Step, { do: 'click' }>, scene: Scene): string | null {
+  const place = at.by === 'element' ? aim(at, label, scene) : null;
+  const element = place && !('problem' in place) ? place.element : null;
+  if (!element || (element.name === '' && !element.value) || !/[\p{L}\p{N}]/u.test(label)) return null;
+  const words = (text: string): string[] => plain(text).toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+  const [said, there] = [words(label), words(`${element.name} ${element.value ?? ''} ${element.role}`)];
+  if (said.some((word) => there.some((other) => other.includes(word) || word.includes(other)))) return null;
+  return `because #${element.id} is ${nameOf(element)} and nothing on the list is called ${quote(label, 80)}`;
 }
 
 /** Whoever names a whole list gets what lies in its middle. */

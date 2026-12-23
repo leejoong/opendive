@@ -177,6 +177,15 @@ test('what the person has allowed is told as done, so that nobody buys it twice'
   assert.doesNotMatch(told(2), line, 'the yes alone buys nothing');
 });
 
+test('nobody is asked about a button that does nothing, unless the brain insists', async () => {
+  body.things = [{ role: 'button', name: 'Buy now', x: 0.3, y: 0.3, enabled: false }, { role: 'button', name: 'Next', x: 0.5, y: 0.6, enabled: false }];
+  const asked: string[] = [];
+  const session = start(['click #1 "Buy now"\n', 'click #1 "Buy now"\n', 'click #2 "Next"\n', 'done "ok"'], { approve: async ({ about }) => { asked.push(about); return false; } });
+  await session.run();
+  assert.match(told(2), /\(click "Buy now": not carried out, the button "Buy now" is disabled and would do nothing\./);
+  assert.deepEqual([asked, deeds()], [['Buy now'], ['click']], 'what needs no yes is simply tried');
+});
+
 describe('a brain that calls things done too early', () => {
   const hasty = (answers: Answer[]): Session => {
     const session = start(answers);
@@ -330,6 +339,31 @@ describe('a brain that calls things done too early', () => {
     list();
     await start(['click #1 "Time zone"\n', 'done "ok"']).run();
     assert.deepEqual(deeds(), ['click']);
+  });
+
+  test('does not press what it has guessed the number of, unless it says so again', async () => {
+    const page = (): void => {
+      body = new FakeBody(clock);
+      body.things = [
+        { role: 'menu item', name: 'File', x: 0.1, y: 0.1 }, { role: 'list item', name: 'Books to read', x: 0.3, y: 0.3 },
+        { role: 'combo box', name: 'Time zone', x: 0.3, y: 0.5, value: 'London' }, { role: 'button', name: '', x: 0.3, y: 0.7 },
+      ];
+    };
+    page();
+    const guess = 'click #1 "File"\nclick #2 "Save As"\ndone "Saved"\n';
+    await hasty([guess, 'click #2 "Save As"\n', 'stuck "no"']).run();
+    assert.match(told(2), /\(click "Save As": not carried out, because #2 is list item "Books to read" and nothing on the list is called "Save As"\. Give the number/);
+    assert.deepEqual(body.deeds.map((deed) => deed.do === 'click' && deed.at.y.toFixed(1)), ['0.1', '0.3']);
+
+    // One that sees may have words of its own for it, and so may a hasty one, as long as they have something in common.
+    page();
+    await start(['click #2 "Save As"\n', 'done "ok"']).run();
+    assert.deepEqual(deeds(), ['click']);
+    for (const line of ['#2 "the books"', '#2 "list item"', '#3 "London"', '#4 "Bin"', '#2 ""', '#2 "→"', '300,150 "Save As"']) {
+      page();
+      await hasty([`click ${line}\n`, 'stuck "no"']).run();
+      assert.deepEqual(deeds(), ['click'], line);
+    }
   });
 
   test('one click takes an entry of an open list, and a second one would press what was under it', async () => {

@@ -127,9 +127,11 @@ function hints({ entries, scene, reader }: TurnInput): string[] {
 export const openedList = ({ elements }: Scene): Element | undefined => elements.find(({ role, open }) => role === 'combo box' && open);
 
 /** Right after they have bought something, some believe that the basket is empty because nothing was bought. */
-function carriedOut(entries: ReadonlyArray<Entry>): string {
+function carriedOut(entries: ReadonlyArray<Entry>, withProof = false): string {
   const last = entries.findLast(({ kind }) => kind === 'step' || kind === 'words');
-  return last?.kind === 'step' && last.isAllowed ? `The person said yes to ${stepLine(last.step)}, and it is carried out.` : '';
+  if (last?.kind !== 'step' || !last.isAllowed) return '';
+  const said = `The person said yes to ${stepLine(last.step)}, and it is carried out.`;
+  return withProof ? `${said} Then came: ${last.proof.detail}. What was done before that stands in SO FAR.` : said;
 }
 
 /** Asks whether it is time to stop. After a no that means: with what is ready. New words of the person begin something new. */
@@ -166,7 +168,7 @@ no "…" with what is missing or is not shown`;
 export function buildCheck(input: TurnInput, claim: string): Turn {
   const last = input.entries.findLastIndex(({ kind }) => kind === 'step');
   const entries = input.entries.filter(({ kind }, i) => kind !== 'said' && kind !== 'trouble' && (kind !== 'left' || i > last));
-  const question = [`The assistant says: ${quote(claim, 1000)}`, stillOpen(input.scene), 'Is the whole request fulfilled?'].filter((line) => line !== '');
+  const question = [carriedOut(entries, true), `The assistant says: ${quote(claim, 1000)}`, stillOpen(input.scene), 'Is the whole request fulfilled?'].filter((line) => line !== '');
   return { system: CHECK, ...situation({ ...input, entries }, question.join('\n')) };
 }
 
