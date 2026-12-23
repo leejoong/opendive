@@ -230,6 +230,23 @@ test('what is opened comes to the front, also while a menu is open', async () =>
   await hands.act({ do: 'press', keys: ['esc'] });
 });
 
+// The guidance for the LLM says so.
+test('a calculator takes a whole calculation that is typed at once', async () => {
+  await hands.arm(true);
+  startApp(findApp('Calculator', await installedApps()) as InstalledApp);
+  await until('the calculator in front', async () => /calc/i.test((await hands.front()).app), 15_000);
+  await sleep(500);
+  await hands.act({ do: 'type', text: '12*5=' });
+  let texts: string[] = [];
+  const isDone = async (): Promise<boolean> => {
+    texts = (await hands.read(2000, true)).elements.flatMap(({ name, value }) => [name, value ?? '']).filter((text) => /\d/.test(text));
+    return texts.some((text) => /(?<!\d)60(?!\d)/.test(text));
+  };
+  await until('60 on its display', isDone).finally(() => console.log('on the calculator:', texts.join(' | ').slice(0, 300)));
+  await hands.act({ do: 'press', keys: ['alt', 'f4'] });
+  await until('Notepad in front again', async () => (await hands.front()).app === 'notepad.exe');
+});
+
 test('an app on the hidden list is neither read nor touched', async () => {
   await hands.arm(true);
   const { app } = await hands.front();

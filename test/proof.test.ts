@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { beforeEach, describe, test } from 'node:test';
 import { aim, type Aim } from '../src/core/aim.ts';
-import { changedNear, compare, countCells, holds, joinedInField, joinedOnScreen, prove, sameName } from '../src/core/proof.ts';
+import { changedNear, compare, countCells, holds, joinedInField, joinedOnScreen, numberAfterKey, prove, sameName } from '../src/core/proof.ts';
 import type { Box, Deed, Element, Fingerprint, Proof, Scene } from '../src/core/types.ts';
 import { FakeBody, FakeClock, element } from './support/fakes.ts';
 
@@ -72,6 +72,17 @@ test('a number that is typed behind a digit is another number', () => {
     const detail = joinedOnScreen(typed, ['Clear', before], ['Clear all', now])?.detail;
     assert.equal(detail, left ? `it was joined to the "${left}" that stood there, and the screen shows "${now}" now` : undefined, `${typed} behind ${before}`);
   }
+});
+
+test('what a key of a calculator has left on the display is known by the key, or by the display', () => {
+  assert.equal(numberAfterKey('7', [], []), '7');
+  assert.equal(numberAfterKey('Seven', ['Display is 0'], ['Display is 7']), '7');
+  assert.equal(numberAfterKey('Seven', ['Display is 123'], ['Display is 1,237']), '1,237');
+  assert.equal(numberAfterKey('0', ['7'], ['70']), '70');
+  for (const button of ['0', 'Clear']) assert.equal(numberAfterKey(button, ['Display is 7'], ['Display is 0']), '');
+  // A result has more digits than one key can bring, and a price is no single digit.
+  assert.equal(numberAfterKey('Equals', ['Display is 48', '37 × 48'], ['Display is 1,776']), '');
+  assert.equal(numberAfterKey('Add to cart', ['Total 0'], ['Total 4.5', 'Lamps']), '');
 });
 
 test('and so is one that is typed in front of a digit', () => {

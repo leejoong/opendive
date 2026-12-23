@@ -76,7 +76,7 @@ ${places}
 HOW TO WORK
 - Write several steps in one answer when you can already see where each one goes. When a step brings up something you have not seen yet, such as a menu, a page or a dialog, write look after it.
 - To fill a field, click it and then type. To replace what it holds, press ctrl+a before typing. To set a slider, click it and type the number.
-- A keyboard shortcut you know is quicker than a way through menus, and typing is surer than pressing keys on the screen one by one, also in a calculator.
+- A keyboard shortcut you know is quicker than a way through menus, and typing is surer than pressing keys on the screen one by one. Once a calculator is open, type the whole calculation at once instead of clicking its keys: type "12*5=".
 - In Windows, f2 renames the selected file and delete puts it into the Recycle Bin. To move one, select it, press ctrl+x, open the other folder and press ctrl+v. A right click shows what can be done with a thing.
 - The proof behind each step is what the computer showed. "nothing" means that the step had no effect and that the lines after it were not carried out: do not build on it and do not repeat it the same way.
 - Write done only when you can see the result, or the proof says it is there. When the request is a question about the screen, the answer goes into done.

@@ -144,6 +144,20 @@ export function joinedInField(typed: string, before: Element | null, now: Elemen
   return left ? joined(left, `the ${nameOf(now)} holds "${plain(`${there.slice(-60)}${next.slice(0, 60)}`)}"`) : null;
 }
 
+/**
+ * The number that a key of a calculator has left on the display, or '' when it
+ * was another button. Some keys are called "7", others "Seven", and then the
+ * display tells it: one digit more than before, or a single one. A zero alone
+ * goes away as soon as a digit follows.
+ */
+export function numberAfterKey(button: string, before: ReadonlyArray<string>, now: ReadonlyArray<string>): string {
+  if (/^[1-9]$/.test(button)) return button;
+  const bare = (name: string): string => plain(name).replace(/,/g, '');
+  const old = new Set(before.map(bare));
+  const display = now.find((name) => /(?:^|[^\d.,])[1-9]$/.test(plain(name)) || (/\d\d$/.test(bare(name)) && old.has(bare(name).slice(0, -1))));
+  return display ? /[\d.,]*\d$/.exec(plain(display))![0] : '';
+}
+
 /** A program that does not let its text be read may still show it. */
 export function joinedOnScreen(typed: string, before: Iterable<string>, now: string[]): Proof | null {
   if (!/^\d/.test(typed)) return null;
@@ -196,6 +210,9 @@ const EDITABLE = new Set(['edit', 'combo box', 'document', 'spinner']);
 const PRESSABLE = new Set(['button', 'split button', 'link', 'menu item', 'check box']);
 /** Letters typed on one of these pick another entry at most. A button is none of them: many calculators listen everywhere. */
 const ENTRIES = new Set(['list item', 'tree item', 'menu item', 'link', 'tab']);
+
+/** Whether it looks different while the pointer is on it. A text does not, so what changes there was changed by something. */
+export const lightsUp = ({ role }: Element): boolean => PRESSABLE.has(role) || ENTRIES.has(role);
 
 const contains = (element: Element, at: Spot): boolean =>
   at.x >= element.box.x && at.x <= element.box.x + element.box.w && at.y >= element.box.y && at.y <= element.box.y + element.box.h;

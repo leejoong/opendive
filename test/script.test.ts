@@ -201,9 +201,58 @@ describe('what stays unclear is reported, not guessed', () => {
     // But this is a letter about buttons.
     assert.deepEqual(steps('type "Dear Jane,\nclick "Send" and wait."'), [{ do: 'type', text: 'Dear Jane,\nclick "Send" and wait.', careful: false }]);
   });
+  test('one number alone, which may be anything', () => assert.match(problem('click 4').problem, /needs a place/));
   test('a text cut off in the middle is not typed', () => {
     const [line] = read('type "Dear Jane,\nI hope this finds you');
     assert.ok(line && 'problem' in line);
+  });
+});
+
+test('beside a label, one number is that of an element', () => {
+  for (const line of ['click 4 "File"', 'click "File" 4', 'click [4] "File"', 'click "File" [4]', 'click [4]: "File"']) {
+    assert.deepEqual(steps(line), [click({ label: 'File' })], line);
+  }
+  assert.deepEqual(steps('click 500 250 "File"'), [click({ at: { by: 'spot', spot: { x: 0.5, y: 0.5 } }, label: 'File' })]);
+  assert.deepEqual(steps('click [500, 250]'), [click({ at: { by: 'spot', spot: { x: 0.5, y: 0.5 } } })]);
+});
+
+describe('what only the computer can know', () => {
+  const kinds = (text: string): string[] => read(text).map((line) => ('step' in line ? line.step.do : 'over' in line ? 'over' : `? ${line.problem}`));
+
+  test('what came of a step is not for the brain to write, and nothing behind it counts', () => {
+    const [step, ...more] = read('click "File"  => reacted: now in front: "Files" (files).\nclick #7 "Trip plan"\ndone "Renamed."');
+    assert.deepEqual([step, more], [{ step: click({ at: { by: 'name', name: 'File' }, label: 'File' }) }, [{ over: true }]]);
+    const made: Record<string, string[]> = {
+      type: ['type "30"  => slider changes to 30.', 'type "Lisbon" => the edit "City" holds "Lisbon"'],
+      press: ['press ctrl+s => saved'],
+      look: ['look => the screen'],
+      done: ['done "It is there" => shown: "Saved"'],
+      note: ['note total 27 => shown: noted'],
+      scroll: ['1. scroll down 5  => nothing: nothing moved', 'scroll down 5 => nothing: it was list "Goods"'],
+      click: ['click "File" => "Files" opens', 'left click #4 => 2 new windows', 'ctrl+click #4 => shown', 'click(#4) => reacted: "Fil'],
+      drag: ['drag #1 "a" => #2 "b"  => shown: moved', 'move #1 => #2 => reacted: the screen changed'],
+    };
+    for (const [kind, lines] of Object.entries(made)) {
+      for (const line of lines) assert.deepEqual(kinds(`${line}\nclick #4`), [kind, 'over'], line);
+    }
+    assert.deepEqual(kinds('click #4 "File" => shown: it is open'), ['click', 'over'], 'also at the very end');
+    assert.deepEqual(read('type "Lisbon" => the edit "City" holds "Lisbon"')[0], { step: { do: 'type', text: 'Lisbon', careful: false } });
+  });
+
+  test('an arrow may stand in a text, and between two places', () => {
+    assert.deepEqual(steps('say "a => b"'), [{ do: 'say', text: 'a => b' }]);
+    assert.deepEqual(steps('type "const f = x => shown;"'), [{ do: 'type', text: 'const f = x => shown;', careful: false }]);
+    for (const text of ['$x["a"] => y', 'print("a => b")', 'a" => "b']) assert.deepEqual(steps(`type "${text}"`), [{ do: 'type', text, careful: false }]);
+    assert.deepEqual(steps('click #4 "a => b"'), [click({ label: 'a => b' })]);
+    assert.deepEqual(kinds('drag #1 "a" => #2 "b"\ndrag #1 => #2\nmove #3 "photo" => 200,300\nFiles => opens\nlook'), ['drag', 'drag', 'drag', '? there is no step called "Files"', 'look']);
+  });
+
+  test('nor does it write the next question', () => {
+    for (const line of ['REQUEST', 'SO FAR', 'SCREEN', 'in front: "Files" (files)', 'keyboard focus: unknown', '#4 list item "Trip plan" 120,300', 'Next steps:', 'Is the request fulfilled by now? Then write done.']) {
+      assert.deepEqual(kinds(`click #4\n${line}\nclick #5`), ['click', 'over'], line);
+      assert.deepEqual(kinds(`say "On it."\n${line}\nclick #5`), ['say', 'click'], `${line}, before it has begun`);
+    }
+    assert.deepEqual(steps('type "SCREEN\nELEMENTS"'), [{ do: 'type', text: 'SCREEN\nELEMENTS', careful: false }]);
   });
 });
 
@@ -221,6 +270,8 @@ test('an exclamation mark inside the text is only a character', () => {
   assert.deepEqual(steps('type "Hello!"'), [{ do: 'type', text: 'Hello!', careful: false }]);
   assert.deepEqual(steps('type "Hello!" !'), [{ do: 'type', text: 'Hello!', careful: true }]);
   assert.deepEqual(steps('click #4 "Buy now!"'), [click({ label: 'Buy now!' })]);
+  assert.deepEqual(steps('type "Hello!'), [{ do: 'type', text: 'Hello!', careful: false }]);
+  for (const line of ['click "Buy" #4 !', 'click "Buy" 4!', 'click #4 "Buy" !']) assert.deepEqual(steps(line), [click({ label: 'Buy', careful: true })], line);
 });
 
 test('Windows paths survive', () => {

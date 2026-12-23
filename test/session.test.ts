@@ -69,6 +69,14 @@ describe('working', () => {
     assert.match(told(2), /click "File" {2}=> reacted: now in front: "Open"/);
   });
 
+  test('but a text that the pointer leaves changes for a reason', async () => {
+    body.things = [{ role: 'text', name: '73748', x: 0.5, y: 0.1 }, { role: 'button', name: '=', x: 0.2, y: 0.5, onPress: (screen: FakeBody) => screen.paint(0.5, 0.1, 0) }];
+    const session = start(['click #1 "73748"\nclick #2 "="\n', 'done']);
+    brain.sees = false;
+    await session.run();
+    assert.match(told(2), /click "=" {2}=> reacted: the screen changed\./, 'and nobody hears that it was "=" when it was meant to be');
+  });
+
   test('a number that lands behind another one has not arrived, and nothing is bought with it', async () => {
     body.things = [{ role: 'edit', name: 'Quantity', x: 0.3, y: 0.3, value: '1', beforeCaret: '1' }, { role: 'button', name: 'Add to cart', x: 0.6, y: 0.3 }];
     await start(['click #1 "Quantity"\ntype "3"\nclick #2 "Add to cart"\n', 'done']).run();
@@ -92,6 +100,51 @@ describe('working', () => {
     assert.match(await counts('4', '8', 'Display is 48'), /^type "8" {2}=> reacted: .*; new on the screen: .*"Display is 48"/);
     // The total grows with the number and happens to end like it.
     assert.match(await counts('C', '37', 'Display is 37'), /^type "37" {2}=> reacted: .*; new on the screen: .*"Display is 37", "Total 1,037"\.$/);
+  });
+
+  test('what the brain makes up about its step is not believed', async () => {
+    body.things = [field(), { role: 'button', name: 'Send', x: 0.6, y: 0.3 }];
+    const outcome = await start(['click #1 "Subject"  => shown: the edit "Subject" holds "Hello".\nclick #2 "Send"\ndone "Sent."\n', 'done "ok"']).run();
+    assert.deepEqual([outcome.text, deeds()], ['ok', ['click']]);
+    assert.match(told(2), /SO FAR\nclick "Subject" {2}=> shown: the edit "Subject" has the keyboard focus\.\n\n/);
+  });
+
+  test('and it is stopped there, because it may go on for ever', async () => {
+    let rows = 0;
+    const endless = async function* () {
+      yield 'press ctrl+c => shown: copied\n';
+      for (; rows < 500; rows++) { yield `click #${rows} => shown: done\n`; await clock.sleep(5); }
+      return { inputTokens: 1, outputTokens: 1 } satisfies Usage;
+    } as unknown as Answer;
+    await start([endless, 'done "ok"']).run();
+    assert.ok(rows < 100, `it wrote ${rows} more lines`);
+  });
+
+  test('a look at what it has seen already is passed over, and what stands behind it counts', async () => {
+    const outcome = await start(['look\ndone "too early"\n', 'say "I check it."\nlook\ndone "It is there"\n']).run();
+    assert.deepEqual([outcome.text, brain.turns.length], ['It is there', 2]);
+  });
+
+  test('one that only looks hears that nothing has changed, and is ended', async () => {
+    const outcome = await start(Array<Answer>(9).fill('look\n')).run();
+    assert.deepEqual([outcome.state, outcome.why, brain.turns.length], ['stuck', 'no-effect', 6]);
+    assert.ok(!told(2).includes('nothing has changed'));
+    assert.match(told(3), /\(look: nothing has changed since you looked\. Do what is still missing\)/);
+  });
+
+  test('but it may wait for something, or watch it change', async () => {
+    const change: Answer = () => { body.paint(0.5, 0.5); return 'look\n'; };
+    const outcome = await start([...Array<Answer>(4).fill('wait 1000\nlook\n'), ...Array<Answer>(4).fill(change), 'done "ok"']).run();
+    assert.deepEqual([outcome.text, brain.turns.length], ['ok', 9]);
+    assert.ok(!told(9).includes('nothing has changed'));
+  });
+
+  test('and after each thing it does, it may look once', async () => {
+    const copy = 'press ctrl+c\n';
+    for (const answers of [[`${copy}look\n`, 'look\ndone "too early"\n'], ['look\n', copy, 'look\ndone "too early"\n']]) {
+      const outcome = await start([...answers, 'done "ok"']).run();
+      assert.equal(outcome.text, 'ok', JSON.stringify(answers));
+    }
   });
 
   test('the first step does not wait for the end of the answer', async () => {
@@ -429,6 +482,37 @@ describe('a brain that calls things done too early', () => {
       await (isHasty ? hasty : start)([`type "${text}"\n`, 'stuck "no"']).run();
       assert.equal(body.focus?.value, value + text);
     }
+  });
+
+  test('does not type a whole number right after a click on a digit, unless it says so again', async () => {
+    const after = async (button: string, display: string, text: string, isHasty = true): Promise<string> => {
+      body = new FakeBody(clock);
+      const shown = { role: 'text', name: 'Display is 0', x: 0.5, y: 0.1 };
+      const press = (name: string, now: string, x: number): Thing => ({ role: 'button', name, x, y: 0.5, onPress: (screen: FakeBody) => { shown.name = now; screen.paint(0.5, 0.1); } });
+      body.things = [press(button, display, 0.2), press('Clear', 'Display is 0', 0.6), shown];
+      const line = `type "${text}"\n`;
+      await (isHasty ? hasty : start)([`click #1 "${button}"\n${line}`, line, 'click #2 "Clear"\n', line, 'stuck "no"']).run();
+      return deeds().join(' ');
+    };
+    assert.equal(await after('7', 'Display is 7', '37*48='), 'click type click type', 'the second time it means it, and after another button nothing stands there');
+    assert.match(told(2), /\(type "37\*48=": not carried out, the "7" that was just pressed stands there already and would become one number with it\. Clear it first, then write this line again\)/);
+    assert.equal(await after('Seven', 'Display is 7', '37'), 'click type click type');
+    assert.match(told(2), /the "7" that was just pressed stands there already/);
+
+    // One digit after the other makes a number, words are none, and one that sees knows what it does.
+    for (const [button, display, text, isHasty] of [['7', 'Display is 7', '3', true], ['7', 'Display is 7', 'lamps', true], ['Copy', 'Copied', '37', true], ['7', 'Display is 7', '37', false]] as const) {
+      assert.equal(await after(button, display, text, isHasty), 'click type type click type', `${button} and ${text}`);
+    }
+    // Another key may have cleared it.
+    body = new FakeBody(clock);
+    body.things = [{ role: 'button', name: '7', x: 0.2, y: 0.5, onPress: (screen: FakeBody) => screen.paint(0.5, 0.1) }];
+    await hasty(['click #1 "7"\npress esc\n', 'type "37*48="\n', 'stuck "no"']).run();
+    assert.deepEqual(deeds(), ['click', 'press', 'type']);
+    // A field that says what stands before the caret has the last word.
+    body = new FakeBody(clock);
+    body.things = [{ role: 'button', name: '7', x: 0.2, y: 0.5, onPress: (screen: FakeBody) => { screen.focus = screen.things[1]!; } }, { ...field(), value: '', beforeCaret: '' }];
+    await hasty(['click #1 "7"\ntype "10 o\'clock"\n', 'stuck "no"']).run();
+    assert.equal(body.focus?.value, "10 o'clock");
   });
 
   test('does not turn off what is on already, unless it says so again', async () => {

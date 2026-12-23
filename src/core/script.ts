@@ -20,7 +20,9 @@ export type Line =
    * A line that cannot be carried out. `known` tells a broken step ("click the
    * button") from chatter around the script, which is best passed over.
    */
-  | { problem: string; text: string; known: boolean };
+  | { problem: string; text: string; known: boolean }
+  /** From here on, the brain writes what only the computer can know. What it plans behind that was made for a screen that it made up. */
+  | { over: true };
 
 export interface ReaderOptions {
   measure: Measure;
@@ -47,6 +49,16 @@ const ANNOUNCED = /^[\s*_#>-]{0,5}action[\s*_]{0,3}:[*_]{0,3}(?:\s+|$)/i;
 /** "right click" and "double-click" mean what the first word means alone. */
 const TWO_WORDS = /^((?:\w+\+)*)(left|right|middle|double|triple)[\s_-]?click(?=[\s:(]|$)/i;
 
+const WORDS = 'say|type|note|ask|done|stuck';
+const VERBS = `${WORDS}|click|double|triple|right|middle|move|drag|scroll|press|open|wait|look|point`;
+/** With keys that are held down before it. */
+const VERB = String.raw`(?:(?:ctrl|alt|shift|win)\+)*(?:${VERBS})`;
+const IS_STEP = new RegExp(String.raw`^(?:left[ -]?)?${VERB}\b`, 'i');
+const HAS_WORDS = new RegExp(String.raw`^(?:${WORDS})\b`, 'i');
+
+/** The headings of the question, its rows, and its last lines. */
+const OF_THE_QUESTION = /^(?:(?:REQUEST|SO FAR|SCREEN|ELEMENTS|Next steps:)$|(?:in front|keyboard focus|picture): |#\d+ (?:[a-z]+ ){0,3}"|Is the (?:whole )?request fulfilled)/;
+
 /** What some models and servers put around an answer: <answer>, <|im_end|>, <|START_TEXT|>, <|close|>response<|sep|>. */
 const WRAPPED_BEFORE = /^\s*(?:<(?:answer|nothink|\|(?:open\|>response<\|sep|[\w ]+)\|)>\s*)+/;
 const WRAPPED_BEHIND = /(?:<(?:\/answer|\/s|turn\||\|(?:close\|>response<\|sep|[\w ]+)\|)>\s*)+$/;
@@ -61,6 +73,9 @@ export class ScriptReader {
   private readonly accent = new Accent();
   /** The line before was "Action:" and nothing else. */
   private announced = false;
+  /** More than words has been written. */
+  private hasStep = false;
+  private isOver = false;
 
   constructor(options: ReaderOptions) {
     this.options = options;
@@ -74,7 +89,7 @@ export class ScriptReader {
       if (end < 0) return lines;
       const line = this.pending.slice(0, end).replace(/\r$/, '');
       this.pending = this.pending.slice(end + 1);
-      lines.push(...this.take(line));
+      lines.push(...this.next(line));
     }
   }
 
@@ -87,7 +102,7 @@ export class ScriptReader {
   end(): Line[] {
     const rest = this.pending;
     this.pending = '';
-    const lines = rest === '' ? [] : this.take(rest);
+    const lines = rest === '' ? [] : this.next(rest);
     if (this.open) {
       const [first, ...more] = this.open;
       this.open = null;
@@ -98,6 +113,18 @@ export class ScriptReader {
     for (const missing of ['}', '}}']) if (this.call !== null) lines.push(...(this.translated(this.call + missing) ?? []));
     this.call = null;
     return lines;
+  }
+
+  /** Nothing is read any more once the answer has turned into the next question. */
+  private next(whole: string): Line[] {
+    if (this.isOver) return [];
+    const lines = this.take(whole);
+    const end = lines.findIndex((line) => 'over' in line);
+    const before = end < 0 ? lines : lines.slice(0, end);
+    // Some repeat a heading before they begin, also when they have said something already.
+    this.hasStep ||= before.some((line) => 'step' in line && line.step.do !== 'say');
+    this.isOver = end >= 0 && this.hasStep;
+    return this.isOver ? [...before, { over: true }] : before;
   }
 
   private take(whole: string): Line[] {
@@ -126,6 +153,9 @@ export class ScriptReader {
       if (this.call !== null) return [];
     }
     const start = startOf(line);
+    if (OF_THE_QUESTION.test(start)) return [{ over: true }];
+    const alone = withoutResult(start);
+    if (alone !== null) return [...this.understand(alone), { over: true }];
     if (opensText(start)) {
       this.open = [start];
       return [];
@@ -268,11 +298,14 @@ export class ScriptReader {
     };
   }
 
-  /** A place with its label, in either order: click #4 "File", or click "File" #4. The label alone will do as well. */
+  /**
+   * A place with its label, in either order: click #4 "File", or click "File" #4. The label alone will do as well.
+   * Beside a label, a single number can only be that of an element: click [4] "File", or click "File" 4.
+   */
   private place(whole: string): { target: Target; label: string } {
-    const text = whole.replace(/^\s*(?:on|at|to)\s+/i, '');
+    const text = whole.replace(/^\s*(?:on|at|to)\s+/i, '').replace(/^\s*(?:\[(\d{1,4})\]|(\d{1,4})(?=\s+"))/, (_, a?: string, b?: string) => `#${a ?? b}`);
     const early = quoted(text);
-    const rest = early?.after.replace(/^\s*at\s+/i, '').trim() ?? '';
+    const rest = early?.after.replace(/^\s*at\s+/i, '').trim().replace(/^\[?(\d{1,4})\]?$/, '#$1') ?? '';
     const { target, after } = this.target(/^[#(\[\d]/.test(rest) ? rest : text);
     return { target, label: (quoted(after)?.inside ?? words(after)) || (early?.inside ?? '') };
   }
@@ -304,7 +337,7 @@ class NoStep extends Unclear {}
 
 /** Whether a line is neither a step nor an attempt at one. */
 export const isChatter = (line: string): boolean =>
-  new ScriptReader({ measure: 'thousand', width: 0, height: 0 }).push(`${line}\n`).some((read) => 'problem' in read && !read.known);
+  OF_THE_QUESTION.test(startOf(line)) || new ScriptReader({ measure: 'thousand', width: 0, height: 0 }).push(`${line}\n`).some((read) => 'problem' in read && !read.known);
 
 const unclosed = (text: string): Line => ({
   problem: 'the text to type has no closing quote. Keep it on one line and write \\n for a line break',
@@ -312,8 +345,35 @@ const unclosed = (text: string): Line => ({
   known: true,
 });
 
-const CALL = new RegExp(String.raw`^((?:(?:ctrl|alt|shift|win)\+)*`
-  + String.raw`(?:say|click|double|triple|right|middle|move|drag|scroll|type|press|open|wait|look|point|note|ask|done|stuck))\((.*)\)\s*(!?)$`, 'is');
+/**
+ * Small models do not stop after a step. They go on with what came of it, the
+ * way they have read it of the steps before: click "File"  => reacted: the
+ * screen changed. Gives the step alone, or null when no such thing stands there.
+ */
+function withoutResult(line: string): string | null {
+  const [step, ...rest] = splitAtArrows(line);
+  if (!IS_STEP.test(step!)) return null;
+  // Behind the first arrow of a drag stands a place.
+  const place = /^(?:drag|move)\b/i.test(step!) && /^[#(\d"]/.test(rest[0] ?? '') ? ` => ${rest.shift()}` : '';
+  if (rest.length === 0) return null;
+  // The quotes in a text are not always escaped, and then the arrow is a part of it: type "print("a => b")"
+  const isText = HAS_WORDS.test(step!) && closesQuote(line) && (!step!.endsWith('"') || rest[0]!.startsWith('"'));
+  return isText ? null : step + place;
+}
+
+/** The parts of a line between the arrows that stand outside of all quotes. */
+function splitAtArrows(line: string): string[] {
+  const parts = [''];
+  let isQuoted = false;
+  for (const [piece] of line.matchAll(/\\.|"|=>|[^\\"=]+|./gs)) {
+    if (piece === '"') isQuoted = !isQuoted;
+    if (piece === '=>' && !isQuoted) parts.push('');
+    else parts[parts.length - 1] += piece;
+  }
+  return parts.map((part) => part.trim());
+}
+
+const CALL = new RegExp(String.raw`^(${VERB})\((.*)\)\s*(!?)$`, 'is');
 
 /** Some models cannot help writing steps as function calls: click(512, 300) for click 512,300. */
 function uncall(line: string): string {
@@ -331,7 +391,8 @@ function takeMark(text: string): { careful: boolean; rest: string } {
   // Inside quotes an exclamation mark is just a character.
   if (!trimmed.endsWith('!')) return { careful: false, rest: trimmed };
   const before = trimmed.slice(0, -1).trimEnd();
-  if (trimmed.includes('"') && !before.endsWith('"')) return { careful: false, rest: trimmed };
+  const quotes = trimmed.replace(/\\./g, '').split('"').length - 1;
+  if (quotes % 2 === 1 && !before.endsWith('"')) return { careful: false, rest: trimmed };
   return { careful: true, rest: before };
 }
 

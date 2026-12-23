@@ -217,10 +217,12 @@ it had gone wrong, and on others at which it must not change anything.
   "on" already and this would turn it off.* At the recorded moment seven of eight
   answers pressed that switch, and none of eight after this sentence. Asked to turn
   the Wi-Fi off, it wrote the same line again every time.
-- **It types a number behind another one.** It clicks the 7 of a calculator and then
-  types 37, which makes 737, or it types 3 into a field that holds a 1. The proof says
-  that this failed: *it was joined to the "7" that stood there, and the screen shows
-  "737" now.* All of eight answers cleared it then, and none before.
+- **It types a number behind another one.** It clicks the 7 of a calculator, as one
+  clicks a field, and then types 37, which makes 737. Or it types 3 into a field that
+  holds a 1. The proof says that this failed: *it was joined to the "7" that stood
+  there, and the screen shows "737" now.* All of eight answers cleared it then, and
+  none before. A whole calculation shows nothing but its result, so after a click on
+  a digit it is held back once.
 - **It finds the basket empty after a purchase** and takes that for a failure. So
   what the person has said yes to, and what came of it, is told once more at the end.
 - **It does the same again.** Told not to, it does it all the more. So what had no
@@ -231,6 +233,16 @@ it had gone wrong, and on others at which it must not change anything.
   and on, ninety times Enter for instance, ends after a few.
 - **It reads what it did five times and does it a sixth time.** Lines that repeat
   are told once, with their number.
+- **It makes up what came of its step,** in the form it has read it: *click "Files"
+  => reacted: now in front: "Files"*, and ten more lines for a screen that nobody has
+  seen. The smallest model we tried, with 2 billion parameters, did so in more than a
+  quarter of its answers. The step in front of the arrow is carried out, and the answer
+  ends there.
+- **It only looks,** up to thirty times, because the same question brings the same
+  answer. When it has done nothing and nothing has changed, a second `look` shows it
+  nothing new. So it is passed over, and what stands behind it counts, often a `done`.
+  When nothing does, it hears: *nothing has changed since you looked. Do what is still
+  missing.*
 - **It looks everywhere but further down the list.** That a list goes on stands
   right before the answer, together with the step that shows the rest.
 

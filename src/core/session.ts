@@ -13,7 +13,9 @@ import { aboutOf, judge, keepsTabs, needsSurroundings } from './approvals.ts';
 import { realClock, type Clock } from './clock.ts';
 import { isQuiet } from './keys.ts';
 import { buildCheck, buildTurn, CUT_SHORT, missingIn, openedList, quote, stepLine, type Entry, type TurnInput } from './prompt.ts';
-import { calm, compare, isExactly, joinedInField, joinedOnScreen, nameOf, plain, prove, sameName } from './proof.ts';
+import {
+  calm, compare, countCells, isExactly, joinedInField, joinedOnScreen, lightsUp, nameOf, numberAfterKey, plain, prove, sameName,
+} from './proof.ts';
 import { roundBefore, type Done, type Round } from './rounds.ts';
 import { ScriptReader, type Line } from './script.ts';
 import { isAmount, slide } from './slider.ts';
@@ -204,10 +206,14 @@ export class Session {
   private readonly silentWindows = new Set<number | undefined>();
   /** What we have clicked and typed into since the last look. That it looks different now is no news. */
   private ours: Box[] = [];
-  /** What the pointer is on since the last step that moved it. */
+  /** What the pointer is on since the last step that moved it, if that looks different for it. */
   private pointed: Box | null = null;
+  /** The number on the display since the last step, when that was a click on a digit of a calculator. */
+  private entered = '';
   /** When the last deed was over, on our clock. */
   private actedAt = -Infinity;
+  /** What the brain saw when it last asked for a look without having done anything. */
+  private lookedAt: Fingerprint | null = null;
   /** The names on the last list that was read, and on all of them. */
   private listed: ReadonlySet<string> = new Set();
   private readonly known = new Set<string>();
@@ -383,7 +389,7 @@ export class Session {
     try {
       for (;;) {
         const line = following ?? await lines.next(signal);
-        if (line === null) break;
+        if (line === null || 'over' in line) break;
         following = null;
         isHeard = true;
         if ('cut' in line) {
@@ -577,8 +583,15 @@ export class Session {
         answer.waitedMs += step.ms;
         return answer.waitedMs < LONGEST_WAIT_MS ? 'next' : 'fresh';
 
-      case 'look':
-        return 'fresh';
+      case 'look': {
+        // The same question would bring the same answer, over and over again. What stands behind this line counts then.
+        const { print } = view.frame;
+        const isIdle = answer.deeds === 0 && answer.waitedMs === 0;
+        const isSame = isIdle && this.lookedAt !== null && countCells(compare(this.lookedAt, print)) < 2;
+        this.lookedAt = isIdle ? print : null;
+        const next = isSame ? this.inTrouble('look', 'look: nothing has changed since you looked. Do what is still missing') : 'fresh';
+        return isSame && next === 'fresh' ? 'next' : next;
+      }
 
       case 'point': {
         const place = aim(step.at, step.text, view.scene);
@@ -794,6 +807,11 @@ export class Session {
       // A hasty one writes its words again before it has seen that they are there.
       if (this.options.brain.hasty && named.do === 'type' && !granted && standsThere(named.text, focus) && this.isFirst(`twice: ${line}`)) {
         return this.trouble(named, `not carried out, the ${nameOf(focus!)} holds ${quote(plain(named.text), 80)} already. Go on with what is still missing, or write this line again when it should be there twice`);
+      }
+      // It clicks a digit of a calculator, as one clicks a field, and then types the whole number behind it.
+      if (this.options.brain.hasty && named.do === 'type' && !granted && this.entered !== '' && /^\d./.test(named.text) && focus?.beforeCaret === undefined
+        && this.isFirst(`behind ${this.steps.length}: ${line}`)) {
+        return this.trouble(named, `not carried out, the "${this.entered}" that was just pressed stands there already and would become one number with it. Clear it first, then write this line again`);
       }
       // It says "to turn it on" and presses a switch that is on.
       if (this.options.brain.hasty && !granted && wouldTurnOff(named, element) && this.isFirst(`off: ${line}`)) {
@@ -1012,21 +1030,23 @@ export class Session {
     const touched = step.do === 'type' || step.do === 'press' ? before.scene.focus : element;
     if (isSolid(touched)) this.ours.push(touched.box);
 
-    const { pointed } = this;
-    if (at) this.pointed = isSolid(element) ? element.box : null;
+    const { pointed, entered } = this;
+    if (at) this.pointed = isSolid(element) && lightsUp(element) ? element.box : null;
+    this.entered = '';
+    this.lookedAt = null;
 
-    const proof = await abortable(this.effect(step, deed, element, { before, told: told ?? null, left: pointed }, signal), signal)
+    const proof = await abortable(this.effect(step, deed, element, { before, told: told ?? null, left: pointed, entered }, signal), signal)
       .catch((error: unknown) => { this.conclude(record, unseen(), deed); throw error; });
     return this.conclude(record, proof, deed).proof;
   }
 
   private async effect(
     step: DeedStep, deed: Deed, element: Element | null,
-    { before, told, left }: { before: { print: Fingerprint; scene: Scene }; told: Proof | null; left: Box | null }, signal: AbortSignal,
+    { before, told, left, entered }: { before: { print: Fingerprint; scene: Scene }; told: Proof | null; left: Box | null; entered: string }, signal: AbortSignal,
   ): Promise<Proof> {
     const proof = told ?? await prove(deed, element, { body: this.body, clock: this.clock, signal, before, restless: this.restless, left });
     // The program calls it something else than the brain did: it should know what it really pressed.
-    if (step.do === 'click' && element?.name && !isExactly(step.label, element.name)) {
+    if (step.do === 'click' && element?.name && step.label !== element.name && !isExactly(step.label, element.name)) {
       proof.detail = `it was ${element.role} ${quote(element.name, 80)}; ${proof.detail}`;
     }
     // A click that misses its button lands on the page behind it, which takes the focus all the same.
@@ -1040,14 +1060,18 @@ export class Session {
     const { sees, hasty } = this.options.brain;
     if (proof.level === 'nothing' || proof.level === 'failed') return proof;
     // The rest of the answer would count or buy with a number that nobody meant.
-    const number = step.do === 'type' && !told && !isNextDigit(step.text, this.steps.at(-2)) ? step.text : '';
+    const number = step.do === 'type' && !told && !isNextDigit(step.text, this.steps.at(-2), entered) ? step.text : '';
     const inField = joinedInField(number, before.scene.focus, front.focus);
     if (inField) return inField;
+    const isButton = step.do === 'click' && element?.role === 'button';
+    if (isButton) this.entered = numberAfterKey(element.name, [], []);
     if (sees && !hasty) return proof;
-    const { listed } = this;
+    const listed = [...this.listed];
     const { fresh, first, isWhole } = await this.news(signal);
-    const onScreen = joinedOnScreen(number, listed, fresh.map(({ name }) => name));
+    const shown = fresh.map(({ name }) => name);
+    const onScreen = joinedOnScreen(number, listed, shown);
     if (onScreen) return onScreen;
+    if (isButton) this.entered = numberAfterKey(element.name, listed, fresh.filter(({ role }) => role === 'text').map(({ name }) => name));
     // A hasty one writes on without knowing what is in the menu, and presses something of the page behind it.
     // Letters change a title at most, and words that can only be read are told with the proof.
     if (hasty && step.do !== 'type') {
@@ -1210,9 +1234,9 @@ function misnamed({ at, label }: Extract<Step, { do: 'click' }>, scene: Scene): 
 }
 
 /** Digits that are entered one after the other are meant to stand together. */
-function isNextDigit(text: string, last: StepRecord | undefined): boolean {
+function isNextDigit(text: string, last: StepRecord | undefined, clicked: string): boolean {
   const step = last?.step;
-  const entered = step?.do === 'type' ? step.text.slice(-1) : step?.do === 'press' ? step.keys.at(-1) : step?.do === 'click' ? last!.target : '';
+  const entered = step?.do === 'type' ? step.text.slice(-1) : step?.do === 'press' ? step.keys.at(-1) : step?.do === 'click' ? clicked.slice(-1) || last!.target : '';
   return /^\d$/.test(text) && /^\d$/.test(entered ?? '');
 }
 

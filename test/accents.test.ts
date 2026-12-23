@@ -11,6 +11,7 @@ function heard(answer: string): string[] {
   const lines: Line[] = [...answer].flatMap((letter) => reader.push(letter));
   return [...lines, ...reader.end()].flatMap((line) => {
     if ('problem' in line) return line.known ? [`? ${line.problem}`] : [];
+    if ('over' in line) return [];
     const { step } = line;
     const places = 'from' in step ? [step.from, step.to] : 'at' in step && step.at ? [step.at] : [];
     const at = places.map((place) => ` @${place.by === 'spot' ? `${Math.round(place.spot.x * SIZE.width)},${Math.round(place.spot.y * SIZE.height)}` : place.by === 'element' ? `#${place.id}` : `"${place.name}"`}`);
