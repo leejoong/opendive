@@ -15,7 +15,7 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { after, before, test } from 'node:test';
+import { after, afterEach, before, test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { Settings } from '../../src/app/store.ts';
 import { electronPath } from '../support/practice.ts';
@@ -76,25 +76,25 @@ function nudgeMouse(): void {
 
 const screenReader = new Automation();
 
-/** Clicks a button of OpenDive with the mouse, and gives all the words around it. */
+/** The place of a button of OpenDive, and all the words around it. */
+function buttonOnBar(name: string): { x: number; y: number; words: string } | null {
+  for (const { handle, pid } of windowsFrontToBack()) {
+    if (pid !== app.pid) continue;
+    const { list } = screenReader.elements(handle, 100, true, null);
+    const button = list.find((element) => element.name === name);
+    if (button) return { x: (button.left + button.right) / 2, y: (button.top + button.bottom) / 2, words: list.map((element) => element.name).join(' | ') };
+  }
+  return null;
+}
+
+/** Reads the question as a screen reader does, answers it with the mouse, and gives its words. */
 async function answer(name: string): Promise<string> {
-  let words = '';
-  let at: [x: number, y: number] | null = null;
-  await until(`the button "${name}"`, () => {
-    for (const { handle, pid } of windowsFrontToBack()) {
-      if (pid !== app.pid) continue;
-      const { list } = screenReader.elements(handle, 100, true, null);
-      const button = list.find((element) => element.name === name);
-      if (!button) continue;
-      at = [(button.left + button.right) / 2, (button.top + button.bottom) / 2];
-      words = list.map((element) => element.name).join(' | ');
-    }
-    return at !== null;
-  }, 40_000);
-  // Somebody who reads the question first.
+  await until(`the button "${name}"`, () => buttonOnBar(name) !== null, 40_000);
+  // The bar still grows, and nobody reads that fast.
   await sleep(1000);
+  const { x, y, words } = buttonOnBar(name)!;
   const [width, height] = [GetSystemMetrics(0) as number, GetSystemMetrics(1) as number];
-  mouse(Math.ceil((at![0] * 65536) / width), Math.ceil((at![1] * 65536) / height), MOVE | TO_A_PLACE);
+  mouse(Math.ceil((x * 65536) / width), Math.ceil((y * 65536) / height), MOVE | TO_A_PLACE);
   await sleep(100);
   mouse(0, 0, LEFT_DOWN);
   await sleep(40);
@@ -107,7 +107,8 @@ async function ask(request: string): Promise<{ field: number; work: number }> {
   await press('ctrl', 'alt', 'space');
   const field = await until('the text field has the keyboard', () => frontProcess() === app.pid);
   await sleep(300);
-  service.asked = [];
+  keep();
+  [service.asked, kept] = [[], 0];
   await write(request);
   const work = await until('the first question to the model', () => service.asked.length > 0, 30_000);
   return { field, work };
@@ -147,11 +148,14 @@ function plan(...answers: Array<string | ((find: Find) => string)>): void {
       return row?.replace(/^(#\d+) .*?("[^"]*").*$/, '$1 $2') ?? '';
     };
     const script = typeof next === 'string' ? next : next(find);
-    if (isMissing && patience-- > 0) return says('wait 1\nlook\n');
-    answers.shift();
-    return says(isMissing ? 'stuck "it is not there"\n' : `${script}\nlook\n`);
+    const isPatient = isMissing && patience-- > 0;
+    const said = isPatient ? 'wait 1' : isMissing ? 'stuck "it is not there"' : script;
+    if (!isPatient) answers.shift();
+    planned.set(asked, said);
+    return says(`${said}\nlook\n`);
   };
 }
+const planned = new Map<Asked, string>();
 
 /** Waits for a turn that says this, and gives it. What came before it is over. */
 async function toldThat(what: RegExp): Promise<string> {
@@ -162,17 +166,31 @@ async function toldThat(what: RegExp): Promise<string> {
   }
 }
 
-/** The nth question since the person asked. Its picture and its words are kept. */
+/** The nth question since the person asked. */
 async function told(n: number): Promise<string> {
   await until(`question ${n}`, () => service.asked.length >= n, 40_000);
   const { words, parts } = read(service.asked[n - 1]!);
-  const picture = Buffer.from(parts.find(({ image_url }) => image_url)!.image_url!.url.split(',')[1]!, 'base64');
-  const name = String(++turns).padStart(2, '0');
-  writeFileSync(path.join(results, `${name}.jpg`), picture);
-  writeFileSync(path.join(results, `${name}.txt`), words);
-  assert.ok(picture.length > 8000, `a picture of ${picture.length} bytes shows nothing`);
+  const { length } = pictureIn(parts);
+  assert.ok(length > 8000, `a picture of ${length} bytes shows nothing`);
   return words;
 }
+
+const pictureIn = (parts: Told['parts']): Buffer => Buffer.from(parts.find(({ image_url }) => image_url)!.image_url!.url.split(',')[1]!, 'base64');
+
+/** How many of the questions since the person asked are written down. */
+let kept = 0;
+
+/** Every question with its picture. When a test fails, they show what was on the screen. */
+function keep(): void {
+  for (const asked of service.asked.slice(kept)) {
+    const { words, parts } = read(asked);
+    const name = path.join(results, String(++turns).padStart(2, '0'));
+    writeFileSync(`${name}.jpg`, pictureIn(parts));
+    writeFileSync(`${name}.txt`, `${words}\n\n(${Math.round(asked.at)} ms) ${planned.get(asked) ?? ''}\n`);
+  }
+  kept = service.asked.length;
+}
+afterEach(keep);
 
 // ───────────────────────────── the computer ─────────────────────────────
 
@@ -278,7 +296,8 @@ test('what was written is in the file that it was saved in', async () => {
   const file = path.join(folder, 'note.txt');
   plan('press ctrl+s', `type "${file.replaceAll('\\', '\\\\')}\\n"`);
   await ask('Save it as note.txt');
-  await toldThat(/\nin front: "note\.txt - Notepad" \(notepad\.exe\)\n/i);
+  // Windows may be set to hide what a name ends in.
+  await toldThat(/\nin front: "note(\.txt)? - Notepad" \(notepad\.exe\)\n/i);
   assert.equal(readFileSync(file, 'utf8').replace(/\r\n/g, '\n'), 'Hello from OpenDive\n안녕하세요 👋');
   await atRest();
 });
