@@ -78,7 +78,11 @@ export const files: App = {
 
     list.root.addEventListener('pointerdown', (event) => {
       const file = list.itemAt(event.target);
-      if (file && event.button === 0) drag(file.name, event, folders, (to) => move(file, to));
+      if (!file || event.button !== 0) return;
+      // Windows chooses a file as soon as it is pressed, and it stays chosen when the drag leads nowhere.
+      chosen = file;
+      list.mark(file.id);
+      drag(file.name, event, folders, (to) => move(file, to));
     });
 
     window.shortcuts = {

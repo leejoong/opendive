@@ -420,6 +420,17 @@ describe('the practice desk', { skip: cannotOpen }, () => {
     assert.equal((await fileNamed('Budget'))?.folder, 'documents');
   });
 
+  test('a file that is dragged to where it is already stays there, and is chosen', async () => {
+    await hands.open('Files');
+    await hands.click('tree item', 'Downloads');
+    await hands.drag(['list item', 'Sailing boat'], ['tree item', 'Downloads']);
+    assert.equal((await fileNamed('Sailing boat'))?.folder, 'downloads');
+    await hands.press('ctrl', 'x');
+    await hands.click('tree item', 'Pictures');
+    await hands.press('ctrl', 'v');
+    assert.equal((await fileNamed('Sailing boat'))?.folder, 'pictures');
+  });
+
   test('a file is moved with ctrl+x and ctrl+v as well, once, and never into the trash', async () => {
     await hands.open('Files');
     await hands.click('tree item', 'Downloads');
