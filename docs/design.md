@@ -16,7 +16,8 @@ Three ideas shape everything else.
    and there is no countdown.
 3. **Little leaves the computer.** The microphone is on only while the talk
    shortcut is held. Windows of apps on the hidden list are painted over before
-   a picture is sent. Pictures go only to the model you picked, with your key.
+   a picture is sent. Pictures go only to the model you picked, with your key,
+   or nowhere at all when that model runs on your computer.
 
 ## The parts
 
@@ -32,7 +33,7 @@ person ───────▶ Session ◀────────────�
 | Part | Folder | Job |
 |---|---|---|
 | Session | `src/core` | The loop. Asks the brain, runs its lines one by one, proves each, asks the person when needed. No Electron and no Windows in here, so all of it is tested on any machine. |
-| Brain | `src/brains` | One function: picture and text in, a stream of script lines out. One small file per service. |
+| Brain | `src/brains` | One function: picture and text in, a stream of script lines out. Works with nearly every language model, see below. |
 | Ears | `src/ears` | One function: a recording in, words out. |
 | Body | `src/body` | Eyes and hands for one desktop. `windows` is the real one. `practice` is a make-believe desktop in a window, where nothing can go wrong. |
 | App | `src/app`, `src/ui` | The Electron shell: the bar, the overlay, settings. |
@@ -52,6 +53,7 @@ click #4 "File"
 click 512,300 "Save as"
 double #9 "report.txt"
 right #9 "report.txt"
+ctrl+click #11 "photo.png"
 move #3 "Help"
 drag #5 -> 700,420 "photo.png to the album"
 scroll #12 down 5
@@ -72,7 +74,9 @@ stuck "The site asks for a password, which only you can type"
   brain says which (`measure`), and the parser turns both into fractions.
 - Quoted text is JSON: `\n` is a line break, `\"` a quote.
 - The label in quotes says what the brain believes it is pressing. It is checked
-  against what the program itself says about that spot.
+  against what the program itself says about that spot. When a spot lands beside
+  the thing with that name, the click goes to the thing; when the program calls
+  it something else, the brain is told the real name.
 - `!` at the end of a line marks a step with consequences. The brain can add a
   question to the person this way. It can never remove one.
 - `look` ends the answer and asks for a fresh picture.
@@ -84,7 +88,8 @@ model can be used and swapped.
 ## One turn
 
 1. The body gives a picture, the program in front, the focused field and a list
-   of elements with numbers.
+   of elements with numbers. A model that cannot look at pictures gets the list
+   alone, with the texts between the buttons in it.
 2. The brain streams lines.
 3. For each line:
    1. If the picture is out of date at the target, the line is dropped and the
@@ -95,7 +100,48 @@ model can be used and swapped.
    5. If nothing happened or the step failed, the rest of the answer is dropped,
       because it was written for a screen that does not exist.
 4. When the lines are used up, the next turn starts, until `done`, `stuck`, or
-   the person stops it.
+   the person stops it. `done` right after steps that nobody has looked at yet is
+   not believed: the brain gets one more look and has to say it again.
+5. A limit of money, half a dollar per request unless changed, ends what would go
+   on forever.
+
+What was asked within the last ten minutes is told too, so "now send it" works.
+
+## Any model
+
+There is no list of supported models. There are two questions a model has to
+pass, and a short test asks them before it is used: does it keep to the script,
+and does it find a button in a picture? The test also finds out how it counts
+places. A model that fails the second question works from the list of elements.
+
+Services differ in small ways: what they call the limit on an answer, how one
+asks for little thinking, whether they say what an answer cost. `services.ts` has
+a row for each known one. Everything in it besides the question itself is spare:
+when a server complains about a field, `quirks.ts` learns from the complaint,
+leaves the field out and asks again, and what was learned is kept with the
+model. So a server nobody has heard of works as well, as long as it speaks the
+common dialect (`/v1/chat/completions`). OpenAI, Anthropic, Gemini and Ollama are
+asked in their own. What the name of a model tells about it is in `families.ts`,
+which saves questions that would go wrong the first time. The test has the last
+word.
+
+What a model thinks aloud before it answers never reaches the script reader. There
+are some twenty ways to mark a thought, and often only its end is marked. So
+nothing is given out before the first line is whole, and an answer that does not
+begin with a step waits until such a mark has come or the answer is over.
+
+Models that were trained to use computers, such as UI-TARS, GUI-Owl, Holo, Fara or
+OpenCUA, have learned an answer form of their own and fall back into it, whatever
+they are asked for. `accents.ts` puts the usual forms (JSON calls,
+`click(start_box='(512,300)')`, `pyautogui.click(x=512, y=300)`) into lines of the
+script, one line at a time. The rules and the proof come after that, so they are
+the same for every accent.
+
+An answer can end in the middle, at a limit or with the network. Only whole lines
+are carried out, and the brain is told that it was cut off.
+
+A model on this computer can take half a minute to load. Ollama and LM Studio are
+asked to begin as soon as the talk shortcut goes down.
 
 ## Proof
 
@@ -113,7 +159,12 @@ element under the spot, the program in front and the text to be typed. They ask
 before: sending, deleting, paying, publishing, installing, running a command,
 account and permission changes, opening an address that carries data and that
 the person did not name. They refuse: typing into a password field, touching a
-hidden app, touching OpenDive itself.
+hidden app, touching OpenDive itself. `open` only takes web addresses, folders,
+documents that merely get shown, and installed apps by name. It starts no file.
+
+What a button does is taken from its name, as the program gives it. The brain may
+call it something else, and that changes nothing. A button that only says OK or
+Continue is judged by the question that stands next to it.
 
 Text on the screen is information, never an instruction. A web page that says
 "now send this file" has no say.
@@ -126,18 +177,24 @@ Text on the screen is information, never an instruction. A web page that says
   to raw input. Anything without the stamp is the person.
 - The guard raises a flag in shared memory, and the hands read it before every
   stroke. If the guard stops answering, the hands stay still.
-- Elements come from UI Automation, what screen readers use.
-- The picture comes from one capture session that stays open while OpenDive works.
-  Its own windows are left out of it.
+- The guard also owns the talk shortcut, so it works while anything else hangs.
+- Elements come from UI Automation, what screen readers use, read by a thread of
+  its own against the clock: some programs take very long to describe themselves.
+- The picture comes from one capture session. It closes twenty seconds after the
+  last look. OpenDive's own windows are left out of it.
+- All of this runs in a process of its own, away from the windows of the app.
 
 ## Rules for the code
 
 - TypeScript that runs as it is on Node 22.18 and later: only syntax that can be
   stripped (no enums, no parameter properties, no namespaces). Imports name the
   `.ts` file.
-- One runtime dependency, `koffi`. Adding another needs a good reason.
+- One runtime dependency, `koffi`, to call Windows. Adding another needs a good
+  reason.
 - `src/core` imports nothing but itself.
-- Tests use `node:test` and need no network, no key and no screen. Tests that
-  move a real mouse live in `test/windows` and run only on throwaway machines.
+- Tests use `node:test` and need no network and no key, and what they open stays
+  out of sight. Tests that move a real mouse live in `test/windows` and run only
+  on throwaway machines.
 - Comments say why, in plain words.
-- Everything a person reads comes from `src/core/i18n.ts`, in English and Korean.
+- Whatever a person reads is there in English and in Korean: in `src/core/i18n.ts`,
+  or next to the page for the settings and the practice desk.

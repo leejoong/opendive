@@ -1,0 +1,199 @@
+/** The hands on a Windows that is only make-believe. The real one is tried in test/windows, on machines nobody uses. */
+
+import assert from 'node:assert/strict';
+import { registerHooks } from 'node:module';
+import { beforeEach, describe, test } from 'node:test';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { BodyError, type BodyErrorCode, type Deed } from '../src/core/types.ts';
+import { win } from './support/windows.ts';
+
+registerHooks({
+  resolve(specifier, context, next) {
+    const found = next(specifier, context);
+    return found.url.endsWith('/src/body/windows/native.ts') ? { ...found, url: new URL('./support/windows.ts', import.meta.url).href } : found;
+  },
+});
+const native = await import('../src/body/windows/native.ts') as object;
+if (!('win' in native) || native.win !== win) throw new Error('these tests must not reach the real Windows');
+/** Has the make-believe one all the names of the real one? The type check says which are missing. */
+type Missing = Exclude<keyof typeof import('../src/body/windows/native.ts'), keyof typeof import('./support/windows.ts')>;
+const missing: [Missing] extends [never] ? null : Missing = null;
+void missing;
+
+const { Hands } = await import('../src/body/windows/hands.ts');
+const { SHARED } = await import('../src/body/windows/shared.ts');
+
+const CTRL = 0x11;
+let hands: InstanceType<typeof Hands>;
+/** What the guard and the hands tell each other. The guard needs a real keyboard, so here it only seems to be on duty. */
+let shared: Int32Array;
+let editor: number;
+
+beforeEach(() => {
+  win.reset();
+  hands = new Hands({ ourselves: [], onSignal: () => {} });
+  hands.display = { left: 0, top: 0, width: 1920, height: 1080 };
+  hands.pace = 'fast';
+  ({ shared } = hands as unknown as { shared: Int32Array });
+  const beat = (): void => { Atomics.store(shared, SHARED.beat, Date.now() & 0x7fffffff); };
+  beat();
+  setInterval(beat, 20).unref();
+  Atomics.store(shared, SHARED.armed, 1);
+  editor = win.open({ app: 'editor.exe', box: [0, 0, 1920, 1080], title: 'Plan' });
+});
+
+const takeOver = (): void => { Atomics.store(shared, SHARED.taken, 1); };
+/** Runs something after so many parcels of input. */
+function after(parcels: number, happens: () => void): void {
+  let count = 0;
+  win.onInput = () => { if (++count === parcels) happens(); };
+}
+const refusal = (code: BodyErrorCode) => (error: unknown): boolean => error instanceof BodyError && error.code === code;
+const click = (x: number, y: number, more: Partial<Extract<Deed, { do: 'click' }>> = {}): Deed => ({ do: 'click', at: { x, y }, button: 'left', count: 1, mods: [], ...more });
+
+describe('typing', () => {
+  test('letters of any language and line breaks go to the window in front', async () => {
+    await hands.act({ do: 'type', text: 'Hello,\n안녕 👋\n' });
+    assert.equal(win.typed.get(editor), 'Hello,⏎안녕 👋⏎');
+  });
+
+  test('a window that jumps in front gets nothing of what was meant for another', async () => {
+    let other = 0;
+    after(3, () => { other = win.open({ app: 'installer.exe', box: [600, 300, 1300, 700] }); });
+    await assert.rejects(hands.act({ do: 'type', text: 'The meeting is moved to Friday.\nPlease tell the others.\n' }), refusal('blocked'));
+    assert.equal(win.typed.get(editor), 'The meeting is moved to ');
+    assert.equal(win.typed.get(other), undefined);
+  });
+
+  test('what follows a line break waits to see whether that has closed the window', async () => {
+    win.onInput = () => { if (win.typed.get(editor)?.endsWith('⏎')) win.front = 0; };
+    await assert.rejects(hands.act({ do: 'type', text: 'ok\nand more' }), refusal('blocked'));
+    assert.equal(win.typed.get(editor), 'ok⏎');
+  });
+
+  test('while the person holds Ctrl nothing is typed, or a line break would send the mail', async () => {
+    after(1, () => { win.held.add(CTRL); setTimeout(() => win.held.delete(CTRL), 80); });
+    await hands.act({ do: 'type', text: 'Dear Kim,\nthank you.\n' });
+    assert.equal(win.typed.get(editor), 'Dear Kim,⏎thank you.⏎');
+  });
+
+  test('it ends the moment the person takes over', async () => {
+    after(2, takeOver);
+    await assert.rejects(hands.act({ do: 'type', text: 'a long story about many things' }), refusal('paused'));
+    assert.equal(win.typed.get(editor)!.length, 16);
+  });
+});
+
+describe('pressing', () => {
+  test('a click with Ctrl holds the key for as long as the button is down', async () => {
+    await hands.act(click(0.5, 0.5, { mods: ['ctrl'] }));
+    assert.deepEqual(win.log, ['ctrl down', 'left down on editor.exe at 960,540', 'left up on editor.exe at 960,540', 'ctrl up']);
+  });
+
+  test('where the person has swapped the buttons of the mouse, ours are swapped too', async () => {
+    win.swapped = true;
+    await hands.act(click(0.5, 0.5));
+    assert.deepEqual(win.log.map((line) => line.split(' on')[0]), ['right down', 'right up']);
+  });
+
+  test('a window that comes to that place while the pointer is on its way is not pressed', async () => {
+    hands.pace = 'calm';
+    after(3, () => win.open({ app: 'installer.exe', box: [600, 300, 1300, 700] }));
+    await assert.rejects(hands.act(click(0.5, 0.5)), refusal('blocked'));
+    assert.deepEqual(win.log, []);
+  });
+
+  test('hidden apps, our own windows and those of the administrator are left alone', async () => {
+    const bank = win.open({ app: 'bank.exe', box: [0, 0, 400, 400] });
+    const ours = win.open({ app: 'opendive.exe', box: [400, 0, 800, 400] });
+    win.open({ app: 'regedit.exe', box: [800, 0, 1200, 400], elevated: true });
+    const careful = new Hands({ ourselves: [1000 + ours], onSignal: () => {} });
+    Object.assign(careful, { shared, display: hands.display, pace: 'fast', hidden: new Set(['bank.exe']) });
+    await assert.rejects(careful.act(click(0.1, 0.1)), refusal('covered'));
+    await assert.rejects(careful.act(click(0.3, 0.1)), refusal('ourselves'));
+    await assert.rejects(careful.act(click(0.5, 0.1)), refusal('elevated'));
+    win.front = bank;
+    await assert.rejects(careful.act({ do: 'type', text: '1' }), refusal('covered'));
+    await assert.rejects(careful.act({ do: 'drag', from: { x: 0.9, y: 0.9 }, to: { x: 0.1, y: 0.1 } }), refusal('covered'));
+    assert.deepEqual([win.log, win.typed.size], [[], 0]);
+  });
+});
+
+describe('letting go', () => {
+  const drag: Deed = { do: 'drag', from: { x: 0.25, y: 0.5 }, to: { x: 0.75, y: 0.5 } };
+
+  test('a drag that is cut short puts the thing back where it was', async () => {
+    after(8, takeOver);
+    await assert.rejects(hands.act(drag), refusal('paused'));
+    assert.deepEqual(win.log, ['left down on editor.exe at 480,540', 'left up on editor.exe at 480,540']);
+  });
+
+  test('a button that Windows did not take back in time comes up later', async () => {
+    after(4, () => { win.accepts = false; });
+    await assert.rejects(hands.act(drag), refusal('blocked'));
+    assert.equal(win.log.length, 1);
+    win.accepts = true;
+    await sleep(400);
+    assert.deepEqual(win.log.map((line) => line.split(' on')[0]), ['left down', 'left up']);
+  });
+
+  test('keys do not stay down either', async () => {
+    after(1, takeOver);
+    await assert.rejects(hands.act({ do: 'press', keys: ['ctrl', 'a'] }), refusal('paused'));
+    assert.deepEqual(win.log, ['ctrl down', 'ctrl up']);
+  });
+});
+
+describe('the wheel without a place', () => {
+  test('turns under the pointer when that is over the window in front', async () => {
+    win.cursor = { x: 100, y: 900 };
+    await hands.act({ do: 'scroll', at: null, direction: 'down', notches: 2 });
+    assert.deepEqual(win.log, ['wheel -120 over editor.exe', 'wheel -120 over editor.exe']);
+    assert.deepEqual(win.cursor, { x: 100, y: 900 });
+  });
+
+  test('or else in the middle of the window in front', async () => {
+    win.open({ app: 'player.exe', box: [0, 0, 300, 300] });
+    win.front = editor;
+    win.cursor = { x: 100, y: 100 };
+    await hands.act({ do: 'scroll', at: null, direction: 'up', notches: 1 });
+    assert.deepEqual(win.log, ['wheel 120 over editor.exe']);
+  });
+});
+
+describe('who gets the keyboard back', () => {
+  test('the program in front', () => {
+    assert.equal(hands.frontHandle(), editor);
+  });
+
+  test('the program behind, when a click has put the task bar or our own window in front', () => {
+    const ours = win.open({ app: 'opendive.exe', box: [0, 0, 1, 1] });
+    win.open({ app: 'clock.exe', box: [1700, 0, 1920, 80], aside: true });
+    win.open({ app: 'explorer.exe', box: [0, 1040, 1920, 1080], className: 'Shell_TrayWnd' });
+    const own = new Hands({ ourselves: [1000 + ours], onSignal: () => {} });
+    assert.equal(own.frontHandle(), editor);
+    win.open({ app: 'explorer.exe', box: [1600, 800, 1800, 1030], className: 'TopLevelWindowForOverflowXamlIsland' });
+    assert.equal(own.frontHandle(), editor);
+    win.front = ours;
+    assert.equal(own.frontHandle(), editor);
+  });
+
+  test('the desktop, when the person was there', () => {
+    const desktop = win.open({ app: 'explorer.exe', box: [0, 0, 1920, 1080], className: 'Progman', aside: true });
+    assert.equal(hands.frontHandle(), desktop);
+    win.open({ app: 'explorer.exe', box: [0, 1040, 1920, 1080], className: 'Shell_TrayWnd' });
+    assert.equal(hands.frontHandle(), desktop);
+  });
+
+  test('nobody, when there is nobody', () => {
+    win.reset();
+    assert.equal(hands.frontHandle(), 0);
+  });
+});
+
+test('a view of all windows shows hidden apps in small, so it counts as theirs', () => {
+  win.open({ app: 'bank.exe', box: [0, 0, 400, 400] });
+  win.open({ app: 'explorer.exe', box: [0, 0, 1920, 1080], className: 'XamlExplorerHostIslandWindow' });
+  hands.hidden = new Set(['bank.exe', 'diary.exe']);
+  assert.deepEqual(hands.windows().map(({ app, shows }) => [app, shows]), [['explorer.exe', ['bank.exe']], ['bank.exe', ['bank.exe']], ['editor.exe', []]]);
+});

@@ -6,7 +6,7 @@ import type { Chord, Signal } from '../../core/watcher.ts';
 export const SHARED = {
   /** Clock of the last heartbeat, in milliseconds, cut to 31 bits. */
   beat: 0,
-  /** 1 from the moment the person takes over until the next arming. */
+  /** 1 from the moment the person takes over, or begins to speak, until the next arming. */
   taken: 1,
   /** 1 while the guard looks for a takeover. */
   armed: 2,
@@ -16,6 +16,8 @@ export const SHARED = {
   thread: 4,
   /** Number of the last wish of the hands (see Hands.arm) the guard has heard. */
   wish: 5,
+  /** What became of the talk shortcut: 0 not decided yet, 1 it is ours, 2 another program has it. */
+  talk: 6,
 } as const;
 
 export const SHARED_BYTES = 8 * 4;
@@ -29,13 +31,15 @@ export const GUARD_SILENCE_MS = 1500;
 
 export interface GuardData {
   shared: SharedArrayBuffer;
-  talk: Chord | null;
 }
 
 export type GuardNews =
   | { type: 'ready' }
   | { type: 'broken'; why: string }
   | { type: 'signal'; signal: Signal };
+
+/** Whether the hands have to stop for it. They do for everything but the end of the talking. */
+export const endsWork = (signal: Signal): boolean => signal.type !== 'talk' || signal.down;
 
 /** A shortcut in one number, to fit into a window message. */
 export function packChord(chord: Chord | null): number {

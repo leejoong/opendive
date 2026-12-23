@@ -1,0 +1,58 @@
+html, body { overflow: hidden; user-select: none; }
+#bar { display: grid; gap: 14px; padding: 18px 22px; }
+
+.text { max-height: 14.5em; overflow-y: auto; font-size: 17px; line-height: 1.45; letter-spacing: -.005em; overflow-wrap: anywhere; }
+.detail { color: var(--soft); font-size: 14px; }
+
+/* One line of knots with the present step in words behind it. */
+.now { display: flex; align-items: center; gap: 14px; min-width: 0; color: var(--soft); font-size: 14px; }
+.now .line { flex: 0 1 auto; min-width: 0; }
+.now span { flex: 1 0 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+summary.now { cursor: pointer; }
+summary.now::marker { content: none; }
+summary.now:hover { color: var(--ink); }
+details[open] .now .line { display: none; }
+.line.open { max-height: 320px; margin-top: 12px; overflow-y: auto; }
+
+input {
+  width: 100%;
+  padding: 2px 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  font-size: 19px;
+  user-select: text;
+}
+input::placeholder { color: var(--soft); opacity: 1; }
+
+/* For the practice desk: each line is a request one can simply press. */
+.examples { display: grid; margin: 0 -10px -4px; }
+.examples button { padding: 6px 10px; border: 0; color: var(--soft); font-size: 14px; text-align: left; }
+.examples button:hover, .examples button:focus-visible { color: var(--ink); }
+
+.buttons { display: flex; justify-content: flex-end; gap: 10px; }
+
+/* What is about to be pressed, cut out of the screen, under the same ring that aims. */
+figure { position: relative; height: 120px; overflow: hidden; border: 1px solid var(--hair); border-radius: 8px; }
+figure canvas { display: block; }
+figure i {
+  position: absolute;
+  width: 34px; height: 34px;
+  margin: -17px;
+  border: 2.5px solid #000;
+  border-radius: 50%;
+  outline: 2.5px solid #fff;
+}
+.about { max-height: 9em; overflow-y: auto; overflow-wrap: anywhere; white-space: pre-wrap; font-weight: 600; }
+
+/* The microphone is open while this dot is there, and it swells with the voice. */
+#bar.microphone > .text:first-child::before {
+  content: "";
+  display: inline-block;
+  width: 12px; height: 12px;
+  margin-right: 14px;
+  border-radius: 50%;
+  background: var(--ink);
+  transform: scale(var(--loudness, .5));
+}

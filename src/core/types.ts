@@ -62,8 +62,14 @@ export interface Element {
   role: string;
   name: string;
   box: Box;
-  /** What a text field holds. Never filled in for a secret field. */
+  /** What a text field holds, how a switch stands ('on', 'off'), or where a slider is. Never filled in for a secret field. */
   value?: string;
+  /** The chosen one of a list, of tabs or of round buttons. */
+  selected?: boolean;
+  /** Something that can be unfolded: whether it is. */
+  open?: boolean;
+  /** Something that can be scrolled: which way it goes on. */
+  more?: 'up' | 'down' | 'both';
   /** The text right in front of the caret, for the focused element when it can be read. */
   beforeCaret?: string;
   enabled: boolean;
@@ -78,6 +84,8 @@ export interface Scene {
   app: string;
   /** The title of the window in front. */
   title: string;
+  /** Which window it is, where one program can have several. Titles change by themselves. */
+  window?: number;
   /** The window runs as administrator, so Windows throws our input away. */
   elevated: boolean;
   /** The element with the keyboard focus. */
@@ -105,6 +113,7 @@ export type BodyErrorCode =
   | 'blocked' // Windows did not carry the input out
   | 'covered' // the target belongs to an app on the hidden list
   | 'ourselves' // the target is a window of OpenDive
+  | 'secret' // a password, which only the person types
   | 'not-found' // no such app
   | 'unsupported'
   | 'no-guard'; // the takeover guard is not answering, so the hands stay still
@@ -126,16 +135,19 @@ export type BodySignal =
 export interface Body {
   /** 'windows' or 'practice'. */
   readonly kind: string;
+  /** Turns to the display with the window in front, and gets ready to look. Called once before each question to the brain. */
+  wake?(): Promise<void>;
   /** The newest picture of the display. */
   look(): Promise<Frame>;
   /** Only the fingerprint of the newest picture. Meant to be called many times a second. */
   glance(): Promise<Fingerprint>;
   /**
-   * Program in front, focus and elements. Gives back what it has when the time
-   * is up. With texts, the list also holds what is only there to be read
-   * (role 'text'), for a brain that cannot look at the picture.
+   * Program in front, focus and elements. When the time is up it gives back
+   * what it has, and says that this is not complete. With texts, the list also
+   * holds what is only there to be read (role 'text'), for a brain that cannot
+   * look at the picture. With a spot, what may be missing is only far from it.
    */
-  read(budgetMs: number, withTexts?: boolean): Promise<Scene>;
+  read(budgetMs: number, withTexts?: boolean, near?: Spot | null): Promise<Scene>;
   /** Like read(), without the list of elements. Fast enough to call after every step. */
   front(): Promise<Scene>;
   /** The element under a spot, or null when the program does not say. */
@@ -152,8 +164,8 @@ export interface Body {
 
 // ───────────────────────────── thinking ─────────────────────────────
 
-/** Where a script line points: a spot on the picture, or an element by its number. */
-export type Target = { by: 'spot'; spot: Spot } | { by: 'element'; id: number };
+/** Where a script line points: a spot on the picture, or an element by its number. Some brains give only its name. */
+export type Target = { by: 'spot'; spot: Spot } | { by: 'element'; id: number } | { by: 'name'; name: string };
 
 /**
  * One line of the script a brain writes.
@@ -191,6 +203,10 @@ export interface Turn {
 export interface Usage {
   inputTokens: number;
   outputTokens: number;
+  /** What it cost, when the service itself says so. */
+  dollars?: number;
+  /** The answer got too long and was cut off, perhaps in the middle of a line. */
+  cut?: boolean;
 }
 
 export interface Brain {
@@ -202,8 +218,12 @@ export interface Brain {
    */
   readonly sees: boolean;
   readonly measure: Measure;
+  /** Calls things done that are not. Then what it reports is held against the screen once more. */
+  readonly hasty?: boolean;
   /** Dollars per million tokens, when known. */
   readonly price: { input: number; output: number } | null;
+  /** Loads the model, where that takes a while. What goes wrong here goes wrong again with the first question, and is told then. */
+  warm?(signal: AbortSignal): Promise<void>;
   /** Streams the answer as it is written, and ends with what it used. */
   think(turn: Turn, signal: AbortSignal): AsyncGenerator<string, Usage, void>;
 }
@@ -215,11 +235,14 @@ export class ServiceError extends Error {
   readonly code: ServiceErrorCode;
   /** Seconds to wait before another try, when the service said so. */
   readonly retryAfter: number | null;
-  constructor(code: ServiceErrorCode, message: string, retryAfter: number | null = null) {
+  /** Whether the same question may well be answered a little later. */
+  readonly passing: boolean;
+  constructor(code: ServiceErrorCode, message: string, retryAfter: number | null = null, passing = code === 'busy' || code === 'network') {
     super(message);
     this.name = 'ServiceError';
     this.code = code;
     this.retryAfter = retryAfter;
+    this.passing = passing;
   }
 }
 
@@ -249,6 +272,8 @@ export interface Proof {
   detail: string;
   /** Why a step failed, so that the app can say it in the person's language. */
   code?: BodyErrorCode;
+  /** It was so before the step, and nothing is different now. Not a failure, but no step forward either. */
+  idle?: true;
 }
 
 // ───────────────────────────── asking ─────────────────────────────
@@ -256,7 +281,9 @@ export interface Proof {
 /** Why a step needs the person's yes. Each has a sentence in every language of the app. */
 export type Reason =
   | 'send' | 'delete' | 'pay' | 'publish' | 'install' | 'run-command' | 'account' | 'permission'
-  | 'address' | 'personal' | 'close-unsaved' | 'brain';
+  | 'address' | 'personal' | 'close-unsaved'
+  | 'unread' // what stands around the button could not be read
+  | 'brain';
 
 export type Verdict =
   | { kind: 'go' }
@@ -293,6 +320,8 @@ export type SessionState =
 export interface StepRecord {
   n: number;
   step: Step;
+  /** What the program itself calls the thing that was meant. A brain may call it something else. */
+  target?: string;
   /** Null while it is running. */
   proof: Proof | null;
   /** Milliseconds from the start of the session. */
@@ -316,6 +345,9 @@ export type SessionEvent =
 export type EndReason =
   | 'turns' | 'dollars' // a limit was reached
   | 'no-effect' // the same step kept having no effect
+  | 'declined' // the brain kept coming back with what the person said no to
+  | 'unseen' // the brain says it is done, and nothing on the screen shows it
+  | 'unanswered' // the brain cannot go on without an answer, and the person gave none
   | 'silent' // the brain sent no usable step
   | 'body' // eyes or hands broke
   | ServiceErrorCode;

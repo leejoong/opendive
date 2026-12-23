@@ -29,6 +29,13 @@ function start(answers: Answer[], more: Partial<SessionOptions> = {}): Session {
 const levels = (): string[] => events.flatMap((event) => (event.type === 'step' && event.record.proof ? [event.record.proof.level] : []));
 const states = (): string[] => events.flatMap((event) => (event.type === 'state' ? [event.state] : []));
 const deeds = (): string[] => body.deeds.map((deed) => deed.do);
+/** Waits for something that has to come. When it cannot come any more, the test says so instead of running for ever. */
+async function until(come: () => boolean): Promise<void> {
+  for (let i = 0; !come(); i++) {
+    assert.ok(i < 5000, 'waited in vain');
+    await clock.sleep(5);
+  }
+}
 /** What the brain was told in its nth turn. */
 const told = (n: number): string => brain.turns[n - 1]!.text;
 
@@ -57,7 +64,7 @@ describe('working', () => {
     const outcome = await start([
       async function* () {
         yield 'click #1 "Subject"\n';
-        while (body.deeds.length === 0) await clock.sleep(10);
+        await until(() => body.deeds.length > 0);
         done = true;
         yield 'done "ok"\n';
         return { inputTokens: 1, outputTokens: 1 } satisfies Usage;
@@ -78,9 +85,9 @@ describe('working', () => {
   });
 
   test('done, written before the result could be seen, needs a second look', async () => {
-    body.things = [{ role: 'button', name: 'Send', x: 0.3, y: 0.3 }];
-    const outcome = await start(['click #1 "Send"\ndone "Sent"\n', 'done "Sent, I can see it"']).run();
-    assert.equal(outcome.text, 'Sent, I can see it');
+    body.things = [{ role: 'button', name: 'Refresh', x: 0.3, y: 0.3 }];
+    const outcome = await start(['click #1 "Refresh"\ndone "It is new"\n', 'done "New, I can see it"']).run();
+    assert.equal(outcome.text, 'New, I can see it');
     assert.match(told(2), /before you could see the result/);
   });
 
@@ -89,6 +96,13 @@ describe('working', () => {
     const outcome = await start(['click #1\ntype "Hi"\ndone "Written"\n']).run();
     assert.equal(outcome.text, 'Written');
     assert.equal(outcome.turns, 1);
+  });
+
+  test('one step that nobody saw working is enough to look again before believing done', async () => {
+    body.things = [{ role: 'button', name: 'New', x: 0.3, y: 0.3 }, field()];
+    const outcome = await start(['click #1 "New"\nclick #2 "Subject"\ntype "Hi"\ndone "Written"\n', 'done "I see it"']).run();
+    assert.deepEqual(levels(), ['reacted', 'shown', 'shown']);
+    assert.equal(outcome.text, 'I see it');
   });
 
   test('text that a program loses is noticed', async () => {
@@ -100,9 +114,9 @@ describe('working', () => {
   });
 
   test('the brain learns what it really pressed', async () => {
-    body.things = [{ role: 'button', name: 'Delete', x: 0.3, y: 0.3 }];
-    await start(['click 300,150 "Archive"\nlook\n', 'done "ok"']).run();
-    assert.match(told(2), /it was button "Delete"; /);
+    body.things = [{ role: 'button', name: 'Italic', x: 0.3, y: 0.3 }];
+    await start(['click 300,150 "Bold"\nlook\n', 'done "ok"']).run();
+    assert.match(told(2), /it was button "Italic"; /);
   });
 
   test('apps are opened, and a missing one is no disaster', async () => {
@@ -122,7 +136,90 @@ describe('working', () => {
   });
 });
 
+describe('a brain that calls things done too early', () => {
+  const hasty = (answers: Answer[]): Session => {
+    const session = start(answers);
+    brain.hasty = true;
+    return session;
+  };
+
+  test('is asked what shows it, and goes on when nothing does', async () => {
+    body.things = [{ role: 'list item', name: 'Trip plan', x: 0.3, y: 0.3 }, field()];
+    const outcome = await hasty([
+      'done "It has its new name"\n', 'no "it is still called Trip plan"',
+      'click #2 "Subject"\ntype "Summer trip"\ndone "Now it has"\n', 'Yes: "Summer trip"',
+    ]).run();
+    assert.deepEqual([outcome.state, outcome.text, outcome.turns], ['done', 'Now it has', 2]);
+    assert.match(brain.turns[1]!.system, /^You check the work/);
+    assert.match(told(2), /^REQUEST\ndo the thing\n[\s\S]+"Trip plan"[\s\S]+The assistant says: "It has its new name"\nIs the whole request fulfilled\?$/);
+    assert.match(told(3), /\(done "It has its new name": a second look says no: "it is still called Trip plan"\. Go on/);
+    assert.match(told(4), /edit "Subject" .* value "Summer trip"/, 'the check sees what the last steps did');
+    assert.equal(outcome.usage.inputTokens, 4000, 'the checks are paid for too');
+  });
+
+  test('is not believed when it says so again and again', async () => {
+    const outcome = await hasty(['done "a"', 'no', 'done "b"', 'no "nothing is there"', 'done "c"', 'No, it is not.']).run();
+    assert.deepEqual([outcome.state, outcome.why, outcome.text], ['stuck', 'unseen', 'c']);
+    assert.match(told(3), /a second look says no: "the screen does not show it"/);
+  });
+
+  test('is believed when the check itself comes to nothing', async () => {
+    for (const nothing of ['Hard to say.', new ServiceError('request', 'too long')]) {
+      assert.equal((await hasty(['done "a"', nothing]).run()).state, 'done');
+    }
+  });
+
+  test('may say what it left undone after a no', async () => {
+    body.things = [{ role: 'button', name: 'Send', x: 0.3, y: 0.3 }];
+    const refused = (answers: Answer[]): Session => {
+      const session = start(answers, { approve: async () => { session.tell('Hm'); return false; } });
+      brain.hasty = true;
+      return session;
+    };
+    const quiet = start(['click #1 "Send" !\n', 'done "It is ready, but not sent"'], { approve: async () => false });
+    brain.hasty = true;
+    assert.deepEqual([(await quiet.run()).state, brain.turns.length], ['done', 2], 'nobody asks whether everything is fulfilled');
+    // New words of the person are a new request, and that can be held against the screen again.
+    assert.equal((await refused(['click #1 "Send" !\n', 'done "Sent"', 'no "it is still there"', 'stuck "You said no"']).run()).text, 'You said no');
+  });
+
+  test('hears the person also during the check', async () => {
+    const session = hasty(['done "a"', () => { session.tell('And close it'); return 'yes "it"'; }, 'done "b"', 'yes "it"']);
+    const outcome = await session.run();
+    assert.equal(outcome.text, 'b');
+    assert.match(told(3), /person: "And close it"/);
+  });
+});
+
 describe('a screen that changes under our hands', () => {
+  const row = (name: string, y: number) => [{ role: 'text', name, x: 0.2, y }, { role: 'button', name: 'Send', x: 0.8, y }];
+
+  test('in a list that moves up, the button of the next row is not the one that was meant', async () => {
+    body.things = [{ role: 'button', name: 'Archive', x: 0.5, y: 0.9, onPress: (screen) => {
+      screen.things = [screen.things[0]!, ...row('Lee', 0.3)];
+      screen.paint(0.8, 0.3);
+      screen.paint(0.8, 0.5);
+    } }, ...row('Kim', 0.3), ...row('Lee', 0.5)];
+    const asked: string[] = [];
+    await start(['click #1 "Archive"\nclick #3 "Send"\n', 'stuck "Kim is gone"'], {
+      approve: async ({ about }) => { asked.push(about); return true; },
+    }).run();
+    assert.equal(body.deeds.length, 1);
+    assert.deepEqual(asked, []);
+    assert.match(told(2), /click "Send": not carried out, the screen has changed at that place; now there: button "Send"/);
+  });
+
+  test('something with another name is not pressed, however often it is tried', async () => {
+    const show = (name: string): void => { body.things = [{ role: 'link', name, x: 0.5, y: 0.5 }]; };
+    const read = body.read.bind(body);
+    body.read = (budget, withTexts) => { show('Weather'); return read(budget, withTexts); };
+    // While the brain thinks, the ticker goes on to its next headline.
+    const again: Answer = () => { show('Sports'); body.paint(0.5, 0.5); return 'click #1 "Weather"\n'; };
+    const outcome = await start(Array.from({ length: 9 }, () => again)).run();
+    assert.deepEqual(deeds(), []);
+    assert.deepEqual([outcome.why, outcome.turns], ['no-effect', 5]);
+  });
+
   test('a press on something that is gone does not happen', async () => {
     body.things = [
       { role: 'button', name: 'Next', x: 0.3, y: 0.3, onPress: (screen) => { screen.things[1] = { role: 'button', name: 'Delete all', x: 0.7, y: 0.7 }; screen.paint(0.7, 0.7); } },
@@ -149,7 +246,42 @@ describe('a screen that changes under our hands', () => {
     ], { onEvent: (event) => { if (event.type === 'step' && event.record.proof) { body.app = 'chat.exe'; body.title = 'Chat with Kim'; } } }).run();
     assert.equal(outcome.state, 'stuck');
     assert.deepEqual(deeds(), ['click']);
-    assert.match(told(2), /another window came to the front: "Chat with Kim" \(chat\.exe\)/);
+    assert.match(told(2), /another window is in front now: "Chat with Kim" \(chat\.exe\)/);
+  });
+
+  test('a second window of the same program gets them only when our step has just opened it', async () => {
+    body.things = [{ ...field(), name: 'File name' }];
+    const reminder = (): void => { body.window = 2; body.title = 'Reminder'; };
+    for (const [waits, reaches] of [['', true], ['wait 5000\n', false]] as const) {
+      body.deeds.length = 0;
+      body.window = 1;
+      const session = start([`click #1 "File name"\n${waits}type "plan.txt"\n`, 'stuck "ok"'], {
+        onEvent: (event) => { if (event.type === 'step' && event.record.proof) reminder(); },
+      });
+      await session.run();
+      assert.equal(deeds().includes('type'), reaches, waits);
+    }
+  });
+
+  test('a title that changes by itself is no other window', async () => {
+    body.things = [field()];
+    await start(['click #1 "Subject"\nwait 5000\ntype "Hi"\n', 'done "ok"'], {
+      onEvent: (event) => { if (event.type === 'step') body.title = `Notes – song ${clock.now()}`; },
+    }).run();
+    assert.deepEqual(deeds(), ['click', 'type']);
+  });
+
+  test('a number sets a slider, and nothing else goes there', async () => {
+    let at = 60;
+    body.things = [{ role: 'slider', name: 'Volume', x: 0.3, y: 0.3, value: '60', onPress: (screen) => { screen.focus = screen.things[0]!; } }];
+    body.beforeDeed = (deed) => {
+      if (deed.do === 'press') body.things[0]!.value = String(at += deed.keys[0] === 'right' ? 5 : -5);
+    };
+    const outcome = await start(['click #1 "Volume"\ntype "quiet"\n', 'type "30"\ndone "It is at 30"']).run();
+    assert.deepEqual([outcome.state, at], ['done', 30]);
+    assert.deepEqual(deeds(), ['click', ...Array<string>(6).fill('press')]);
+    assert.match(told(2), /\(type "quiet": not carried out, the keyboard focus is on the slider "Volume", which takes nothing but a number, as in type "30"\)/);
+    assert.deepEqual(outcome.steps.at(-1)!.proof, { level: 'shown', detail: 'the slider "Volume" is now at "30"' });
   });
 
   test('letters do not press buttons', async () => {
@@ -157,7 +289,7 @@ describe('a screen that changes under our hands', () => {
     body.focus = body.things[0]!;
     await start(['type "Dear Kim"\n', 'stuck "no field"']).run();
     assert.deepEqual(deeds(), []);
-    assert.match(told(2), /focus is on a button "Delete"/);
+    assert.match(told(2), /focus is on the button "Delete"/);
   });
 
   test('a place that never rests is pressed after three looks', async () => {
@@ -194,6 +326,36 @@ describe('asking the person', () => {
     assert.deepEqual(states(), ['working', 'approval', 'working', 'done']);
   });
 
+  test('what the program calls a button counts, not what the brain calls it', async () => {
+    body.things = [{ role: 'button', name: 'Delete', x: 0.3, y: 0.3 }];
+    const asked: string[] = [];
+    await start(['click 300,150 "Archive"\n', 'stuck "You said no"'], {
+      approve: async ({ reason, about }) => { asked.push(`${reason}: ${about}`); return false; },
+    }).run();
+    assert.deepEqual(asked, ['delete: Delete']);
+    assert.deepEqual(deeds(), []);
+  });
+
+  test('a button that only says OK is judged by the question above it', async () => {
+    body.things = [{ role: 'text', name: 'Delete 3 notes?', x: 0.5, y: 0.4 }, { role: 'button', name: 'OK', x: 0.5, y: 0.6 }];
+    const asked: string[] = [];
+    await start(['click #2 "OK"\n', 'done "Gone"'], {
+      approve: async ({ reason, about }) => { asked.push(`${reason}: ${about}`); return true; },
+    }).run();
+    assert.deepEqual(asked, ['delete: OK (Delete 3 notes?)']);
+    assert.deepEqual(deeds(), ['click']);
+  });
+
+  test('dropping something on the bin is asked about', async () => {
+    body.things = [{ role: 'list item', name: 'Plan', x: 0.2, y: 0.5 }, { role: 'button', name: 'Trash', x: 0.8, y: 0.8 }];
+    const asked: string[] = [];
+    await start(['drag #1 -> #2\n', 'stuck "You said no"'], {
+      approve: async ({ reason, about }) => { asked.push(`${reason}: ${about}`); return false; },
+    }).run();
+    assert.deepEqual(asked, ['delete: Plan → Trash']);
+    assert.deepEqual(deeds(), []);
+  });
+
   test('a no is told, and the same thing is not asked twice', async () => {
     body.things = [send];
     let asked = 0;
@@ -206,12 +368,65 @@ describe('asking the person', () => {
     assert.match(told(2), /person: no, not that \("Send"\)/);
   });
 
+  test('a no holds for the other buttons that send, and who insists is stopped', async () => {
+    body.app = 'mail';
+    body.things = [send, { role: 'button', name: 'Send now', x: 0.6, y: 0.3 }];
+    let asked = 0;
+    const outcome = await start(['click #1 "Send"\n', 'click #2 "Send now"\n', 'press ctrl+enter\n', 'click #1 "Send"\n', 'done "Sent"'], {
+      approve: async () => { asked++; return false; },
+    }).run();
+    assert.deepEqual([asked, deeds(), outcome.state, outcome.why], [1, [], 'stuck', 'declined']);
+    assert.match(told(3), /The person said no to this, and a no is final\. Write done, and say what is ready and what you left undone/);
+  });
+
+  test('a no to one row is none to the next, and new words open the question again', async () => {
+    body.app = 'mail';
+    const remove = (y: number) => ({ role: 'button', name: 'Delete', x: 0.8, y });
+    body.things = [remove(0.3), remove(0.5)];
+    const asked: number[] = [];
+    let session: Session;
+    const words: Answer = () => { session.tell('the first one too, after all'); return 'look\n'; };
+    session = start(['click #1 "Delete"\n', 'click #2 "Delete"\n', words, 'click #1 "Delete"\n', 'done "ok"'], {
+      approve: async ({ spot }) => { asked.push(Math.round(spot!.y * 10)); return asked.length > 1; },
+    });
+    await session.run();
+    assert.deepEqual(asked, [3, 5, 3]);
+    assert.equal(body.deeds.length, 2);
+  });
+
+  test('a yes is for one step', async () => {
+    body.things = [send];
+    let asked = 0;
+    await start(['click #1 "Send" !\n', 'click #1 "Send" !\n', 'done "Sent twice"'], { approve: async () => { asked++; return true; } }).run();
+    assert.deepEqual([asked, deeds()], [2, ['click', 'click']]);
+  });
+
+  test('when nobody can read what a bare OK answers, the person is asked', async () => {
+    body.things = [{ role: 'button', name: 'OK', x: 0.5, y: 0.6 }];
+    const read = body.read.bind(body);
+    body.read = async (budget, withTexts) => ({ ...(await read(budget, withTexts)), complete: !withTexts });
+    const asked: string[] = [];
+    await start(['click #1 "OK"\n', 'done "ok"'], { approve: async ({ reason, about }) => { asked.push(`${reason}: ${about}`); return true; } }).run();
+    assert.deepEqual(asked, ['unread: OK']);
+    assert.deepEqual(deeds(), ['click']);
+  });
+
+  test('the picture of the question is taken when it is put', async () => {
+    body.things = [field(), send];
+    let looks = 0;
+    const look = body.look.bind(body);
+    body.look = async () => { looks++; const frame = await look(); frame.picture.data[0] = looks; return frame; };
+    let shown = 0;
+    await start(['click #1 "Subject"\ntype "Hi"\nclick #2 "Send" !\n', 'done "ok"'], { approve: async ({ picture }) => { shown = picture!.data[0]!; return false; } }).run();
+    assert.equal(shown, 2);
+  });
+
   test('what was approved is what gets pressed, also when the screen changed meanwhile', async () => {
     body.things = [send];
     let asked = 0;
     await start(['click #1 "Send" !\n', 'click #2 "Send" !\n', 'done "Sent"'], {
       approve: async () => {
-        asked++;
+        if (asked++ > 0) return true;
         body.things = [{ role: 'button', name: 'Discard', x: 0.3, y: 0.3 }, { ...send, x: 0.6 }];
         body.paint(0.3, 0.3);
         body.paint(0.6, 0.3);
@@ -220,7 +435,7 @@ describe('asking the person', () => {
     }).run();
     assert.match(told(2), /the screen has changed at that place; now there: button "Discard"/);
     assert.deepEqual(body.deeds.map((deed) => deed.do === 'click' && Math.round(deed.at.x * 10)), [6]);
-    assert.equal(asked, 1, 'the yes still holds for the same thing');
+    assert.equal(asked, 2, 'the yes was for the step that could not be carried out');
   });
 
   test('a question gets its answer into the next turn', async () => {
@@ -228,9 +443,58 @@ describe('asking the person', () => {
     assert.match(told(2), /ask "Which folder\?"\nperson: "the blue one"/);
   });
 
+  test('a secret is typed into the program, whether its field is in front or only spoken of', async () => {
+    const secret = { ...field(), name: 'Password', secret: true };
+    for (const [focus, question, expected] of [
+      [secret, 'Ready?', true], [null, 'What is your password?', true], [null, '카드 번호를 알려 주세요', true], [null, 'Which PIN?', true],
+      [null, 'Which folder?', false], [field(), 'Shall I pin it to the top of the list, or spin it?', true], [null, 'Which shopping list?', false],
+    ] as const) {
+      body.things = focus ? [focus] : [];
+      body.focus = body.things[0] ?? null;
+      let secretly: boolean | null = null;
+      await start([`ask "${question}"\n`, 'done "ok"'], { answer: async (_question, isSecret) => { secretly = isSecret; return 'go on'; } }).run();
+      assert.equal(secretly, expected, question);
+    }
+  });
+
   test('not wanting to answer is an answer', async () => {
     await start(['ask "Which folder?"\n', 'stuck "I need to know"'], { answer: async () => null }).run();
     assert.match(told(2), /did not want to answer/);
+  });
+
+  test('and the same question is not put to them again', async () => {
+    let asked = 0;
+    const outcome = await start(Array.from({ length: 9 }, (_, i) => (i % 2 ? 'ask "which  folder?"\n' : 'ask "Which folder?"\n')), { answer: async () => { asked++; return null; } }).run();
+    assert.equal(asked, 1);
+    assert.match(told(3), /\(ask "which folder\?": not asked again, because the person did not want to answer it\. Look for it on the screen/);
+    assert.deepEqual([outcome.state, outcome.why, outcome.text.toLowerCase().replace(/\s+/g, ' ')], ['stuck', 'unanswered', 'which folder?']);
+  });
+
+  test('unless they have said something since', async () => {
+    const answers = [null, 'The blue one'];
+    const session = start(['ask "Which folder?"\n', () => { session.tell('Ask me now'); return 'look'; }, 'ask "Which folder?"\n', 'done "ok"'], { answer: async () => answers.shift() ?? null });
+    assert.equal((await session.run()).state, 'done');
+    assert.equal(answers.length, 0);
+    assert.match(told(4), /person: "The blue one"/);
+  });
+
+  test('a password field is theirs, and who types into it all the same is stopped', async () => {
+    body.things = [{ ...field(), name: 'Password', secret: true }];
+    body.focus = body.things[0]!;
+    const outcome = await start(Array.from({ length: 9 }, () => 'type "Password1"\n')).run();
+    assert.deepEqual([outcome.why, outcome.turns, deeds()], ['no-effect', 5, []]);
+    assert.deepEqual([outcome.steps[0]!.proof!.level, outcome.steps[0]!.proof!.code], ['failed', 'secret']);
+  });
+
+  test('what a thing is called on the screen is told to the person, and a name can stand for it', async () => {
+    body.things = [{ role: 'list item', name: 'Budget.xlsx', x: 0.3, y: 0.3 }, { role: 'list item', name: 'Recycle Bin', x: 0.7, y: 0.7 }];
+    const asked: string[] = [];
+    const outcome = await start(['click #1 "the budget"\nright click "Budget.xlsx"\ndrag "Budget.xlsx" -> "Recycle Bin"\n', 'done "ok"'], {
+      approve: async ({ reason, about }) => { asked.push(`${reason}: ${about}`); return true; },
+    }).run();
+    assert.deepEqual(outcome.steps.map(({ target }) => target), ['Budget.xlsx', 'Budget.xlsx', undefined]);
+    assert.deepEqual(asked, ['delete: Budget.xlsx → Recycle Bin']);
+    assert.deepEqual(body.deeds.map((deed) => [deed.do, 'button' in deed ? deed.button : '']), [['click', 'left'], ['click', 'right'], ['drag', '']]);
   });
 });
 
@@ -244,7 +508,7 @@ describe('the person at the computer', () => {
       await clock.sleep(5);
     };
     const running = session.run();
-    while (session.state !== 'paused') await clock.sleep(5);
+    await until(() => session.state === 'paused');
     await clock.sleep(120_000);
     assert.deepEqual(deeds(), []);
     assert.equal(brain.turns.length, 1, 'and no question goes out');
@@ -266,7 +530,7 @@ describe('the person at the computer', () => {
       'done "Changed"',
     ]);
     const running = session.run();
-    while (!events.some((event) => event.type === 'say')) await clock.sleep(5);
+    await until(() => events.some((event) => event.type === 'say'));
     session.tell('no, the other one');
     const outcome = await running;
     assert.equal(outcome.state, 'done');
@@ -307,11 +571,59 @@ describe('the person at the computer', () => {
 });
 
 describe('trouble with the service', () => {
+  test('when the line breaks off in the middle, the brain hears of it', async () => {
+    body.things = [field()];
+    const broken = async function* () {
+      yield 'click #1 "Subject"\ntype "He';
+      await until(() => body.deeds.length > 0);
+      throw new ServiceError('network', 'it broke off');
+    } as unknown as Answer;
+    const outcome = await start([broken, 'done "ok"\n']).run();
+    assert.equal(outcome.state, 'done');
+    assert.match(told(2), /the connection broke in the middle of your last answer/);
+  });
+
   test('a busy one is asked again', async () => {
     const outcome = await start([new ServiceError('busy', 'slow down', 7), 'done "ok"']).run();
     assert.equal(outcome.state, 'done');
     assert.ok(outcome.milliseconds >= 7000);
     assert.ok(events.some((event) => event.type === 'retry' && event.seconds === 7));
+  });
+
+  test('trouble that will not pass is told at once', async () => {
+    const outcome = await start([new ServiceError('network', 'nobody listens there', null, false)]).run();
+    assert.deepEqual([outcome.state, outcome.why, brain.turns.length], ['failed', 'network', 1]);
+  });
+
+  test('an answer that breaks off inside its first line is asked for again', async () => {
+    body.things = [field()];
+    const broken = async function* () {
+      yield 'click #1 "Sub';
+      throw new ServiceError('network', 'it broke off');
+    } as unknown as Answer;
+    const outcome = await start([broken, 'click #1 "Subject"\n', 'done "ok"\n']).run();
+    assert.equal(outcome.state, 'done');
+    assert.deepEqual(deeds(), ['click']);
+    assert.ok(events.some(({ type }) => type === 'retry'));
+  });
+
+  /** An answer that runs into the cap on its length. */
+  const tooLong = (text: string): Answer => async function* () {
+    yield text;
+    return { inputTokens: 1000, outputTokens: 8192, cut: true };
+  } as unknown as Answer;
+
+  test('an answer that was cut off does nothing by half, and the brain hears why', async () => {
+    body.things = [field()];
+    const outcome = await start([tooLong('click #1 "Subject"\ntype "Dear all, the meet'), 'type "Dear all"\ndone "ok"\n']).run();
+    assert.equal(outcome.state, 'done');
+    assert.deepEqual(body.deeds.map((deed) => ('text' in deed ? deed.text : deed.do)), ['click', 'Dear all']);
+    assert.match(told(2), /your last answer got too long and was cut off, so "type .*the meet" was not carried out/);
+  });
+
+  test('a brain that never finds room for a step is given up, and all it wrote is paid for', async () => {
+    const outcome = await start(Array.from({ length: 9 }, () => tooLong('say "On it"\ntype "la la la'))).run();
+    assert.deepEqual([outcome.why, outcome.turns, outcome.usage.outputTokens], ['silent', 3, 3 * 8192]);
   });
 
   test('a wrong key ends it with the reason', async () => {
@@ -353,6 +665,61 @@ describe('limits', () => {
     const outcome = await start(Array.from({ length: 9 }, () => 'look\n'), { limits: { dollars: 0.001 } }).run();
     assert.equal(outcome.why, 'dollars');
     assert.ok(outcome.dollars! >= 0.001);
+  });
+
+  test('money, as the service itself counts it', async () => {
+    const paid = (dollars?: number): Answer => async function* () {
+      yield 'look\n';
+      return { inputTokens: 1000, outputTokens: 50, ...(dollars !== undefined && { dollars }) } satisfies Usage;
+    } as unknown as Answer;
+    // From the price list, every one of these answers costs 0.0012 dollars.
+    let outcome = await start([paid(0.1), paid(), 'done "ok"']).run();
+    assert.equal(outcome.dollars!.toFixed(4), '0.1024');
+    outcome = await start([paid(0.5), paid(0.5), paid(0.5)], { limits: { dollars: 1 } }).run();
+    assert.deepEqual([outcome.why, outcome.turns, outcome.dollars], ['dollars', 2, 1]);
+
+    const session = start([paid(0.1), paid(), paid(0.1), 'done "ok"']);
+    brain.price = null;
+    outcome = await session.run();
+    assert.deepEqual([outcome.state, outcome.dollars], ['done', null], 'a sum with a gap in it is no sum');
+
+    const long = start([paid(), paid(0.6), paid(0.6), 'done "ok"'], { limits: { dollars: 1 } });
+    brain.price = null;
+    outcome = await long.run();
+    assert.deepEqual([outcome.why, outcome.turns], ['dollars', 3], 'what is known of it still counts');
+  });
+
+  test('the same step without effect, also when the brain gives it no name', async () => {
+    body.things = [{ role: 'button', name: 'Save', x: 0.3, y: 0.3 }];
+    body.dead.add('Save');
+    const outcome = await start(Array.from({ length: 9 }, () => 'click #1\n')).run();
+    assert.deepEqual([outcome.why, body.deeds.length], ['no-effect', 5]);
+  });
+
+  test('the same line that cannot be read', async () => {
+    const outcome = await start(Array.from({ length: 9 }, () => 'say "Now"\nclick the file\n')).run();
+    assert.deepEqual([outcome.why, outcome.turns], ['no-effect', 5]);
+    assert.match(told(4), /"click the file" was not carried out: [^\n]+\) This was the third try without effect/);
+    assert.match(told(4), /"click the file": no effect\. What else can fulfil the request\?/);
+    assert.equal(told(5).match(/click the file" was not/g)!.length, 1, 'told once, not four times');
+  });
+
+  test('the same name that nothing has', async () => {
+    assert.deepEqual((await start(Array.from({ length: 9 }, () => 'click "Print"\n')).run()).turns, 5);
+  });
+
+  test('a press that finds everything as it was, as long as nothing else has an effect', async () => {
+    body.things = [{ role: 'tab', name: 'Inbox', x: 0.3, y: 0.3 }, { role: 'button', name: 'New', x: 0.7, y: 0.3 }];
+    body.focus = body.things[0]!;
+    body.dead.add('Inbox');
+    const loop = await start(Array.from({ length: 9 }, () => 'click #1 "Inbox"\nlook\n')).run();
+    assert.deepEqual([loop.why, loop.turns], ['no-effect', 5]);
+    assert.match(told(3), /click "Inbox" {2}=> reacted: the tab "Inbox" had the keyboard focus already, and nothing else changed\. \(twice now\)/);
+    assert.match(told(3), /click "Inbox": no effect\. What else/);
+    assert.doesNotMatch(told(2), /What else/, 'once is no loop');
+
+    const work = await start([...Array.from({ length: 9 }, () => 'click #1 "Inbox"\nclick #2 "New"\n'), 'done "ok"']).run();
+    assert.deepEqual([work.state, work.steps.length], ['done', 18]);
   });
 
   test('the same step without effect', async () => {

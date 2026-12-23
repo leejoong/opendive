@@ -9,6 +9,7 @@
  */
 
 import type { Clock } from './clock.ts';
+import { isQuiet } from './keys.ts';
 import type { Body, Deed, Element, Fingerprint, Proof, Scene, Spot } from './types.ts';
 
 // ───────────────────────────── pictures ─────────────────────────────
@@ -69,12 +70,20 @@ export function plain(text: string): string {
   return text.replace(/[\s\u00a0\u200b\ufeff]+/g, ' ').trim();
 }
 
-/** Only letters and digits, in lower case: editors turn "quotes" and -- into their own signs. */
+/** Only letters and digits, in lower case. */
 const letters = (text: string): string => text.normalize('NFC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
 
-/** Names of the same thing: 'Save' and 'Save…', 'search' and 'Search mail'. */
+/** Without spaces, and with the signs that editors put in the place of "quotes", -- and ... turned back. */
+const signs = (text: string): string => text.normalize('NFC').toLowerCase().replace(/[\s\u00a0\u200b\ufeff]+/g, '')
+  .replace(/[“”„«»]/g, '"').replace(/[‘’‚´`]/g, "'").replace(/…/g, '...').replace(/[-‐‑‒–—−]+/g, '-');
+
+const bare = (text: string): string => plain(text).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+
+/** The same name, apart from dots, capitals and spaces: 'Save' and 'Save…'. */
+export const isExactly = (a: string, b: string): boolean => bare(a) !== '' && bare(a) === bare(b);
+
+/** Names that may mean the same thing: also 'search' and 'Search mail'. */
 export function sameName(a: string, b: string): boolean {
-  const bare = (text: string): string => plain(text).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
   const [x, y] = [bare(a), bare(b)];
   if (x === '' || y === '') return false;
   if (x === y) return true;
@@ -83,26 +92,32 @@ export function sameName(a: string, b: string): boolean {
   return [...short].length >= 2 && ` ${long} `.includes(` ${short} `);
 }
 
-/** Does the field hold what was typed? Null when the program does not let us read it. */
-export function holds(field: Element | null, typed: string): boolean | null {
+/**
+ * Does the field hold what was typed? 'almost' when only the signs differ: the
+ * program may have made 1,250 of 1250, or have lost the point of 12.50. Null
+ * when it does not let us read it.
+ */
+export function holds(field: Element | null, typed: string): boolean | 'almost' | null {
   if (!field || field.secret) return null;
   if (field.beforeCaret === undefined && field.value === undefined) return null;
-  // Signs alone ('...', '+') have no letters to compare, so they are compared as they are.
-  const reduce = letters(typed) === '' ? plain : letters;
-  const wanted = reduce(typed);
-  if (wanted === '') return null;
-  if (field.beforeCaret !== undefined) {
-    const there = reduce(field.beforeCaret);
-    // Only the last few hundred letters before the caret are read, so of a long text we see the end.
-    if (there.endsWith(wanted) || (there.length >= 40 && wanted.endsWith(there))) return true;
-  }
-  return field.value !== undefined && reduce(field.value).includes(wanted);
+  if (signs(typed) === '') return null;
+  const isIn = (reduce: (text: string) => string): boolean => {
+    const wanted = reduce(typed);
+    if (wanted === '') return false;
+    if (field.beforeCaret !== undefined) {
+      const there = reduce(field.beforeCaret);
+      // Only the last few hundred letters before the caret are read, so of a long text we see the end.
+      if (there.endsWith(wanted) || (there.length >= 40 && wanted.endsWith(there))) return true;
+    }
+    return field.value !== undefined && reduce(field.value).includes(wanted);
+  };
+  return isIn(signs) || (isIn(letters) && 'almost');
 }
 
 // ───────────────────────────── watching ─────────────────────────────
 
 export interface Watching {
-  body: Pick<Body, 'glance' | 'front'>;
+  body: Pick<Body, 'glance' | 'front' | 'under'>;
   clock: Clock;
   signal: AbortSignal;
   /** The moment before the step. */
@@ -127,9 +142,11 @@ interface Seen {
 
 const inFront = (scene: Scene): string => (scene.title ? `"${plain(scene.title).slice(0, 120)}" (${scene.app})` : scene.app || 'nothing');
 
-const nameOf = (element: Element): string => (element.name ? `${element.role} "${plain(element.name).slice(0, 80)}"` : element.role);
+export const nameOf = (element: Element): string => (element.name ? `${element.role} "${plain(element.name).slice(0, 80)}"` : element.role);
 
 const EDITABLE = new Set(['edit', 'combo box', 'document', 'spinner']);
+/** To press one of these has to do something. The others may only be clicked for the focus. */
+const PRESSABLE = new Set(['button', 'split button', 'link', 'menu item', 'check box']);
 
 const contains = (element: Element, at: Spot): boolean =>
   at.x >= element.box.x && at.x <= element.box.x + element.box.w && at.y >= element.box.y && at.y <= element.box.y + element.box.h;
@@ -142,7 +159,15 @@ function sceneNews(before: Scene, now: Scene): string | null {
   if (!a || a.role !== b.role || a.name !== b.name || Math.abs(a.box.x - b.box.x) > 0.002 || Math.abs(a.box.y - b.box.y) > 0.002) {
     return `the keyboard focus is now on: ${nameOf(b)}`;
   }
-  if (!b.secret && (a.value !== b.value || a.beforeCaret !== b.beforeCaret)) return `the ${nameOf(b)} changed`;
+  if (b.secret) return null;
+  return standingNews(a, b) ?? (a.beforeCaret !== b.beforeCaret ? `the ${nameOf(b)} changed` : null);
+}
+
+/** How a switch, a slider or an entry stands now, when that is different from before. */
+function standingNews(before: Element, now: Element): string | null {
+  if (now.value !== before.value) return `the ${nameOf(now)} is now ${now.value ? `"${plain(now.value).slice(0, 120)}"` : 'empty'}`;
+  if (now.selected !== before.selected) return `the ${nameOf(now)} is ${now.selected ? 'now' : 'no longer'} selected`;
+  if (now.open !== before.open) return `the ${nameOf(now)} is now ${now.open ? 'open' : 'closed'}`;
   return null;
 }
 
@@ -172,11 +197,6 @@ async function settle({ body, clock, signal, before, restless }: Watching, first
   return { cells: without(compare(before.print, last), restless), print: last, scene: await body.front() };
 }
 
-/** Keys that do their work without showing anything. */
-const QUIET_KEYS = new Set(['ctrl+c', 'ctrl+insert', 'ctrl+s', 'ctrl', 'shift', 'alt', 'printscreen', 'win+printscreen']);
-
-export const isQuiet = (deed: Deed): boolean => deed.do === 'press' && QUIET_KEYS.has(deed.keys.join('+'));
-
 /** Judges a deed that was carried out, by what can be seen now. */
 export async function prove(deed: Deed, target: Element | null, watching: Watching): Promise<Proof> {
   switch (deed.do) {
@@ -189,21 +209,46 @@ export async function prove(deed: Deed, target: Element | null, watching: Watchi
 }
 
 /** A click into a field has worked when the field has the focus, also when hardly a pixel changed. */
-async function proveFocus(at: Spot, target: Element | null, { body, clock, signal }: Watching): Promise<Proof | null> {
+async function proveFocus(at: Spot, target: Element | null, { body, clock, signal, before }: Watching): Promise<Proof | null> {
   if (!target || !EDITABLE.has(target.role)) return null;
+  // A whole web page is a document too. That it still has the focus says nothing about a click somewhere in it.
+  if (target.role === 'document' && before.scene.focus?.role === 'document') return null;
   const start = clock.now();
   while (clock.now() - start < 300) {
     const { focus } = await body.front();
-    if (focus && EDITABLE.has(focus.role) && contains(focus, at)) return { level: 'shown', detail: `the ${nameOf(focus)} has the keyboard focus` };
+    if (focus && EDITABLE.has(focus.role) && contains(focus, at)) {
+      const { focus: had } = before.scene;
+      return { level: 'shown', detail: `the ${nameOf(focus)} has the keyboard focus`, ...(had && EDITABLE.has(had.role) && contains(had, at) ? { idle: true } : {}) };
+    }
     await clock.sleep(LOOK_EVERY_MS, signal);
   }
   return null;
 }
 
+/** Switches and entries say themselves how they stand, which is more than a picture can prove. */
+async function proveStanding(at: Spot, target: Element, { body }: Watching): Promise<Proof | null> {
+  const now = await body.under(at);
+  if (!now || now.secret || now.role !== target.role || now.name !== target.name) return null;
+  const news = standingNews(target, now);
+  return news === null ? null : { level: 'shown', detail: news };
+}
+
 async function proveReaction(deed: Deed, target: Element | null, watching: Watching): Promise<Proof> {
-  const seen = await reaction(watching, isQuiet(deed) ? 200 : REACTION_MS);
+  const quiet = deed.do === 'press' && isQuiet(deed.keys);
+  const seen = await reaction(watching, quiet ? 200 : REACTION_MS);
+  if (deed.do === 'click' && target) {
+    const standing = await proveStanding(deed.at, target, watching);
+    if (standing) return standing;
+    // Some click the name of a window first, to be sure that the keys go there.
+    const isThere = !seen && isExactly(target.name, watching.before.scene.title);
+    if (isThere && !PRESSABLE.has(target.role)) return { level: 'shown', detail: `the window ${inFront(watching.before.scene)} is in front already`, idle: true };
+    if (isThere) return { level: 'nothing', detail: `nothing on the screen changed; the window ${inFront(watching.before.scene)} is in front already` };
+    if (!seen && target.focused && !PRESSABLE.has(target.role)) {
+      return { level: 'reacted', detail: `the ${nameOf(target)} had the keyboard focus already, and nothing else changed`, idle: true };
+    }
+  }
   if (!seen) {
-    if (isQuiet(deed)) return { level: 'nothing', detail: 'nothing to see, which is usual for this key' };
+    if (quiet) return { level: 'nothing', detail: 'nothing to see, which is usual for this key' };
     if (deed.do === 'scroll') return { level: 'nothing', detail: 'nothing moved; this may be the end of it, or the wrong place to scroll' };
     return { level: 'nothing', detail: 'nothing on the screen changed' };
   }
@@ -219,12 +264,15 @@ async function proveTyping(text: string, watching: Watching): Promise<Proof> {
   const { body, clock, signal, before, restless } = watching;
   const start = clock.now();
   const limit = TYPED_MS + Math.min(3000, text.length);
+  const old = before.scene.focus;
+  const isAsBefore = (now: Element): boolean => now.beforeCaret === old?.beforeCaret && now.value === old?.value;
   let field: Element | null = null;
-  let arrived: boolean | null = null;
+  let arrived: ReturnType<typeof holds> = null;
   for (;;) {
     field = (await body.front()).focus;
     arrived = holds(field, text);
-    if (arrived) return { level: 'shown', detail: 'the field holds the text' };
+    // A field that already held these words has got nothing when it is as it was.
+    if (arrived && !isAsBefore(field!)) break;
     const waited = clock.now() - start;
     if (waited >= limit || (arrived === null && waited >= 150)) break;
     await clock.sleep(LOOK_EVERY_MS, signal);
@@ -234,7 +282,7 @@ async function proveTyping(text: string, watching: Watching): Promise<Proof> {
     // This program does not let its text be read, so only the picture can speak.
     for (;;) {
       if (countCells(without(compare(before.print, await body.glance()), restless)) >= 1) {
-        return { level: 'reacted', detail: 'the screen changed, but this program does not let its text be read; check it in the picture' };
+        return { level: 'reacted', detail: 'the screen changed, but this program does not let its text be read; look whether it is there' };
       }
       if (clock.now() - start >= limit) break;
       await clock.sleep(LOOK_EVERY_MS, signal);
@@ -244,12 +292,11 @@ async function proveTyping(text: string, watching: Watching): Promise<Proof> {
 
   const there = plain(field!.beforeCaret || field!.value || '');
   const what = there === '' ? 'the field is empty' : `the field holds "${there.slice(-120)}"`;
-  const same = before.scene.focus?.beforeCaret === field!.beforeCaret && before.scene.focus?.value === field!.value;
-  // Enter at the end of a message empties its field, and that is what it should do.
-  if (text.endsWith('\n') && !same) return { level: 'reacted', detail: `after the Enter, ${what}` };
-  return same
-    ? { level: 'nothing', detail: `the text did not arrive; ${what}` }
-    : { level: 'failed', detail: `the text did not arrive as written; ${what}` };
+  if (isAsBefore(field!)) return { level: 'nothing', detail: `the text did not arrive; ${what}` };
+  // Enter sends a message in one program, and only starts a new line in another.
+  if (text.endsWith('\n')) return { level: 'reacted', detail: `after the Enter, ${what}` };
+  if (arrived === 'almost') return { level: 'reacted', detail: what };
+  return arrived ? { level: 'shown', detail: 'the field holds the text' } : { level: 'failed', detail: `the text did not arrive as written; ${what}` };
 }
 
 async function proveOpening(what: string, watching: Watching): Promise<Proof> {

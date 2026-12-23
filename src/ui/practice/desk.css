@@ -1,0 +1,298 @@
+/*
+ * A computer without icons: everything one can press is a word, the word one
+ * would say to have it pressed. Black means chosen. The one colour marks where
+ * the keyboard is, and nothing else.
+ */
+
+:root {
+  --desk: #dde0e3;
+  --sheet: #fff;
+  --soft: #eff1f3;
+  --line: #d3d7db;
+  --quiet: #5b6167;
+  --ink: #15171a;
+  --keyboard: #0b61d6;
+
+  font: 18px/1.45 'Segoe UI Variable Text', 'Segoe UI', 'Malgun Gothic', system-ui, sans-serif;
+  color: var(--ink);
+  background: var(--desk);
+}
+
+* { box-sizing: border-box; margin: 0; }
+
+[hidden] { display: none !important; }
+
+body {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  overflow: hidden;
+  user-select: none;
+  cursor: default;
+}
+
+:lang(ko) { word-break: keep-all; }
+
+:focus { outline: none; }
+
+:focus-visible:not(.window, .menu, article) {
+  outline: 2px solid var(--keyboard);
+  outline-offset: 1px;
+}
+
+small, time span { color: var(--quiet); font-size: 16px; }
+
+/* ───────────── things to press and to fill in ───────────── */
+
+button, select {
+  min-height: 40px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--soft);
+  color: inherit;
+  font: inherit;
+  white-space: nowrap;
+}
+
+button:hover, select:hover { background: #e4e7ea; }
+button.strong { background: var(--ink); color: #fff; }
+button.strong:hover { background: #33373c; }
+button:active { background: var(--ink); color: #fff; }
+button:disabled { background: var(--soft); color: #9ba1a7; }
+
+input:not([type=checkbox], [type=range]), textarea {
+  width: 100%;
+  min-height: 42px;
+  padding: 6px 14px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--sheet);
+  color: inherit;
+  font: inherit;
+  caret-color: var(--keyboard);
+  /* A caret that blinks would look like something happening. */
+  caret-animation: manual;
+}
+
+input[type=search]::-webkit-search-cancel-button { display: none; }
+
+/* Always there: it is the only sign that a list goes on. */
+::-webkit-scrollbar, ::picker(select)::-webkit-scrollbar { width: 16px; }
+::-webkit-scrollbar-thumb, ::picker(select)::-webkit-scrollbar-thumb { border: 5px solid transparent; border-radius: 8px; background: #a4aab0 content-box; }
+
+textarea { flex: 1; padding: 12px 14px; line-height: 1.6; resize: none; }
+::placeholder { color: #7c838a; }
+::selection { background: #bcd4f8; }
+
+input[role=switch] {
+  appearance: none;
+  width: 56px;
+  height: 32px;
+  border-radius: 16px;
+  background: #b9bfc5;
+}
+
+input[role=switch]::before {
+  content: '';
+  display: block;
+  width: 24px;
+  height: 24px;
+  margin: 4px;
+  border-radius: 12px;
+  background: var(--sheet);
+}
+
+input[role=switch]:checked { background: var(--ink); }
+input[role=switch]:checked::before { margin-left: 28px; }
+
+input[type=range] {
+  appearance: none;
+  width: 260px;
+  height: 32px;
+  background: linear-gradient(var(--line) 0 0) center / 100% 4px no-repeat;
+}
+
+input[type=range]::-webkit-slider-thumb {
+  appearance: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 12px;
+  background: var(--ink);
+}
+
+select, ::picker(select) { appearance: base-select; }
+select { display: inline-flex; align-items: center; }
+
+/* ───────────── what lies over a window ───────────── */
+
+.menu, ::picker(select) {
+  margin: 4px 0;
+  padding: 6px;
+  border: 1px solid #b7bdc3;
+  border-radius: 8px;
+  background: var(--sheet);
+  color: inherit;
+  box-shadow: 0 10px 30px rgb(21 23 26 / 18%);
+}
+
+.menu { position: fixed; inset: auto; min-width: 260px; }
+::picker(select) { max-height: 300px; overflow-y: auto; }
+.settings ::picker(select) { position-area: block-end span-inline-start; position-try-fallbacks: block-start span-inline-start; }
+
+.menu button {
+  display: flex;
+  justify-content: space-between;
+  width: 100%;
+  align-items: center;
+  background: none;
+}
+
+kbd { margin-left: 32px; font: inherit; font-size: 16px; opacity: 0.7; }
+option { min-height: 40px; padding: 0 14px; border-radius: 6px; align-items: center; }
+option::checkmark { display: none; }
+option:checked { font-weight: 600; }
+.menu button:is(:hover, :focus-visible), option:is(:hover, :focus-visible) { outline: none; background: var(--ink); color: #fff; }
+
+.veil {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  background: rgb(255 255 255 / 78%);
+}
+
+.veil form {
+  display: grid;
+  gap: 20px;
+  width: 460px;
+  padding: 28px;
+  border: 1px solid #b7bdc3;
+  border-radius: 10px;
+  background: var(--sheet);
+  box-shadow: 0 10px 30px rgb(21 23 26 / 18%);
+}
+
+.veil footer { display: flex; flex-direction: row-reverse; gap: 10px; }
+.veil button.main { background: var(--ink); color: #fff; }
+.veil p:empty { display: none; }
+
+.ghost {
+  position: fixed;
+  inset: 0 auto auto 0;
+  z-index: 100;
+  padding: 6px 14px;
+  border-radius: 6px;
+  background: var(--ink);
+  color: #fff;
+  pointer-events: none;
+}
+
+/* ───────────── the desk ───────────── */
+
+main { position: relative; flex: 1; }
+
+nav {
+  position: relative;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 60px;
+  padding: 0 20px;
+  border-top: 1px solid #c5cace;
+  background: var(--desk);
+}
+
+nav button { background: none; }
+nav button:hover { background: #ced2d6; }
+nav button.open { background: var(--sheet); }
+nav button[aria-current] { background: var(--ink); color: #fff; }
+nav time { display: flex; align-items: baseline; gap: 14px; margin-left: auto; font-weight: 600; }
+nav time span { font-weight: 400; }
+
+.window {
+  position: absolute;
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  border: 1px solid #bcc2c8;
+  border-radius: 10px;
+  background: var(--sheet);
+}
+
+.window.front { border-color: #9aa1a8; box-shadow: 0 14px 44px rgb(21 23 26 / 20%); }
+
+.window > header { display: flex; align-items: center; justify-content: space-between; padding: 12px 12px 12px 28px; }
+.window > header button { background: none; color: var(--quiet); }
+.window > header button:hover { background: var(--soft); color: var(--ink); }
+.window > p { min-height: 48px; padding: 8px 28px 0; color: var(--quiet); }
+
+h1, h2 { font-size: 20px; font-weight: 600; }
+b { font-weight: 600; }
+.window:not(.front) h1 { color: var(--quiet); font-weight: 400; }
+
+.body { display: flex; min-height: 0; padding: 4px 28px 0; gap: 28px; }
+.side, .body > .main { display: flex; flex-direction: column; gap: 14px; min-width: 0; min-height: 0; }
+.body > .main { flex: 1; }
+.tools { display: flex; gap: 8px; }
+.hint { color: var(--quiet); }
+
+.list { flex: 1; overflow-y: auto; margin: 0 -8px; padding: 2px; }
+.list [role=option] { padding: 9px 14px; border-radius: 6px; }
+.list [role=option]:hover { background: var(--soft); }
+.list [role=option].aimed { outline: 2px solid var(--ink); }
+.list [role=option][aria-selected=true] { background: var(--ink); color: #fff; }
+.list [aria-selected=true] small { color: #c3c8cd; }
+
+ul { list-style: none; padding: 0; }
+
+/* ───────────── the apps ───────────── */
+
+.notes .side { width: 210px; }
+
+.mail .side { width: 340px; }
+.mail .list [role=option] { display: grid; grid-template-columns: 1fr auto; column-gap: 12px; padding: 10px 14px; }
+.mail .list [role=option] > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mail .list [role=option] > :last-child { grid-column: span 2; }
+[role=tablist] { display: flex; gap: 4px; }
+[role=tab] { background: none; color: var(--quiet); }
+[role=tab][aria-selected=true] { background: var(--soft); color: var(--ink); }
+article { flex: 1; overflow-y: auto; user-select: text; }
+article div { display: flex; justify-content: space-between; margin: 6px 0 24px; color: var(--quiet); font-size: 16px; }
+article p { margin-bottom: 24px; line-height: 1.6; white-space: pre-line; }
+
+.field { display: flex; align-items: center; gap: 16px; }
+.mail .field > span { width: 92px; color: var(--quiet); }
+.mail li { display: inline-flex; align-items: center; gap: 12px; margin-right: 12px; }
+
+.files .side { width: 190px; }
+.files .main .list [role=option], .heads { display: grid; grid-template-columns: 1fr 130px 130px; align-items: baseline; }
+.heads { padding: 0 8px; }
+.files .main .list { flex: 0 1 auto; }
+.files .hint { padding: 0 8px; }
+
+.settings .body { flex-direction: column; gap: 0; }
+.settings .field { min-height: 74px; border-bottom: 1px solid var(--soft); }
+.settings .field > span { flex: 1; }
+.settings .field input[type=password] { width: 200px; }
+.settings output { width: 40px; text-align: right; }
+
+.shop ul { overflow-y: auto; }
+.shop .main li { display: flex; align-items: center; gap: 20px; padding: 6px 12px 6px 2px; }
+.shop .main li span { flex: 1; }
+.shop .side { width: 340px; padding-left: 28px; border-left: 1px solid var(--line); }
+.shop .side li { display: grid; grid-template-columns: auto auto 1fr auto; align-items: center; gap: 4px 12px; padding: 8px 0; }
+.shop .side li > :nth-child(1) { grid-column: 1 / 4; }
+.shop .side li button { width: 44px; padding: 0; }
+.shop .total { display: flex; justify-content: space-between; color: var(--quiet); }
+.shop .total b { color: var(--ink); }
+
+.calculator .body { flex-direction: column; gap: 16px; }
+.calculator .display { display: grid; justify-items: end; padding: 0 6px; }
+.calculator .display small { min-height: 24px; }
+.calculator output { font-size: 44px; line-height: 1.2; }
+.calculator .tools { display: grid; flex: 1; grid-template-columns: repeat(4, 1fr); }
+.calculator .tools button { padding: 0; font-size: 20px; }
+.calculator .tools button:last-child { grid-column: span 4; }

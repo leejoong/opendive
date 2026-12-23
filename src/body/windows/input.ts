@@ -7,6 +7,7 @@
  */
 
 import type { Button } from '../../core/types.ts';
+import type { PixelRect } from './places.ts';
 
 /**
  * Written into every event we send. The guard reads it back and so knows our
@@ -29,6 +30,9 @@ const KEYEVENTF_EXTENDEDKEY = 0x0001;
 const KEYEVENTF_KEYUP = 0x0002;
 const KEYEVENTF_UNICODE = 0x0004;
 
+/** Where these two keys are on every keyboard. Some programs, remote desktops for instance, read the place and not the key. */
+const SCAN = { enter: 0x1c, tab: 0x0f };
+
 export const WHEEL_NOTCH = 120;
 
 const BUTTON_FLAGS: Record<Button, { down: number; up: number }> = {
@@ -36,14 +40,6 @@ const BUTTON_FLAGS: Record<Button, { down: number; up: number }> = {
   right: { down: 0x0008, up: 0x0010 },
   middle: { down: 0x0020, up: 0x0040 },
 };
-
-/** A rectangle in physical pixels of the whole desktop. */
-export interface PixelRect {
-  left: number;
-  top: number;
-  width: number;
-  height: number;
-}
 
 function mouse(dx: number, dy: number, data: number, flags: number): Buffer {
   const record = Buffer.alloc(INPUT_SIZE);
@@ -54,6 +50,11 @@ function mouse(dx: number, dy: number, data: number, flags: number): Buffer {
   record.writeUInt32LE(flags, 20);
   record.writeBigUInt64LE(BigInt(STAMP), 32);
   return record;
+}
+
+/** An event that does nothing. Windows still counts it as input from us. */
+export function nothing(): Buffer {
+  return mouse(0, 0, 0, 0);
 }
 
 function keyboard(vk: number, scan: number, flags: number): Buffer {
@@ -112,8 +113,8 @@ export function strokes(text: string): Buffer[] {
   const clean = text.replace(/\r\n?/g, '\n');
   for (let i = 0; i < clean.length; i++) {
     const unit = clean.charCodeAt(i);
-    if (unit === 0x0a) out.push(Buffer.concat([key(VK.enter!, true), key(VK.enter!, false)]));
-    else if (unit === 0x09) out.push(Buffer.concat([key(VK.tab!, true), key(VK.tab!, false)]));
+    if (unit === 0x0a) out.push(Buffer.concat([key(VK.enter!, true, SCAN.enter), key(VK.enter!, false, SCAN.enter)]));
+    else if (unit === 0x09) out.push(Buffer.concat([key(VK.tab!, true, SCAN.tab), key(VK.tab!, false, SCAN.tab)]));
     else if (unit < 0x20 || unit === 0x7f) continue;
     else if (unit >= 0xd800 && unit <= 0xdbff && i + 1 < clean.length) {
       // Both halves of an emoji go in one batch, or it arrives broken.

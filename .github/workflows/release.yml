@@ -1,0 +1,32 @@
+# A tag such as v0.1.0 makes a draft of a release. A person looks at it and publishes it.
+name: release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: npm }
+      - run: test "v$(node -p "require('./package.json').version")" = "$GITHUB_REF_NAME"
+      - run: npm ci --no-audit --no-fund
+      - run: npx install-electron
+      - run: npm run check
+      - run: npm test
+      - run: npm run package
+      # Before the demo, which leaves its results in the folder.
+      - run: cd out && 7z a -mx=9 "../OpenDive-${GITHUB_REF_NAME#v}-windows-x64.zip" OpenDive > /dev/null
+      - name: the packaged program does its own demo
+        run: out/OpenDive/OpenDive.exe --bench
+      - name: draft
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          name="OpenDive-${GITHUB_REF_NAME#v}-windows-x64.zip"
+          sha256sum "$name" > "$name.sha256"
+          gh release create "$GITHUB_REF_NAME" "$name" "$name.sha256" --draft --generate-notes --title "OpenDive ${GITHUB_REF_NAME#v}"

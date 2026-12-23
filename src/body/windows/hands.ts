@@ -2,11 +2,13 @@
  * The hands: moves the pointer, presses buttons and keys, reads the screen's
  * elements. Runs in a process of its own (host.ts), next to its guard.
  *
- * Three promises hold for every deed:
+ * Four promises hold for every deed:
  *   1. Before each stroke the guard's flag is read. The person's hand on the
  *      mouse ends a long text after the current few letters.
- *   2. Whatever was pressed is let go, also when a deed ends early.
- *   3. A deed Windows did not carry out is an error, never a silent success.
+ *   2. Before each stroke it is checked who would get it. A window that jumps
+ *      to the front in the middle gets nothing.
+ *   3. Whatever was pressed is let go, also when a deed ends early.
+ *   4. A deed Windows did not carry out is an error, never a silent success.
  */
 
 import { Worker } from 'node:worker_threads';
@@ -14,14 +16,19 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { BodyError, type Button, type Deed, type Element, type Scene, type Spot } from '../../core/types.ts';
 import type { Chord, Signal } from '../../core/watcher.ts';
 import {
-  describeWindow, isOutOfReach, pidOf, processFacts, titleOf, toBox, windowAt, windowInFront, windowsFrontToBack,
+  appOf, classOf, describeWindow, isOutOfReach, isPlaceToWork, openedBy, pidOf, processFacts, shownIn, titleOf, windowAt, windowInFront, windowsFrontToBack,
   type DeskWindow,
 } from './desk.ts';
-import { INPUT_SIZE, VK, button, key, moveTo, strokes, wheel, type PixelRect } from './input.ts';
-import { GetCursorPos, GetSystemMetrics, MapVirtualKeyW, PostThreadMessageW, SendInput, SetForegroundWindow, useRealPixels } from './native.ts';
+import { INPUT_SIZE, VK, button, key, moveTo, nothing, strokes, wheel } from './input.ts';
+import {
+  GetAsyncKeyState, GetCursorPos, GetSystemMetrics, MapVirtualKeyW, PostThreadMessageW, SendInput, SetForegroundWindow, useRealPixels,
+} from './native.ts';
+import { toElement, type RawElement } from './elements.ts';
+import type { Pixel, PixelRect } from './places.ts';
 import type { ReaderCall, ReaderResults } from './reader.ts';
-import { ARM_MESSAGE, GUARD_SILENCE_MS, SHARED, SHARED_BYTES, TALK_MESSAGE, packChord, type GuardData, type GuardNews } from './shared.ts';
-import { ROLES, type RawElement } from './uia.ts';
+import {
+  ARM_MESSAGE, GUARD_SILENCE_MS, SHARED, SHARED_BYTES, TALK_MESSAGE, endsWork, packChord, type GuardData, type GuardNews,
+} from './shared.ts';
 
 /** How visibly the pointer travels. A person can follow 'calm'; 'fast' jumps. */
 export type Pace = 'calm' | 'normal' | 'fast';
@@ -29,15 +36,39 @@ const GLIDE_MS: Record<Pace, number> = { calm: 260, normal: 70, fast: 0 };
 
 const TYPING_BATCH = 8;
 const TYPING_PAUSE_MS = 4;
+
+/** What turns every other key into something else while it is down. */
+const MODIFIERS = [['Ctrl', 0x11], ['Alt', 0x12], ['Shift', 0x10], ['Win', 0x5b], ['Win', 0x5c]] as const;
+/** People hold one of them for a moment. After this long the model should know why nothing happens. */
+const HELD_MS = 5000;
+/** Windows takes no input while it shows a prompt of its own. What could not be let go of is tried again. */
+const LET_GO_AGAIN_MS = 250;
+/** From one window to the next there may be none in front for a moment. */
+const BETWEEN_WINDOWS_MS = 300;
+const SM_SWAPBUTTON = 23;
 const ELEMENT_LIMIT = 220;
 /** With texts the list is all a brain gets, so it may be longer. */
 const TEXTS_LIMIT = 500;
 
+/** The desktop itself and the task bars. They stand on every display and say nothing about where the work is. */
+const DESKTOP = ['Progman', 'WorkerW'];
+/** With the small window for the icons that have no room on it. */
+const TASK_BAR = ['Shell_TrayWnd', 'Shell_SecondaryTrayWnd', 'NotifyIconOverflowWindow', 'TopLevelWindowForOverflowXamlIsland'];
+const SHELL = new Set([...DESKTOP, ...TASK_BAR]);
+/** The first letter typed into the Start menu opens the search, which is a program of its own and gets the rest. */
+const START = new Set(['startmenuexperiencehost.exe', 'searchhost.exe', 'searchapp.exe', 'searchui.exe']);
+
 export interface HandsOptions {
-  talk: Chord | null;
   /** Process numbers of OpenDive itself. Its windows are never a target. */
   ourselves: number[];
   onSignal: (signal: Signal) => void;
+  /** The guard ended, so these hands will not move again. */
+  onEnd?: () => void;
+}
+
+/** A window, and which hidden apps can be seen in it. */
+export interface SeenWindow extends DeskWindow {
+  shows: string[];
 }
 
 const sibling = (name: string): URL => new URL(`./${name}${import.meta.url.endsWith('.ts') ? '.ts' : '.js'}`, import.meta.url);
@@ -52,6 +83,10 @@ export class Hands {
   /** Counts the calls of arm(). Always even; the lowest bit carries on or off. */
   private wish = 0;
   private readonly down = { keys: new Set<number>(), buttons: new Set<Button>() };
+  /** Where a drag began, until its button is up again. */
+  private dragged: Pixel | null = null;
+  private again: ReturnType<typeof setTimeout> | undefined;
+  private closing = false;
 
   display: PixelRect = { left: 0, top: 0, width: 1, height: 1 };
   pace: Pace = 'normal';
@@ -69,7 +104,7 @@ export class Hands {
   }
 
   private startGuard(): Promise<void> {
-    const data: GuardData = { shared: this.shared.buffer as SharedArrayBuffer, talk: this.options.talk };
+    const data: GuardData = { shared: this.shared.buffer as SharedArrayBuffer };
     const guard = new Worker(sibling('guard'), { workerData: data });
     this.guard = guard;
     return new Promise((resolve, reject) => {
@@ -77,12 +112,15 @@ export class Hands {
         if (news.type === 'ready') resolve();
         else if (news.type === 'broken') reject(new BodyError('no-guard', news.why));
         else {
-          if (news.signal.type !== 'talk') this.letGo();
+          if (endsWork(news.signal)) this.letGo();
           this.options.onSignal(news.signal);
         }
       });
       guard.on('error', (error) => reject(error));
-      guard.on('exit', () => reject(new BodyError('no-guard', 'the guard ended')));
+      guard.on('exit', () => {
+        reject(new BodyError('no-guard', 'the guard ended'));
+        if (!this.closing) this.options.onEnd?.();
+      });
     });
   }
 
@@ -107,6 +145,7 @@ export class Hands {
   }
 
   async close(): Promise<void> {
+    this.closing = true;
     this.letGo();
     Atomics.store(this.shared, SHARED.quit, 1);
     this.wake(ARM_MESSAGE, 0);
@@ -125,6 +164,7 @@ export class Hands {
    * long as the person's hands are still moving. A later call replaces this one.
    */
   async arm(on: boolean): Promise<void> {
+    this.letGo();
     this.wish = (this.wish + 2) & 0x3ffffffe;
     const wish = this.wish | (on ? 1 : 0);
     this.wake(ARM_MESSAGE, wish);
@@ -133,13 +173,22 @@ export class Hands {
       if ((this.wish | (on ? 1 : 0)) !== wish) throw new BodyError('paused', 'the start was called off');
       const heard = Atomics.load(this.shared, SHARED.wish) === wish;
       if (heard && (!on || Atomics.load(this.shared, SHARED.armed) === 1)) return;
+      if (heard && Atomics.load(this.shared, SHARED.taken) === 1) throw new BodyError('paused', 'the person took over');
       if (!this.guardIsAwake() || (!heard && Date.now() > deadline)) throw new BodyError('no-guard', 'the guard does not answer');
       await sleep(4);
     }
   }
 
-  setTalk(chord: Chord | null): void {
+  /** Resolves with false when another program already has this shortcut. */
+  async setTalk(chord: Chord | null): Promise<boolean> {
+    Atomics.store(this.shared, SHARED.talk, 0);
     this.wake(TALK_MESSAGE, packChord(chord));
+    const deadline = Date.now() + 1000;
+    while (Atomics.load(this.shared, SHARED.talk) === 0) {
+      if (Date.now() > deadline) throw new BodyError('no-guard', 'the guard does not answer');
+      await sleep(4);
+    }
+    return Atomics.load(this.shared, SHARED.talk) === 1;
   }
 
   private guardIsAwake(): boolean {
@@ -147,7 +196,7 @@ export class Hands {
     return silence < GUARD_SILENCE_MS;
   }
 
-  /** Throws when the hands have to stay still. Called before every single stroke. */
+  /** Throws when the hands have to stay still. Called before everything they send. */
   private check(): void {
     if (Atomics.load(this.shared, SHARED.taken) === 1) throw new BodyError('paused', 'the person took over');
     if (Atomics.load(this.shared, SHARED.armed) === 0 || !this.guardIsAwake()) {
@@ -155,14 +204,32 @@ export class Hands {
     }
   }
 
+  /**
+   * Called before every stroke. While the person holds Ctrl, a line break of
+   * ours would be Ctrl+Enter, which sends a mail. So the hands wait until the
+   * key is up, or until its shortcut turns out to be meant for us.
+   */
+  private async clear(): Promise<void> {
+    const start = performance.now();
+    for (;;) {
+      this.check();
+      const held = MODIFIERS.find(([, vk]) => !this.down.keys.has(vk) && ((GetAsyncKeyState(vk) as number) & 0x8000) !== 0);
+      if (!held) return;
+      if (performance.now() - start > HELD_MS) throw new BodyError('blocked', `the ${held[0]} key is held down, which would turn every key into another one`);
+      await sleep(4);
+    }
+  }
+
   // ───────────── sending input ─────────────
 
-  private send(...records: Buffer[]): void {
+  private accepts(...records: Buffer[]): boolean {
     const all = records.length === 1 ? records[0]! : Buffer.concat(records);
     const count = all.length / INPUT_SIZE;
-    if ((SendInput(count, all, INPUT_SIZE) as number) !== count) {
-      throw new BodyError('blocked', 'Windows did not accept the input');
-    }
+    return (SendInput(count, all, INPUT_SIZE) as number) === count;
+  }
+
+  private send(...records: Buffer[]): void {
+    if (!this.accepts(...records)) throw new BodyError('blocked', 'Windows did not accept the input');
   }
 
   private pressKey(vk: number): void {
@@ -175,26 +242,36 @@ export class Hands {
     this.down.keys.delete(vk);
   }
 
+  /** Where the person has swapped the two buttons, Windows swaps ours as well. So they are swapped here beforehand. */
   private pressButton(which: Button): void {
-    this.down.buttons.add(which);
-    this.send(button(which, true));
+    const swapped = which !== 'middle' && GetSystemMetrics(SM_SWAPBUTTON) !== 0;
+    const real = !swapped ? which : which === 'left' ? 'right' : 'left';
+    this.down.buttons.add(real);
+    this.send(button(real, true));
   }
 
-  private releaseButton(which: Button): void {
-    this.send(button(which, false));
-    this.down.buttons.delete(which);
+  private releaseButtons(): void {
+    for (const real of this.down.buttons) {
+      this.send(button(real, false));
+      this.down.buttons.delete(real);
+    }
+    this.dragged = null;
   }
 
+  /** Lets go of everything at once. A drag goes back to where it began, or the thing would be dropped wherever the pointer just is. */
   letGo(): void {
-    for (const which of this.down.buttons) SendInput(1, button(which, false), INPUT_SIZE);
-    for (const vk of this.down.keys) SendInput(1, key(vk, false, MapVirtualKeyW(vk, 0) as number), INPUT_SIZE);
-    this.down.buttons.clear();
-    this.down.keys.clear();
+    const { keys, buttons } = this.down;
+    const back = this.dragged ? [moveTo(this.dragged.x, this.dragged.y, this.desktop())] : [];
+    for (const real of buttons) if (this.accepts(...back, button(real, false))) buttons.delete(real);
+    for (const vk of keys) if (this.accepts(key(vk, false, MapVirtualKeyW(vk, 0) as number))) keys.delete(vk);
+    if (buttons.size === 0) this.dragged = null;
+    clearTimeout(this.again);
+    if (buttons.size + keys.size > 0) this.again = setTimeout(() => this.letGo(), LET_GO_AGAIN_MS).unref();
   }
 
   // ───────────── places ─────────────
 
-  private toPixel(spot: Spot): { x: number; y: number } {
+  private toPixel(spot: Spot): Pixel {
     const clamp = (value: number, size: number): number => Math.min(size - 1, Math.max(0, Math.floor(value * size)));
     return {
       x: this.display.left + clamp(spot.x, this.display.width),
@@ -209,13 +286,13 @@ export class Hands {
     };
   }
 
-  private pointer(): { x: number; y: number } {
+  private pointer(): Pixel {
     const at = Buffer.alloc(8);
     GetCursorPos(at);
     return { x: at.readInt32LE(0), y: at.readInt32LE(4) };
   }
 
-  private async travel(to: { x: number; y: number }): Promise<void> {
+  private async travel(to: Pixel): Promise<void> {
     const desktop = this.desktop();
     const from = this.pointer();
     const time = GLIDE_MS[this.pace];
@@ -241,18 +318,50 @@ export class Hands {
     throw new BodyError('blocked', 'the pointer did not arrive; Windows may be showing a protected prompt');
   }
 
-  /** Refuses places that are not ours to touch, and windows our input cannot reach. */
-  private inspect(at: { x: number; y: number }): void {
+  /** Refuses places that are not ours to touch, and windows our input cannot reach. Gives the window that is there. */
+  private inspect(at: Pixel): number {
     const window = windowAt(at.x, at.y);
     if (window) this.inspectWindow(window);
+    return window;
+  }
+
+  /** The last look before a button goes down: something else may have come to that place while the pointer was on its way. */
+  private inspectAgain(at: Pixel, before: number): void {
+    if (this.inspect(at) !== before) throw new BodyError('blocked', 'another window came to that place just now');
   }
 
   private inspectWindow(window: number): void {
     const pid = pidOf(window);
-    const { app } = processFacts(pid);
+    const app = appOf(window);
     if (this.options.ourselves.includes(pid)) throw new BodyError('ourselves', 'that is a window of OpenDive');
     if (this.hidden.has(app)) throw new BodyError('covered', `${app} is on the hidden list`);
     if (isOutOfReach(pid)) throw new BodyError('elevated', `"${titleOf(window)}" runs as administrator, so Windows ignores our input`);
+  }
+
+  /** Where the wheel turns when nobody said where: under the pointer if that is over the window in front, or else in the middle of that window. */
+  private overFront(): Pixel {
+    const pointer = this.pointer();
+    const front = this.frontWindow();
+    const under = windowAt(pointer.x, pointer.y);
+    if (!front || SHELL.has(front.className) || (under && openedBy(under) === openedBy(front.handle))) return pointer;
+    return { x: Math.round((front.left + front.right) / 2), y: Math.round((front.top + front.bottom) / 2) };
+  }
+
+  /** The window that gets the keys, or 0 when none is in front. */
+  private async keyboardWindow(): Promise<number> {
+    const start = performance.now();
+    while (!windowInFront() && performance.now() - start < BETWEEN_WINDOWS_MS) await sleep(10);
+    const window = windowInFront();
+    if (window) this.inspectWindow(window);
+    return window;
+  }
+
+  /** Keys go to whatever is in front. A window that jumped there in the middle of it must not get the rest. */
+  private stillInFront(window: number): void {
+    const now = windowInFront();
+    if (now !== window && !(START.has(appOf(window)) && START.has(appOf(now)))) {
+      throw new BodyError('blocked', 'another window came to the front in the middle of it, so the rest was not sent');
+    }
   }
 
   // ───────────── deeds ─────────────
@@ -260,7 +369,12 @@ export class Hands {
   async act(deed: Deed): Promise<void> {
     try {
       this.check();
+      this.letGo();
       await this.perform(deed);
+    } catch (error) {
+      // The flag of the guard is faster than its message. What the person did should be known before what came of it.
+      if (error instanceof BodyError && error.code === 'paused') await sleep(20);
+      throw error;
     } finally {
       this.letGo();
     }
@@ -274,16 +388,17 @@ export class Hands {
 
       case 'click': {
         const at = this.toPixel(deed.at);
-        this.inspect(at);
+        const window = this.inspect(at);
         const mods = deed.mods.map(keyCode);
         await this.travel(at);
         await sleep(12);
-        for (const vk of mods) { this.check(); this.pressKey(vk); }
+        for (const vk of mods) { await this.clear(); this.pressKey(vk); }
         for (let i = 0; i < deed.count; i++) {
-          this.check();
+          await this.clear();
+          this.inspectAgain(at, window);
           this.pressButton(deed.button);
           await sleep(16);
-          this.releaseButton(deed.button);
+          this.releaseButtons();
           if (i + 1 < deed.count) await sleep(50);
         }
         for (const vk of mods.reverse()) this.releaseKey(vk);
@@ -293,10 +408,12 @@ export class Hands {
       case 'drag': {
         const from = this.toPixel(deed.from);
         const to = this.toPixel(deed.to);
-        this.inspect(from);
+        const window = this.inspect(from);
         this.inspect(to);
         await this.travel(from);
-        this.check();
+        await this.clear();
+        this.inspectAgain(from, window);
+        this.dragged = from;
         this.pressButton('left');
         await sleep(60);
         const desktop = this.desktop();
@@ -306,20 +423,22 @@ export class Hands {
           await sleep(14);
         }
         await sleep(60);
-        this.releaseButton('left');
+        // Ctrl would copy what should be moved.
+        await this.clear();
+        this.inspect(to);
+        this.releaseButtons();
         return;
       }
 
       case 'scroll': {
-        if (deed.at) {
-          const at = this.toPixel(deed.at);
-          this.inspect(at);
-          await this.travel(at);
-        }
+        const at = deed.at ? this.toPixel(deed.at) : this.overFront();
+        const window = this.inspect(at);
+        await this.travel(at);
         const horizontal = deed.direction === 'left' || deed.direction === 'right';
         const sign = deed.direction === 'up' || deed.direction === 'right' ? 1 : -1;
         for (let i = 0; i < deed.notches; i++) {
-          this.check();
+          await this.clear();
+          this.inspectAgain(at, window);
           this.send(wheel(sign, horizontal));
           await sleep(12);
         }
@@ -327,20 +446,25 @@ export class Hands {
       }
 
       case 'type': {
-        this.inspectWindow(windowInFront());
-        const all = strokes(deed.text);
-        for (let i = 0; i < all.length; i += TYPING_BATCH) {
-          this.check();
-          this.send(...all.slice(i, i + TYPING_BATCH));
-          await sleep(TYPING_PAUSE_MS);
+        const window = await this.keyboardWindow();
+        if (!window) throw new BodyError('blocked', 'no window is in front, so nobody would get the text');
+        // An Enter can close the window, so what follows it comes in a batch of its own.
+        for (const line of deed.text.replace(/\r\n?/g, '\n').split(/(?<=\n)/)) {
+          const all = strokes(line);
+          for (let i = 0; i < all.length; i += TYPING_BATCH) {
+            await this.clear();
+            this.stillInFront(window);
+            this.send(...all.slice(i, i + TYPING_BATCH));
+            await sleep(TYPING_PAUSE_MS);
+          }
         }
         return;
       }
 
       case 'press': {
         const codes = deed.keys.map(keyCode);
-        this.inspectWindow(windowInFront());
-        for (const vk of codes) { this.check(); this.pressKey(vk); await sleep(6); }
+        const window = await this.keyboardWindow();
+        for (const vk of codes) { await this.clear(); this.stillInFront(window); this.pressKey(vk); await sleep(6); }
         await sleep(12);
         for (const vk of codes.reverse()) { this.releaseKey(vk); await sleep(4); }
         return;
@@ -363,81 +487,113 @@ export class Hands {
     return Promise.race([result.catch(() => null), late]);
   }
 
-  private toElement(raw: RawElement, id: number): Element {
-    return {
-      id,
-      role: ROLES[raw.type] ?? 'custom',
-      name: raw.name.trim().slice(0, 500),
-      box: toBox(raw, this.display),
-      ...(raw.value ? { value: raw.value.slice(0, 2000) } : {}),
-      ...(raw.beforeCaret !== undefined ? { beforeCaret: raw.beforeCaret } : {}),
-      enabled: raw.enabled,
-      focused: raw.focused,
-      secret: raw.secret,
-    };
-  }
-
   private frontWindow(): DeskWindow | null {
     const window = windowInFront();
     return window ? describeWindow(window) : null;
   }
 
+  /** Neither of a hidden app nor of ours. */
+  private maySee({ pid }: RawElement): boolean {
+    return !this.hidden.has(processFacts(pid).app) && !this.options.ourselves.includes(pid);
+  }
+
+  /** Whether a hidden app can be seen in this window, large or small. Then nothing is told of what is in it. */
+  private isSecret(window: Pick<DeskWindow, 'app' | 'className'>): boolean {
+    return shownIn(this.hidden, window).length > 0;
+  }
+
   async front(budgetMs = 250): Promise<Scene> {
     const front = this.frontWindow();
-    const focus = front && !this.hidden.has(front.app) ? await this.ask({ call: 'focused' }, budgetMs) : null;
+    const secret = !front || this.isSecret(front);
+    const found = secret ? null : await this.ask({ call: 'focused' }, budgetMs);
+    // A web page inside an app belongs to another program than the app. So what counts is that no other window came to the front meanwhile.
+    const focus = found && windowInFront() === front!.handle && this.maySee(found) ? toElement(found, 0, this.display) : null;
     return {
       app: front?.app ?? '',
-      title: front && !this.hidden.has(front.app) ? front.title : '',
+      title: secret ? '' : front.title,
+      ...(front ? { window: front.handle } : {}),
       elevated: front ? isOutOfReach(front.pid) : false,
-      focus: focus && focus.pid === front?.pid ? this.toElement(focus, 0) : null,
+      focus,
       elements: [],
       complete: false,
     };
   }
 
-  async read(budgetMs: number, withTexts = false): Promise<Scene> {
+  async read(budgetMs: number, withTexts = false, near: Spot | null = null): Promise<Scene> {
     const started = performance.now();
     const scene = await this.front(Math.min(250, budgetMs));
     const front = this.frontWindow();
-    if (!front || this.hidden.has(front.app)) return scene;
+    if (!front || this.isSecret(front)) return scene;
 
     // Menus and drop-down lists are windows of their own, in front of the main one.
     const windows: number[] = [];
     for (const window of windowsFrontToBack()) {
       if (window.handle === front.handle) { windows.push(window.handle); break; }
-      if (window.pid === front.pid) windows.push(window.handle);
+      if (window.pid === front.pid || (openedBy(window.handle) === front.handle && !this.hidden.has(window.app))) windows.push(window.handle);
     }
-    const left = Math.max(30, budgetMs - (performance.now() - started));
-    const found = await this.ask({ call: 'elements', windows, limit: withTexts ? TEXTS_LIMIT : ELEMENT_LIMIT, withTexts }, left);
-    if (!found) return scene;
-    scene.elements = found.list
+    // One after the other, so that a slow window does not take the menu in front of it along.
+    const list: RawElement[] = [];
+    scene.complete = true;
+    for (const window of windows) {
+      const left = Math.max(30, budgetMs - (performance.now() - started));
+      const limit = (withTexts ? TEXTS_LIMIT : ELEMENT_LIMIT) - list.length;
+      const found = limit <= 0 ? null : await this.ask({ call: 'elements', window, limit, withTexts, near: near && this.toPixel(near) }, left);
+      list.push(...(found?.list ?? []));
+      scene.complete &&= found?.complete ?? false;
+    }
+    scene.elements = list
       .filter((raw) => raw.right > raw.left && raw.bottom > raw.top)
-      .map((raw, i) => this.toElement(raw, i + 1))
+      .map((raw, i) => toElement(raw, i + 1, this.display))
       .filter(({ box }) => box.x + box.w / 2 > 0 && box.x + box.w / 2 < 1 && box.y + box.h / 2 > 0 && box.y + box.h / 2 < 1);
-    scene.complete = found.complete;
     return scene;
   }
 
   async under(spot: Spot): Promise<Element | null> {
     const at = this.toPixel(spot);
     const window = windowAt(at.x, at.y);
-    if (window && this.hidden.has(processFacts(pidOf(window)).app)) return null;
+    if (window && this.isSecret({ app: appOf(window), className: classOf(window) })) return null;
     const raw = await this.ask({ call: 'under', ...at }, 300);
-    return raw ? this.toElement(raw, 0) : null;
+    return raw && this.maySee(raw) ? toElement(raw, 0, this.display) : null;
   }
 
-  /** Windows from front to back, for painting hidden apps over. */
-  windows(): DeskWindow[] {
-    return windowsFrontToBack();
+  /** Windows from front to back, for painting hidden apps over. Ours are left out: the capture does not show them. */
+  windows(): SeenWindow[] {
+    return windowsFrontToBack()
+      .filter(({ pid }) => !this.options.ourselves.includes(pid))
+      .map((window) => ({ ...window, shows: shownIn(this.hidden, window) }));
   }
 
-  /** Which program is in front, to give it the focus back later. */
+  /** Where the window in front is, in real pixels. Null when only the desktop is there. */
+  place(): PixelRect & { right: number; bottom: number } | null {
+    const front = this.frontWindow();
+    if (!front || SHELL.has(front.className) || this.options.ourselves.includes(front.pid)) return null;
+    const { left, top, right, bottom } = front;
+    return { left, top, right, bottom, width: right - left, height: bottom - top };
+  }
+
+  /**
+   * The window that gets the keyboard back later. A click on the icon in the
+   * task bar has put the task bar or OpenDive itself in front, and then it is
+   * the one behind them.
+   */
   frontHandle(): number {
-    return windowInFront();
+    const isPassing = ({ pid, className }: DeskWindow): boolean => this.options.ourselves.includes(pid) || TASK_BAR.includes(className);
+    const front = this.frontWindow();
+    if (front && !isPassing(front)) return front.handle;
+    return windowsFrontToBack().find((window) => !isPassing(window) && (DESKTOP.includes(window.className) || isPlaceToWork(window.handle)))?.handle ?? 0;
   }
 
-  bringForward(window: number): boolean {
-    return SetForegroundWindow(window) !== 0;
+  /**
+   * Windows lets a program choose the window in front only when it was the last
+   * one to have input. An event that does nothing is enough for that.
+   */
+  async bringForward(window: number): Promise<boolean> {
+    for (let attempt = 0; attempt < 5 && windowInFront() !== window; attempt++) {
+      this.send(nothing());
+      SetForegroundWindow(window);
+      await sleep(15);
+    }
+    return windowInFront() === window;
   }
 }
 

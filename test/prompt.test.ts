@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { buildTurn, quote, stepLine, systemText, type Entry, type TurnInput } from '../src/core/prompt.ts';
+import { buildTurn, missingIn, quote, stepLine, systemText, type Entry, type TurnInput } from '../src/core/prompt.ts';
 import { ScriptReader } from '../src/core/script.ts';
 import type { Proof, Scene, Step } from '../src/core/types.ts';
 import { element } from './support/fakes.ts';
@@ -62,6 +62,35 @@ test('long work keeps its beginning, its end and everything the person said', ()
   assert.match(text, /\(26 more steps\)\nperson: "and in blue"\nnote "total 7"\n\(24 more steps\)/);
   assert.match(text, /press f159 /);
   assert.doesNotMatch(text, /press f20 /);
+});
+
+test('what had no effect is put as a question at the end, until something has one', () => {
+  const tried = (keys: string[], level: Proof['level']): Entry => ({ kind: 'step', step: { do: 'press', keys, careful: false }, proof: { level, detail: 'x' }, tries: 1 });
+  const asked = (...entries: Entry[]): string => buildTurn(input({ entries })).text.split('\n\n').at(-1)!;
+  const vain = [tried(['f1'], 'nothing'), tried(['f2'], 'shown'), tried(['f3'], 'nothing'), tried(['f3'], 'nothing'), tried(['ctrl', 'c'], 'nothing'), tried(['f4'], 'failed')];
+  assert.equal(asked(...vain, { kind: 'said', text: 'Hm' }), 'press f3; press f4: no effect. What else can fulfil the request?\nNext steps:');
+  assert.equal(asked(...vain, tried(['f5'], 'reacted')), 'Next steps:');
+  assert.equal(asked(), 'Next steps:');
+});
+
+test('a line that is written again and again is told once, with its number', () => {
+  const tried = (tries: number, level: Proof['level'] = 'nothing'): Entry => ({ kind: 'step', step: { do: 'press', keys: ['f3'], careful: false }, proof: { level, detail: 'x' }, tries });
+  const broken = (tries: number): Entry => ({ kind: 'trouble', line: '"right the file"', text: '"right the file" was not carried out: where?', tries });
+  const past = (...entries: Entry[]): string => buildTurn(input({ entries })).text.split('SO FAR\n')[1]!.split('\n\nSCREEN')[0]!;
+  assert.equal(past(tried(1), tried(2)), 'press f3  => nothing: x. (twice now)');
+  assert.equal(past(tried(1), tried(2), tried(3)), 'press f3  => nothing: x. This was the third try without effect: find another way.');
+  assert.equal(past(broken(1), broken(2), broken(3), broken(4)), '("right the file" was not carried out: where?) This was the fourth try without effect: find another way.');
+  assert.equal(past(tried(1), step(1), tried(2)).split('\n').length, 3, 'only when they follow each other');
+  const [closing] = buildTurn(input({ entries: [step(1), broken(1), broken(2)] })).text.split('\n\n').slice(-1);
+  assert.equal(closing, '"right the file": no effect. What else can fulfil the request?\nNext steps:');
+});
+
+test('what a check found missing is read out of any form of a no', () => {
+  for (const [answer, missing] of [
+    ['yes "Saved as Groceries"', null], ['Yes.', null], ['It is hard to say.', null], ['', null], ['Nothing is missing', null],
+    ['no "the old name is still there"', 'the old name is still there'], ['**No**: “still there”.', 'still there'], ['no', 'the screen does not show it'],
+    ['no "\"Trip plan\" is still there"', '"Trip plan" is still there'], ['No\nThe name is old.', 'The name is old.'],
+  ] as const) assert.equal(missingIn(answer), missing, answer);
 });
 
 test('every example in the instructions is a line the reader understands', () => {

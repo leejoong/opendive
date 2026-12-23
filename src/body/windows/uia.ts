@@ -1,6 +1,7 @@
 /**
  * Reads what programs tell screen readers: names, kinds and places of buttons
- * and fields, and the text in front of the caret. This is UI Automation, a COM
+ * and fields, how switches and lists stand, and the text in front of the caret.
+ * This is UI Automation, a COM
  * interface, called here through its function tables.
  *
  * All wanted properties are fetched in one go with a cache request. Asking for
@@ -10,7 +11,10 @@
  */
 
 import koffi, { type TypeObject } from 'koffi';
+import type { PixelBox } from '../../core/masks.ts';
+import { CAN_SCROLL, TEXT, USEFUL, type RawElement } from './elements.ts';
 import { POINT } from './native.ts';
+import { choose, type Pixel } from './places.ts';
 
 const ole32 = koffi.load('ole32.dll');
 const oleaut32 = koffi.load('oleaut32.dll');
@@ -19,6 +23,7 @@ const CoInitializeEx = ole32.func('CoInitializeEx', 'int32', ['void *', 'uint32'
 const CoCreateInstance = ole32.func('CoCreateInstance', 'int32', ['void *', 'void *', 'uint32', 'void *', 'void *']);
 const SysStringLen = oleaut32.func('SysStringLen', 'uint32', ['void *']);
 const SysFreeString = oleaut32.func('SysFreeString', 'void', ['void *']);
+const VariantClear = oleaut32.func('VariantClear', 'int32', ['void *']);
 
 const VARIANT = koffi.struct('OD_VARIANT', {
   vt: 'uint16', r1: 'uint16', r2: 'uint16', r3: 'uint16', a: 'int64', b: 'int64',
@@ -32,6 +37,7 @@ const shape = {
   out: koffi.proto('OD_out', 'int32', ['void *', 'void *']),
   int: koffi.proto('OD_int', 'int32', ['void *', 'int32']),
   intOut: koffi.proto('OD_int_out', 'int32', ['void *', 'int32', 'void *']),
+  intIntOut: koffi.proto('OD_int_int_out', 'int32', ['void *', 'int32', 'int32', 'void *']),
   pointerOut: koffi.proto('OD_pointer_out', 'int32', ['void *', 'void *', 'void *']),
   pointerPointerOut: koffi.proto('OD_pointer_pointer_out', 'int32', ['void *', 'void *', 'void *', 'void *']),
   handleCacheOut: koffi.proto('OD_handle_cache_out', 'int32', ['void *', 'intptr', 'void *', 'void *']),
@@ -102,52 +108,27 @@ const AUTOMATION = {
   putAutoSetFocus: 59, putConnectionTimeout: 61, putTransactionTimeout: 63,
 };
 const ELEMENT = {
-  findAll: 8, cachedPropertyValue: 12, patternAs: 14,
+  findAll: 8, cachedPropertyValueEx: 13, patternAs: 14,
   controlType: 53, name: 55, focused: 58, focusable: 59, enabled: 60, automationId: 61, className: 62,
   password: 67, offscreen: 70, rectangle: 75, processId: 52,
 };
 const PROPERTY = {
   rectangle: 30001, processId: 30002, controlType: 30003, name: 30005, focused: 30008, focusable: 30009,
   enabled: 30010, automationId: 30011, className: 30012, password: 30019, offscreen: 30022, value: 30045,
+  position: 30047, scrolled: 30055, scrolls: 30058, unfolded: 30070, selected: 30079, toggled: 30086,
 };
 const PATTERN = { value: 10002, text: 10014 };
 const TREE_DESCENDANTS = 4;
+const VT_I4 = 3;
+const VT_R8 = 5;
 const VT_BSTR = 8;
 const VT_BOOL = 11;
 
-export const ROLES: Readonly<Record<number, string>> = {
-  50000: 'button', 50001: 'calendar', 50002: 'check box', 50003: 'combo box', 50004: 'edit', 50005: 'link',
-  50006: 'image', 50007: 'list item', 50008: 'list', 50009: 'menu', 50010: 'menu bar', 50011: 'menu item',
-  50012: 'progress bar', 50013: 'radio button', 50014: 'scroll bar', 50015: 'slider', 50016: 'spinner',
-  50017: 'status bar', 50018: 'tabs', 50019: 'tab', 50020: 'text', 50021: 'tool bar', 50022: 'tooltip',
-  50023: 'tree', 50024: 'tree item', 50025: 'custom', 50026: 'group', 50027: 'thumb', 50028: 'grid',
-  50029: 'row', 50030: 'document', 50031: 'split button', 50032: 'window', 50033: 'pane', 50034: 'header',
-  50035: 'column header', 50036: 'table', 50037: 'title bar', 50038: 'separator',
-};
-
-/** Kinds a person would click or type into. The rest is scenery. */
-const USEFUL = new Set([50000, 50002, 50003, 50004, 50005, 50007, 50011, 50013, 50015, 50016, 50019, 50024, 50029, 50030, 50031, 50035]);
-
-const TEXT = 50020;
-
-export interface RawElement {
-  type: number;
-  name: string;
-  /** Physical pixels. */
-  left: number;
-  top: number;
-  right: number;
-  bottom: number;
-  value: string;
-  enabled: boolean;
-  focused: boolean;
-  focusable: boolean;
-  secret: boolean;
-  offscreen: boolean;
-  pid: number;
-  className: string;
-  /** Up to 400 characters right in front of the caret, for the focused element only. */
-  beforeCaret?: string;
+function placeOf(element: Pointer): PixelBox {
+  scratch.fill(0);
+  invoke(element, ELEMENT.rectangle, shape.out, scratch);
+  const [left, top, right, bottom] = [0, 4, 8, 12].map((at) => scratch.readInt32LE(at)) as [number, number, number, number];
+  return { left, top, right, bottom };
 }
 
 export class Automation {
@@ -169,7 +150,7 @@ export class Automation {
     // Reading must never move the focus, and a frozen program must not freeze us.
     invoke(uia, AUTOMATION.putAutoSetFocus, shape.int, 0);
     invoke(uia, AUTOMATION.putConnectionTimeout, shape.int, 500);
-    invoke(uia, AUTOMATION.putTransactionTimeout, shape.int, 1500);
+    invoke(uia, AUTOMATION.putTransactionTimeout, shape.int, 3000);
 
     const cache = fetchObject((out) => invoke(uia, AUTOMATION.createCacheRequest, shape.out, out));
     if (!cache) throw new Error('UI Automation did not give a cache request');
@@ -187,30 +168,36 @@ export class Automation {
     this.walker = fetchObject((out) => invoke(uia, AUTOMATION.controlViewWalker, shape.out, out));
   }
 
-  /** Everything clickable in a window that is on the screen, in the order the program lists it. With texts, also what can only be read. */
-  elements(window: number, limit: number, withTexts: boolean): { list: RawElement[]; complete: boolean } {
+  /**
+   * Everything clickable in a window that is on the screen, in the order the
+   * program lists it. With texts, also what can only be read. With a spot, only
+   * what is far away from it can be missing.
+   */
+  elements(window: number, limit: number, withTexts: boolean, near: Pixel | null): { list: RawElement[]; complete: boolean } {
     const root = fetchObject((out) => invoke(this.uia, AUTOMATION.elementFromHandle, shape.handleCacheOut, window, this.cache, out));
     if (!root) return { list: [], complete: false };
     try {
       const found = fetchObject((out) => invoke(root, ELEMENT.findAll, shape.find, TREE_DESCENDANTS, this.onScreen, this.cache, out));
       if (!found) return { list: [], complete: false };
       try {
-        const count = fetchInt(found, 3);
-        const list: RawElement[] = [];
-        let complete = true;
-        for (let i = 0; i < count; i++) {
+        const useful: Array<{ element: Pointer } & PixelBox> = [];
+        for (let i = 0, count = fetchInt(found, 3); i < count; i++) {
           const element = fetchObject((out) => invoke(found, 4, shape.intOut, i, out));
           if (!element) continue;
-          try {
-            const type = fetchInt(element, ELEMENT.controlType);
-            if (!USEFUL.has(type) && !(withTexts && type === TEXT)) continue;
-            if (list.length >= limit) { complete = false; break; }
-            list.push(this.describe(element));
-          } finally {
-            release(element);
-          }
+          const type = fetchInt(element, ELEMENT.controlType);
+          // Of what holds other things, only the lists that go on count: the model has to know that there is more.
+          const counts = USEFUL.has(type) || (withTexts && type === TEXT) || (CAN_SCROLL.has(type) && this.property(element, PROPERTY.scrolls) === 1);
+          if (counts) useful.push({ element, ...placeOf(element) });
+          else release(element);
         }
-        return { list, complete };
+        try {
+          return {
+            list: choose(useful, limit, near).map((i) => this.describe(useful[i]!.element)),
+            complete: near !== null || useful.length <= limit,
+          };
+        } finally {
+          for (const { element } of useful) release(element);
+        }
       } finally {
         release(found);
       }
@@ -256,15 +243,12 @@ export class Automation {
   }
 
   private describe(element: Pointer): RawElement {
-    scratch.fill(0);
-    invoke(element, ELEMENT.rectangle, shape.out, scratch);
-    const [left, top, right, bottom] = [0, 4, 8, 12].map((at) => scratch.readInt32LE(at)) as [number, number, number, number];
     const secret = fetchInt(element, ELEMENT.password) !== 0;
     return {
       type: fetchInt(element, ELEMENT.controlType),
       name: fetchText(element, ELEMENT.name),
-      left, top, right, bottom,
-      value: secret ? '' : this.valueOf(element),
+      ...placeOf(element),
+      value: secret ? '' : String(this.property(element, PROPERTY.value) ?? ''),
       enabled: fetchInt(element, ELEMENT.enabled) !== 0,
       focused: fetchInt(element, ELEMENT.focused) !== 0,
       focusable: fetchInt(element, ELEMENT.focusable) !== 0,
@@ -272,14 +256,31 @@ export class Automation {
       offscreen: fetchInt(element, ELEMENT.offscreen) !== 0,
       pid: fetchInt(element, ELEMENT.processId),
       className: fetchText(element, ELEMENT.className),
+      toggled: this.numberOf(element, PROPERTY.toggled),
+      selected: this.numberOf(element, PROPERTY.selected),
+      unfolded: this.numberOf(element, PROPERTY.unfolded),
+      position: this.numberOf(element, PROPERTY.position),
+      scrolled: this.property(element, PROPERTY.scrolls) === 1 ? this.numberOf(element, PROPERTY.scrolled) : null,
     };
   }
 
-  private valueOf(element: Pointer): string {
+  private numberOf(element: Pointer, property: number): number | null {
+    const value = this.property(element, property);
+    return typeof value === 'number' ? value : null;
+  }
+
+  /** Null when the element has no such property. Left to itself, Windows would give a default that looks like an answer. */
+  private property(element: Pointer, property: number): number | string | null {
+    const IGNORE_DEFAULT = 1;
     const variant = Buffer.alloc(24);
-    if (!ok(invoke(element, ELEMENT.cachedPropertyValue, shape.intOut, PROPERTY.value, variant))) return '';
-    if (variant.readUInt16LE(0) !== VT_BSTR) return '';
-    return takeBstr(variant.readBigUInt64LE(8));
+    if (!ok(invoke(element, ELEMENT.cachedPropertyValueEx, shape.intIntOut, property, IGNORE_DEFAULT, variant))) return null;
+    switch (variant.readUInt16LE(0)) {
+      case VT_I4: return variant.readInt32LE(8);
+      case VT_R8: return variant.readDoubleLE(8);
+      case VT_BOOL: return variant.readInt16LE(8) === 0 ? 0 : 1;
+      case VT_BSTR: return takeBstr(variant.readBigUInt64LE(8));
+      default: VariantClear(variant); return null;
+    }
   }
 
   /**

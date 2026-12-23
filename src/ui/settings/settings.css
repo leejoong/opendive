@@ -1,0 +1,45 @@
+main { display: grid; gap: 72px; max-width: 600px; margin: 0 auto; padding: 56px 40px 96px; }
+
+/* Names on the left, what can be changed on the right. */
+section { display: grid; grid-template-columns: 116px 1fr; gap: 20px 24px; align-items: baseline; }
+h2 { grid-column: 1 / -1; margin-bottom: 8px; font-size: 21px; font-weight: 600; letter-spacing: -.01em; }
+section > label, section > .name { color: var(--soft); }
+section > .whole { grid-column: 1 / -1; }
+section > .under { grid-column: 2; }
+.soft { color: var(--soft); font-size: 14px; }
+
+input:not([type]), input[type="password"], select {
+  width: 100%;
+  padding: 3px 0 7px;
+  border: 0;
+  border-bottom: 1px solid var(--hair);
+  border-radius: 0;
+  outline: 0;
+  background: none;
+  text-overflow: ellipsis;
+}
+input:not([type]):focus, input[type="password"]:focus, select:focus { border-color: var(--ink); }
+input::placeholder { color: var(--soft); opacity: 1; }
+select option, select optgroup { background: var(--paper); color: var(--ink); }
+input[type="checkbox"] { width: 17px; height: 17px; margin: 0; accent-color: var(--ink); vertical-align: -3px; }
+
+.hint { margin-top: 8px; color: var(--soft); font-size: 14px; }
+.hint:empty { display: none; }
+.quiet { padding: 0; border: 0; color: var(--ink); font-size: 14px; text-decoration: underline; text-underline-offset: 3px; }
+.quiet:hover { background: none; text-decoration-thickness: 2px; }
+
+.choices { display: flex; flex-wrap: wrap; gap: 8px; }
+.choices button { padding: 5px 13px; font-size: 14px; }
+.choices button[aria-pressed="true"] { border-color: var(--ink); background: var(--ink); color: var(--paper); }
+
+.end { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 12px; margin-top: 4px; }
+.end .soft { flex: 1 1 200px; }
+.keys { min-width: 190px; text-align: left; }
+.keys.waiting { border-color: var(--ink); color: var(--soft); }
+
+@media (max-width: 480px) {
+  main { padding: 40px 24px 72px; }
+  section { grid-template-columns: 1fr; gap: 6px; }
+  section > .under { grid-column: 1; }
+  section > * + label, section > * + .name { margin-top: 14px; }
+}

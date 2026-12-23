@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { chord, keyName } from '../src/core/keys.ts';
-import { ScriptReader, type Line, type ReaderOptions } from '../src/core/script.ts';
+import { isChatter, ScriptReader, type Line, type ReaderOptions } from '../src/core/script.ts';
 import type { Step } from '../src/core/types.ts';
 
 const OPTIONS: ReaderOptions = { measure: 'pixels', width: 1000, height: 500 };
@@ -90,6 +90,21 @@ describe('small sloppiness is forgiven', () => {
     ['click [500, 250]', 'click 500,250'],
     ['click 0.5,0.5', 'click 500,250'],
     ['drag from #4 to #5', 'drag #4 -> #5'],
+    ['drag #4 onto #5', 'drag #4 -> #5'],
+    ['drag #4 "photo" 100,20 to #5 "album" 600,40', 'drag #4 -> #5 "photo to album"'],
+    ['drag #4 "photo" -> 500,250', 'drag #4 -> 500,250 "photo"'],
+    ['right click #4 "File"', 'right #4 "File"'],
+    ['Right-click #4', 'right #4'],
+    ['right_click(#4, "File")', 'right #4 "File"'],
+    ['double click #4', 'double #4'],
+    ['left click #4', 'click #4'],
+    ['ctrl+left click #4', 'ctrl+click #4'],
+    ['click on #4 "File"', 'click #4 "File"'],
+    ['click at 500, 250', 'click 500,250'],
+    ['press #4 "File"', 'click #4 "File"'],
+    ['click #4 "File" 512,300', 'click #4 "File"'],
+    ['click #4 "File" (the one in "More")', 'click #4 "File"'],
+    ['click #4 "Open "a.txt" now"', 'click #4 "Open \\"a.txt"'],
     ['drag 10,10 500,250', 'drag 10,10 -> 500,250'],
     ['scroll down 5 at #4', 'scroll #4 down 5'],
     ['scroll down 300', 'scroll down 3'],
@@ -115,7 +130,46 @@ describe('small sloppiness is forgiven', () => {
   for (const [sloppy, clean] of same) test(JSON.stringify(sloppy), () => assert.deepEqual(steps(sloppy), steps(clean)));
 });
 
+test('marks that a model or a server leaves around the answer are no part of it', () => {
+  assert.deepEqual(steps('<answer>click #4 "File"\nlook</answer>'), [click({ label: 'File' }), { do: 'look' }]);
+  assert.deepEqual(steps('<|START_TEXT|>look\ndone "Saved"<|im_end|>'), [{ do: 'look' }, { do: 'done', text: 'Saved' }]);
+  assert.deepEqual(steps('<|open|>response<|sep|>look\ndone "Saved"<|close|>response<|sep|><|end_of_msg|>'), [{ do: 'look' }, { do: 'done', text: 'Saved' }]);
+  assert.deepEqual(steps('<|im_start|>\ntype "a"</s>\n<turn|>'), [{ do: 'type', text: 'a', careful: false }]);
+  // But they can be what somebody wants to have typed.
+  assert.deepEqual(steps('type "<s>old</s>"\nlook'), [{ do: 'type', text: '<s>old</s>', careful: false }, { do: 'look' }]);
+  assert.deepEqual(steps('type "<s>old</s>\n<answer>42</answer>\nend"'), [{ do: 'type', text: '<s>old</s>\n<answer>42</answer>\nend', careful: false }]);
+});
+
+test('chatter is neither a step nor an attempt at one', () => {
+  for (const line of ['I will open the file menu first.', 'Sure!', 'The user wants to save']) assert.equal(isChatter(line), true, line);
+  for (const line of ['click #4 "File"', 'click the button', '```', '', '1. look', 'type "a', 'say Opening the menu', '{"action": "click"}', '<tool_call>', 'Action: click #4']) {
+    assert.equal(isChatter(line), false, line);
+  }
+});
+
+test('what was written since the last whole line can be asked for', () => {
+  const reader = new ScriptReader(OPTIONS);
+  reader.push('look\ncli');
+  assert.equal(reader.unfinished, 'cli');
+  reader.push('ck #4\n');
+  assert.equal(reader.unfinished, '');
+  reader.push('type "Dear Ms Kim,\nthank you');
+  assert.equal(reader.unfinished, 'type "Dear Ms Kim,\nthank you');
+});
+
+test('a name can stand for the thing itself', () => {
+  const named = (name: string) => ({ by: 'name', name }) as const;
+  assert.deepEqual(steps('click "Save"'), [click({ at: named('Save'), label: 'Save' })]);
+  assert.deepEqual(steps('double "report (2).txt" !'), [click({ at: named('report (2).txt'), label: 'report (2).txt', count: 2, careful: true })]);
+  assert.deepEqual(steps('drag "photo" -> "Album"'), [{ do: 'drag', from: named('photo'), to: named('Album'), label: 'photo to Album', careful: false }]);
+  assert.deepEqual(steps('scroll "Mails" down 5'), [{ do: 'scroll', at: named('Mails'), direction: 'down', notches: 5, careful: false }]);
+  assert.deepEqual(steps('point "Help"'), [{ do: 'point', at: named('Help'), text: 'Help' }]);
+});
+
 describe('what stays unclear is reported, not guessed', () => {
+  test('a drag with more places than two', () => {
+    assert.match(problem('drag #1 "Volume" 574,199 left until #2 "100" changes to "30"').problem, /which two places/);
+  });
   test('a step without a place', () => {
     assert.match(problem('click the blue button').problem, /needs a place/);
     assert.equal(problem('click the blue button').known, true);
@@ -131,6 +185,12 @@ describe('what stays unclear is reported, not guessed', () => {
     const lines = read('type "Dear Jane\npress enter\ntype "Regards"\nclick #4');
     assert.ok('problem' in lines[0]!);
     assert.deepEqual(lines.slice(1).map((line) => 'step' in line && line.step.do), ['press', 'type', 'click']);
+  });
+  test('nor does one before a press on something by its name', () => {
+    const lines = read('type "Dear Jane\nclick "Send" !\nlook');
+    assert.deepEqual(lines.map((line) => 'step' in line && line.step.do), [false, 'click', 'look']);
+    // But this is a letter about buttons.
+    assert.deepEqual(steps('type "Dear Jane,\nclick "Send" and wait."'), [{ do: 'type', text: 'Dear Jane,\nclick "Send" and wait.', careful: false }]);
   });
   test('a text cut off in the middle is not typed', () => {
     const [line] = read('type "Dear Jane,\nI hope this finds you');
@@ -155,6 +215,15 @@ test('an exclamation mark inside the text is only a character', () => {
 });
 
 test('Windows paths survive', () => {
+  for (const path of ['C:\\new\\table.txt', 'D:\\temp\\reports\\update.docx', 'C:\\Users\\Kim\\notes\\', 'C:\\\\new\\\\table.txt']) {
+    const [step] = steps(`open "${path}"`);
+    assert.equal(step?.do === 'open' && step.what, path.replaceAll('\\\\', '\\'), path);
+  }
+  const typed = (text: string): unknown => { const [step] = steps(`type "${text}"`); return step?.do === 'type' && step.text; };
+  assert.equal(typed('C:\\temp\\new.txt\\n'), 'C:\\temp\\new.txt\n', 'the Enter at its end is one');
+  assert.equal(typed('C:\\temp\\new\\n'), 'C:\\temp\\new\n');
+  assert.equal(typed('C:\\temp\\a.txt\\nD:\\news\\b.txt'), 'C:\\temp\\a.txt\nD:\\news\\b.txt');
+  assert.equal(typed('Dear Kim,\\nC:\\\\temp\\\\a.txt'), 'Dear Kim,\nC:\\temp\\a.txt');
   assert.deepEqual(steps(String.raw`type "C:\\Users\\Kim\\notes.txt"`), [{ do: 'type', text: String.raw`C:\Users\Kim\notes.txt`, careful: false }]);
   assert.deepEqual(steps(String.raw`open "C:\Users\Kim"`), [{ do: 'open', what: String.raw`C:\Users\Kim`, careful: false }]);
 });

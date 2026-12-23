@@ -4,9 +4,12 @@
  * model is still thinking about the third.
  *
  * Models are sloppy in small ways: a code fence, a list number, a missing
- * quote. Those are forgiven. What stays unclear is reported and not guessed.
+ * quote, a mark of their own at the end. Those are forgiven, and so is an answer
+ * in the form of another program (accents.ts). What stays unclear is reported
+ * and not guessed.
  */
 
+import { Accent, opensCall, unescape } from './accents.ts';
 import { MODIFIERS, chord, keyName } from './keys.ts';
 import type { Button, Direction, Measure, Spot, Step, Target } from './types.ts';
 
@@ -26,21 +29,36 @@ export interface ReaderOptions {
 }
 
 const MAX_TYPE_LINES = 400;
+const LONGEST_CALL = 20_000;
 
 /** What a line of the script looks like. Used to notice a text whose closing quote was forgotten. */
 const STEP_SHAPE = new RegExp([
   String.raw`^\s*(?:`,
-  String.raw`(?:click|double|triple|right|middle|move|drag|scroll|point)\s+[#\d(]`,
+  String.raw`(?:(?:(?:left|right|middle|double|triple)[ -]?)?click|double|triple|right|middle|move|drag|scroll|point)\s+(?:[#\d(]|"[^"]*"\s*!?\s*$)`,
   String.raw`|(?:type|open|say|note|ask|done|stuck)\s+"`,
   String.raw`|scroll\s+(?:up|down|left|right)\b|press\s+\S+(?:\s*!)?\s*$|wait\s+\d+\s*$|look\s*$`,
   String.raw`)`,
 ].join(''), 'i');
+
+/** "Action: click #4", as models write that were taught to think aloud first. */
+const ANNOUNCED = /^[\s*_#>-]{0,5}action[\s*_]{0,3}:[*_]{0,3}(?:\s+|$)/i;
+
+/** "right click" and "double-click" mean what the first word means alone. */
+const TWO_WORDS = /^((?:\w+\+)*)(left|right|middle|double|triple)[\s_-]?click(?=[\s:(]|$)/i;
+
+/** What some models and servers put around an answer: <answer>, <|im_end|>, <|START_TEXT|>, <|close|>response<|sep|>. */
+const WRAPPING = /^\s*(?:<(?:answer|nothink|\|(?:open\|>response<\|sep|[\w ]+)\|)>\s*)+|(?:<(?:\/answer|\/s|turn\||\|(?:close\|>response<\|sep|[\w ]+)\|)>\s*)+$/g;
 
 export class ScriptReader {
   private readonly options: ReaderOptions;
   private pending = '';
   /** A `type` line whose quote is still open: some models put real line breaks inside. */
   private open: string[] | null = null;
+  /** A step in the form of another program, as far as it has been written. */
+  private call: string | null = null;
+  private readonly accent = new Accent();
+  /** The line before was "Action:" and nothing else. */
+  private announced = false;
 
   constructor(options: ReaderOptions) {
     this.options = options;
@@ -58,6 +76,11 @@ export class ScriptReader {
     }
   }
 
+  /** What has been written since the last whole line. */
+  get unfinished(): string {
+    return [...(this.open ?? []), ...(this.call === null ? [] : [this.call]), this.pending].join('\n').trim();
+  }
+
   /** The answer is over: whatever is left counts as a last line. */
   end(): Line[] {
     const rest = this.pending;
@@ -69,10 +92,16 @@ export class ScriptReader {
       // One line without its last quote is clear enough. Several are a text that was cut off.
       lines.push(...(more.length === 0 ? this.understand(first!) : [unclosed(first!)]));
     }
+    // The last bracket is easily forgotten.
+    for (const missing of ['}', '}}']) if (this.call !== null) lines.push(...(this.translated(this.call + missing) ?? []));
+    this.call = null;
     return lines;
   }
 
-  private take(line: string): Line[] {
+  private take(whole: string): Line[] {
+    const bare = whole.replace(WRAPPING, '');
+    // In the middle of a text to type, such a mark may belong to the text.
+    const line = (this.open || /^\W*type\s+"/i.test(bare)) && !closesQuote(bare) ? whole : bare;
     if (this.open) {
       if (STEP_SHAPE.test(line) || this.open.length >= MAX_TYPE_LINES) {
         // Typing the script itself into someone's letter would be the worst guess of all.
@@ -82,9 +111,16 @@ export class ScriptReader {
       }
       this.open.push(line);
       if (!closesQuote(line)) return [];
-      const whole = this.open.join('\n');
+      const text = this.open.join('\n');
       this.open = null;
-      return this.understand(whole);
+      return this.understand(text);
+    }
+    if (this.call !== null || opensCall(line)) {
+      const text = this.call === null ? line : `${this.call}\n${line}`;
+      const lines = this.translated(text);
+      if (lines) return lines;
+      this.call = text.length > LONGEST_CALL || STEP_SHAPE.test(line) ? null : text;
+      if (this.call !== null) return [];
     }
     const start = line.replace(/^\s*(?:[-*•]\s+|\d{1,3}[.)]\s+)?/, '');
     if (/^type\s+"/i.test(start) && !closesQuote(start.replace(/^type\s+"/i, ''))) {
@@ -94,15 +130,30 @@ export class ScriptReader {
     return this.understand(start);
   }
 
+  /** A step in the form of another program, or null when it is none or not whole yet. */
+  private translated(text: string): Line[] | null {
+    const lines = this.accent.translate(text.replace(ANNOUNCED, ''))?.flatMap((line) => this.understand(line)) ?? null;
+    if (lines) this.call = null;
+    return lines;
+  }
+
   private understand(raw: string): Line[] {
     const line = raw.trim();
     if (line === '' || /^`{3,}\w*$/.test(line)) return [];
-    const text = uncall(line.startsWith('`') ? line.replace(/^`+|`+$/g, '').trim() : line);
+    const bare = line.startsWith('`') ? line.replace(/^`+|`+$/g, '').trim() : line;
+    const announced = this.announced || ANNOUNCED.test(bare);
+    const said = bare.replace(ANNOUNCED, '');
+    this.announced = said === '';
+    if (said === '') return [];
+    const lines = this.translated(said);
+    if (lines) return lines;
+    const text = uncall(said.replace(TWO_WORDS, (_, held: string, kind: string) => held + (/^left$/i.test(kind) ? 'click' : kind)));
     try {
       return this.steps(text).map((step) => ({ step }));
     } catch (error) {
-      if (error instanceof Unclear) return [{ problem: error.message, text: text.slice(0, 200), known: !(error instanceof NoStep) }];
-      throw error;
+      if (!(error instanceof Unclear)) throw error;
+      // "Action: click the File menu" only tells what the next line will do.
+      return [{ problem: error.message, text: text.slice(0, 200), known: !(error instanceof NoStep) && !announced }];
     }
   }
 
@@ -134,10 +185,16 @@ export class ScriptReader {
       case 'drag': {
         const { careful, rest } = takeMark(tail);
         const from = this.target(rest.replace(/^from\s+/i, ''));
-        const second = from.after.replace(/^\s*(?:->|=>|→|,|to\b)\s*/i, '');
-        if (!/^[#(\d]/.test(second.trim())) throw new Unclear('a drag needs two places, like: drag #1 -> #2');
+        // The list has a name and a spot behind each number, and some write them behind it here, too.
+        const named = quoted(from.after);
+        const second = (named?.after ?? from.after).replace(/^(?:\s*[\d.]+\s*,\s*[\d.]+(?=\s*(?:[-=]>|→|to\b)))?\s*(?:[-=]>|→|,|(?:on|in)?to\b)?\s*/i, '');
+        if (!/^[#(\d"]/.test(second)) throw new Unclear('a drag needs two places, like: drag #1 -> #2');
         const to = this.target(second);
-        return [{ do: 'drag', from: from.target, to: to.target, label: words(to.after), careful }];
+        const end = quoted(to.after);
+        if (/#\s*\d/.test(end?.after ?? to.after)) throw new Unclear('which two places? Write it like: drag #1 -> #2');
+        const nameOf = (target: Target): string => (target.by === 'name' ? target.name : '');
+        const label = [named?.inside ?? nameOf(from.target), (end?.inside ?? words(to.after)) || nameOf(to.target)].filter(Boolean).join(' to ');
+        return [{ do: 'drag', from: from.target, to: to.target, label, careful }];
       }
       case 'scroll': return [this.scroll(tail)];
       case 'type': {
@@ -149,6 +206,8 @@ export class ScriptReader {
       }
       case 'press':
       case 'key': {
+        // Keys are pressed, and so are buttons.
+        if (/^#\s*\d/.test(tail)) return this.steps(`click ${tail}`);
         const { careful, rest } = takeMark(tail);
         const times = /\s+x\s*(\d{1,2})$/i.exec(rest);
         const keys = chord(unquote(times ? rest.slice(0, times.index) : rest));
@@ -195,7 +254,7 @@ export class ScriptReader {
     const amount = Number(found[2] ?? 3);
     return {
       do: 'scroll',
-      at: /^[#(\d]/.test(place) ? this.target(place).target : null,
+      at: /^[#(\d]/.test(place) || quoted(place) ? this.target(place).target : null,
       direction: found[1]!.toLowerCase() as Direction,
       // More than thirty turns of the wheel can only have been meant as pixels.
       notches: Math.max(1, amount > 30 ? Math.round(amount / 100) : amount),
@@ -203,16 +262,20 @@ export class ScriptReader {
     };
   }
 
-  /** A place with its label, in either order: click #4 "File", or click "File" #4. */
-  private place(text: string): { target: Target; label: string } {
-    const early = /^\s*"((?:[^"\\]|\\.)*)"\s*(?:at\s+)?(?=[#(\d])/i.exec(text);
-    const { target, after } = this.target(early ? text.slice(early[0].length) : text);
-    return { target, label: words(after) || (early ? unescape(early[1]!) : '') };
+  /** A place with its label, in either order: click #4 "File", or click "File" #4. The label alone will do as well. */
+  private place(whole: string): { target: Target; label: string } {
+    const text = whole.replace(/^\s*(?:on|at)\s+/i, '');
+    const early = quoted(text);
+    const rest = early?.after.replace(/^\s*at\s+/i, '').trim() ?? '';
+    const { target, after } = this.target(/^[#(\[\d]/.test(rest) ? rest : text);
+    return { target, label: (quoted(after)?.inside ?? words(after)) || (early?.inside ?? '') };
   }
 
   private target(text: string): { target: Target; after: string } {
     const element = /^\s*#\s*(\d{1,4})\b/.exec(text);
     if (element) return { target: { by: 'element', id: Number(element[1]) }, after: text.slice(element[0].length) };
+    const named = quoted(text);
+    if (named && named.inside.trim() !== '') return { target: { by: 'name', name: named.inside }, after: named.after };
     const spot = /^\s*[([]?\s*(\d+(?:\.\d+)?)\s*[,;\s]\s*(\d+(?:\.\d+)?)\s*[)\]]?/.exec(text);
     if (!spot) throw new Unclear('that needs a place: an element like #4, or a spot like 512,300');
     return { target: { by: 'spot', spot: this.spot(spot[1]!, spot[2]!) }, after: text.slice(spot[0].length) };
@@ -232,6 +295,10 @@ export class ScriptReader {
 
 class Unclear extends Error {}
 class NoStep extends Unclear {}
+
+/** Whether a line is neither a step nor an attempt at one. */
+export const isChatter = (line: string): boolean =>
+  new ScriptReader({ measure: 'thousand', width: 0, height: 0 }).push(`${line}\n`).some((read) => 'problem' in read && !read.known);
 
 const unclosed = (text: string): Line => ({
   problem: 'the text to type has no closing quote. Keep it on one line and write \\n for a line break',
@@ -258,6 +325,12 @@ function takeMark(text: string): { careful: boolean; rest: string } {
   return { careful: true, rest: before };
 }
 
+/** The name in quotes at the beginning, and what comes after it. A quote with a letter right behind it belongs to the name. */
+function quoted(text: string): { inside: string; after: string } | null {
+  const found = /^[\s,:;-]*"((?:[^"\\]|\\.|"(?![\s!),;:.=→-]|$))*)"/.exec(text);
+  return found && { inside: unescape(found[1]!), after: text.slice(found[0].length) };
+}
+
 /** What is written in quotes, or the bare rest when there are none. */
 function words(text: string): string {
   const trimmed = text.trim().replace(/^[,:;-]\s*/, '');
@@ -270,16 +343,6 @@ function unquote(text: string): string {
   const end = trimmed.lastIndexOf('"');
   const inner = end > 0 ? trimmed.slice(1, end) : trimmed.slice(1);
   return unescape(inner);
-}
-
-const ESCAPES: Readonly<Record<string, string>> = { n: '\n', t: '\t', r: '\r', '"': '"', '\\': '\\', '/': '/' };
-
-/** JSON's escapes, but a stray backslash (C:\Users) stays what it is. */
-function unescape(text: string): string {
-  return text.replace(/\\(?:u([0-9a-fA-F]{4})|([\s\S]))/g, (whole, code: string | undefined, sign: string | undefined) => {
-    if (code !== undefined) return String.fromCharCode(parseInt(code, 16));
-    return ESCAPES[sign!] ?? whole;
-  });
 }
 
 /** True when a quote that is open at the start of this text is closed at its end. */

@@ -66,6 +66,7 @@ export class FakeBody implements Body {
   readonly deeds: Deed[] = [];
   app = 'notes.exe';
   title = 'Notes';
+  window = 1;
   elevated = false;
   things: Thing[] = [];
   focus: Thing | null = null;
@@ -119,7 +120,7 @@ export class FakeBody implements Body {
   async glance(): Promise<Fingerprint> { return this.print(); }
   async front(): Promise<Scene> {
     const focus = this.focus ? this.list()[this.things.indexOf(this.focus)] ?? null : null;
-    return { app: this.app, title: this.title, elevated: this.elevated, focus: focus && { ...focus }, elements: [], complete: false };
+    return { app: this.app, title: this.title, window: this.window, elevated: this.elevated, focus: focus && { ...focus }, elements: [], complete: false };
   }
   async read(_budgetMs: number, withTexts = false): Promise<Scene> {
     return { ...(await this.front()), elements: this.list().filter(({ role }) => withTexts || role !== 'text'), complete: true };
@@ -170,6 +171,7 @@ export class FakeBrain implements Brain {
   readonly label = 'fake';
   readonly measure: Measure = 'pixels';
   sees = true;
+  hasty = false;
   price: Brain['price'] = { input: 1, output: 4 };
   readonly turns: Turn[] = [];
   private readonly answers: Answer[];

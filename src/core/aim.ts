@@ -1,11 +1,12 @@
 /**
  * From "the button I mean" to a spot on the display. Models miscount list
  * numbers and miss small buttons by a few pixels, but they also write the name
- * of what they mean. When the number or the spot does not fit the name, and
- * exactly one thing on the screen carries that name, the name wins.
+ * of what they mean. When the number or the spot leads to something else, and
+ * exactly one thing on the screen carries that name, the name wins: "Reply" is
+ * not "Reply all".
  */
 
-import { sameName } from './proof.ts';
+import { isExactly, plain, sameName } from './proof.ts';
 import type { Element, Scene, Spot, Target } from './types.ts';
 
 export interface Aim {
@@ -21,19 +22,29 @@ export interface Aim {
 const PULL = 0.12;
 
 export function aim(target: Target, label: string, scene: Scene): Aim | { problem: string } {
+  if (target.by === 'name') return byName(target.name, scene);
   if (target.by === 'element') {
     const element = scene.elements.find(({ id }) => id === target.id);
     if (!element) return { problem: `there is no element #${target.id} in the list` };
-    const meant = label !== '' && element.name !== '' && !sameName(label, element.name) ? onlyOneCalled(label, scene) : null;
+    const meant = element.name === '' || isExactly(label, element.name) ? null : onlyOneCalled(label, scene);
     return onElement(meant ?? element, label);
   }
 
   const hit = smallestAround(target.spot, scene);
-  if (label !== '' && !(hit && sameName(label, hit.name))) {
-    const meant = onlyOneCalled(label, scene);
-    if (meant && distance(target.spot, meant) <= PULL) return onElement(meant, label);
-  }
+  const meant = hit && isExactly(label, hit.name) ? null : onlyOneCalled(label, scene);
+  if (meant && distance(target.spot, meant) <= PULL) return onElement(meant, label);
   return { at: target.spot, element: hit, label, fromList: false };
+}
+
+/** A name alone will do when it leaves no doubt. */
+function byName(name: string, scene: Scene): Aim | { problem: string } {
+  const called = scene.elements.filter((element) => isExactly(name, element.name));
+  // Words that can only be read may stand beside the button they belong to.
+  const [only, another] = [called.filter(({ role, enabled }) => enabled && role !== 'text'), called].find((found) => found.length > 0) ?? [];
+  if (only && !another) return onElement(only, name);
+  const [near, ...more] = only ? [only] : scene.elements.filter((element) => sameName(name, element.name));
+  const such = near && more.length === 0 ? `, like #${near.id} ${JSON.stringify(plain(near.name).slice(0, 80))}` : '';
+  return { problem: only ? `more than one thing is called so. Give the number of the one you mean${such}` : `nothing in the list is called exactly so. Give the number of what you mean${such}` };
 }
 
 function onElement(element: Element, label: string): Aim {
@@ -46,11 +57,9 @@ function middle({ box }: Element): Spot {
   return { x: (clamp(box.x) + clamp(box.x + box.w)) / 2, y: (clamp(box.y) + clamp(box.y + box.h)) / 2 };
 }
 
+/** Words that can only be read may stand beside the button they belong to. */
 function onlyOneCalled(label: string, scene: Scene): Element | null {
-  const exact = (name: string): string => name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
-  const wanted = exact(label);
-  if (wanted === '') return null;
-  const found = scene.elements.filter((element) => element.enabled && exact(element.name) === wanted);
+  const found = scene.elements.filter(({ enabled, role, name }) => enabled && role !== 'text' && isExactly(label, name));
   return found.length === 1 ? found[0]! : null;
 }
 

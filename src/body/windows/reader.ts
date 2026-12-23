@@ -4,10 +4,12 @@
  */
 
 import { parentPort } from 'node:worker_threads';
-import { Automation, type RawElement } from './uia.ts';
+import type { Pixel } from './places.ts';
+import type { RawElement } from './elements.ts';
+import { Automation } from './uia.ts';
 
 export type ReaderCall =
-  | { call: 'elements'; windows: number[]; limit: number; withTexts: boolean }
+  | { call: 'elements'; window: number; limit: number; withTexts: boolean; near: Pixel | null }
   | { call: 'focused' }
   | { call: 'under'; x: number; y: number };
 
@@ -21,17 +23,7 @@ const automation = new Automation();
 
 function answer(call: ReaderCall): ReaderResults[ReaderCall['call']] {
   switch (call.call) {
-    case 'elements': {
-      const list: RawElement[] = [];
-      let complete = true;
-      for (const window of call.windows) {
-        const part = automation.elements(window, call.limit - list.length, call.withTexts);
-        list.push(...part.list);
-        complete &&= part.complete;
-        if (list.length >= call.limit) break;
-      }
-      return { list, complete };
-    }
+    case 'elements': return automation.elements(call.window, call.limit, call.withTexts, call.near);
     case 'focused': return automation.focused();
     case 'under': return automation.under(call.x, call.y);
   }

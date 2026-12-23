@@ -1,0 +1,304 @@
+/**
+ * One request to a service, and everything that can go wrong with it.
+ *
+ * Whatever happens comes out as a ServiceError that says what to do about it.
+ * Only the caller's own abort stays what it is.
+ */
+
+import { withProtocol } from '../core/addresses.ts';
+import { realClock } from '../core/clock.ts';
+import { ServiceError, type ServiceErrorCode } from '../core/types.ts';
+
+/** Who is asked, with which key and for which model. */
+export interface Endpoint {
+  /** For messages: 'OpenAI', or 'The server at localhost:11434'. */
+  name: string;
+  baseUrl: string;
+  key: string;
+  /** Where a person gets a key. Null for a server that may need none. */
+  keyPage: string | null;
+  /** What goes with every question, the key among it. */
+  headers: Record<string, string>;
+  model: string;
+}
+
+export interface Question {
+  url: string;
+  /** A form goes out as it is, everything else as JSON. Without one, the question only asks to be told something. */
+  body?: object;
+}
+
+/** In milliseconds. */
+export interface Timing {
+  /** How long the first byte of an answer may take. */
+  first: number;
+  /** How long the service may be silent after that. */
+  silence: number;
+  /** The waits before the second and the third try. */
+  pauses: number[];
+}
+
+const CLOUD: Timing = { first: 30_000, silence: 30_000, pauses: [500, 1500] };
+/**
+ * A server on this computer says nothing before the model is loaded and has
+ * read the question, or only that it is still alive. Asking again would make
+ * it start from the beginning.
+ */
+const LOCAL: Timing = { first: 300_000, silence: 300_000, pauses: CLOUD.pauses };
+/** When a service asks for a longer wait, trying again is up to the caller. */
+const LONGEST_PAUSE = 5000;
+
+/** What the services for thinking and those for hearing have in common. */
+interface Reachable {
+  name: string;
+  protocol?: string;
+  baseUrl: string;
+  path?: string;
+  keyPage: string | null;
+  keyHeader?: string;
+  headers?: Record<string, string>;
+  models: ReadonlyArray<{ id: string }>;
+}
+
+/** Fills in what the person left out. */
+export function endpoint(service: Reachable, setup: { key: string; model?: string; baseUrl?: string }): Endpoint {
+  const typed = withProtocol(setup.baseUrl?.trim() || service.baseUrl);
+  // Ollama has two ways in. Most guides name the other one.
+  const address = service.protocol === 'ollama' ? typed.replace(/\/v1$/, '') : typed;
+  // Few people know that nearly every server wants a /v1 behind its address.
+  const baseUrl = service.path && URL.parse(address)?.pathname === '/' ? address + service.path : address;
+  const key = setup.key.trim();
+  return {
+    name: service.keyPage ? service.name : `The server at ${URL.parse(baseUrl)?.host ?? baseUrl}`,
+    baseUrl,
+    key,
+    keyPage: service.keyPage,
+    headers: { ...(key !== '' && (service.keyHeader ? { [service.keyHeader]: key } : { authorization: `Bearer ${key}` })), ...service.headers },
+    model: setup.model?.trim() || (service.models[0]?.id ?? ''),
+  };
+}
+
+export const timingFor = (to: Endpoint, changes: Partial<Timing>): Timing => ({ ...(to.keyPage ? CLOUD : LOCAL), ...changes });
+
+/** Sends a question and gives the bytes of the answer as they arrive. */
+export async function* send(question: Question, to: Endpoint, signal: AbortSignal, timing: Timing): AsyncGenerator<Uint8Array, void, void> {
+  checkSetup(to);
+  const { url, body } = question;
+  const form = body instanceof FormData ? body : null;
+  const line = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const hangUpAfter = (ms: number): void => {
+    const { message } = trouble('network', to, `nothing came for ${Math.round(ms / 1000)} seconds`);
+    timer = setTimeout(() => line.abort(new ServiceError('network', message, null, to.keyPage !== null)), ms);
+  };
+  let connected = false;
+  try {
+    hangUpAfter(timing.first);
+    const response = await fetch(url, {
+      ...(body ? { method: 'POST', body: form ?? JSON.stringify(body) } : {}),
+      headers: body && !form ? { 'content-type': 'application/json', ...to.headers } : to.headers,
+      // Following a redirect could hand the key to another address.
+      redirect: 'manual',
+      signal: AbortSignal.any([signal, line.signal]),
+    });
+    connected = true;
+    const inOnePiece = body && 'stream' in body && response.headers.get('content-type')?.startsWith('application/json');
+    if (!response.ok || inOnePiece) {
+      const said = await response.text().catch(() => '');
+      // Where a stream was asked for, plain JSON is a complaint with status 200, or comes from a server that cannot stream.
+      if (!response.ok || !/"(choices|candidates|message)"\s*:\s*[[{]/.test(said)) throw explain(said, to, response);
+      yield Buffer.from(`data: ${understand(said, to, (answer) => JSON.stringify(answer))}\n\n`);
+      return;
+    }
+    for await (const chunk of response.body ?? []) {
+      // The clock stands still while the caller is busy with what it got.
+      clearTimeout(timer);
+      yield chunk;
+      hangUpAfter(timing.silence);
+    }
+  } catch (error) {
+    signal.throwIfAborted();
+    if (error instanceof ServiceError) throw error;
+    if (connected) throw brokenOff(to);
+    const { cause } = error as { cause?: { code?: string } };
+    const hint = to.keyPage ? 'Is this computer online?' : 'Is it running?';
+    // A server at home that is not running will not run in a second either.
+    const passing = to.keyPage !== null || cause?.code !== 'ECONNREFUSED';
+    throw new ServiceError('network', `${to.name} cannot be reached (${cause?.code ?? 'no connection'}). ${hint}`, null, passing);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** For services that answer in one piece. */
+export async function answerTo<Said, Answer>(
+  question: Question, to: Endpoint, read: (said: Said) => Answer, signal: AbortSignal, timing: Timing,
+): Promise<Answer> {
+  for (let tries = 0; ; tries++) {
+    try {
+      const chunks: Uint8Array[] = [];
+      for await (const chunk of send(question, to, signal, timing)) chunks.push(chunk);
+      return understand(Buffer.concat(chunks).toString(), to, read);
+    } catch (error) {
+      await pauseOrThrow(error, tries, signal, timing);
+    }
+  }
+}
+
+/** Waits a little before another try, or throws the error when another try is of no use. */
+export async function pauseOrThrow(error: unknown, tries: number, signal: AbortSignal, timing: Timing): Promise<void> {
+  if (!(error instanceof ServiceError) || !error.passing) throw error;
+  const pause = timing.pauses[tries];
+  const asked = (error.retryAfter ?? 0) * 1000;
+  if (pause === undefined || asked > LONGEST_PAUSE) throw error;
+  await realClock.sleep(Math.max(pause, asked), signal);
+}
+
+/** Takes JSON apart. What comes over the line can be anything, and must not end in a TypeError. */
+export function understand<Said, Answer>(json: string, to: Endpoint, read: (said: Said) => Answer): Answer {
+  try {
+    return read(JSON.parse(json));
+  } catch (error) {
+    throw error instanceof ServiceError ? error : trouble('network', to, 'what it sent cannot be read');
+  }
+}
+
+/** These would fail anyway, but with a message that quotes the key or helps nobody. */
+function checkSetup(to: Endpoint): void {
+  if (!/^https?:$/.test(URL.parse(to.baseUrl)?.protocol ?? '') || to.baseUrl.includes('{')) {
+    throw new ServiceError('request', to.baseUrl === '' || to.baseUrl.includes('{') ? `${to.name} needs your own address` : 'The address of the server has to begin with http:// or https://');
+  }
+  if (to.key === '' && to.keyPage) throw new ServiceError('key', `${to.name} needs a key. You get one at ${to.keyPage}`);
+  if (/[^\x21-\x7e]/.test(to.key)) throw new ServiceError('key', `The key for ${to.name} has characters in it that no key has. Copy it again`);
+}
+
+// ───────────────────────────── what went wrong ─────────────────────────────
+
+/** A complaint of the server, word for word: what it did not like can perhaps be left out. */
+export class Complaint extends ServiceError {
+  readonly said: string;
+  /** Whether the form of the question can be the reason. Being busy or out of money has others. */
+  readonly aboutTheQuestion: boolean;
+  /** The screen is too long for the model, whatever else goes with it. */
+  readonly noRoom: boolean;
+  constructor({ code, message, retryAfter }: ServiceError, said: string, status: number) {
+    super(code, message, retryAfter);
+    this.said = said;
+    this.noRoom = NO_ROOM.test(said);
+    // Servers at home answer with 500 to what they cannot do. And a shorter answer may still be paid for.
+    this.aboutTheQuestion = ((code === 'request' || code === 'busy') && [400, 413, 415, 422, 500, 501].includes(status)) || (code === 'quota' && AFFORDS.test(said));
+  }
+}
+
+/** The model only reads. It can still work, with the screen as text. */
+export class NoPictures extends ServiceError {
+  constructor(to: Endpoint) {
+    super('model', `${to.model} cannot look at pictures`);
+  }
+}
+
+/** An error in our words, with some of the service's behind them. */
+export function trouble(code: ServiceErrorCode, to: Endpoint, words = '', retryAfter: number | null = null): ServiceError {
+  const what = {
+    key: 'did not accept the key',
+    quota: 'says that the account has no credit left or has reached its limit',
+    model: `has no model "${to.model}"`,
+    busy: 'is busy or gets too many requests',
+    network: 'gave no complete answer',
+    refused: 'declined to answer',
+    request: 'did not accept the request',
+  }[code];
+  const quoted = withoutKey(words, to).replace(/\s+/g, ' ').trim().slice(0, 300);
+  return new ServiceError(code, `${to.name} ${what}${quoted === '' ? '' : `: ${quoted}`}`, retryAfter);
+}
+
+/** Some services repeat the key in their complaint. A very short one is made up for a server at home, and stands in the middle of other words. */
+const withoutKey = (words: string, { key }: Endpoint): string => (key.length < 8 ? words : words.replaceAll(key, '(key)'));
+
+export const brokenOff = (to: Endpoint): ServiceError => trouble('network', to, 'it broke off in the middle');
+
+/**
+ * Names that tell more than the status does. Each service puts them in another
+ * place (code, type, status, details), so any place counts. MiniMax answers
+ * "200 OK" and puts a number of its own into a "status_code".
+ */
+const NAMES: ReadonlyArray<[ServiceErrorCode, RegExp]> = [
+  ['key', /"(API_KEY_INVALID|INVALID_API_KEY|invalid_api_key)"|"status_code":\s*(1004|2049|2057)\b|incorrect api key/i],
+  ['quota', /"(insufficient_quota|credit_balance_exhausted|\w+_(spend|usage)_limit_(exceeded|reached)|billing_error|FAILED_PRECONDITION|NOT_ENOUGH_BALANCE|exceeded_current_quota_error|payment_required|1113)"|"status_code":\s*(1008|2053|2056|2067)\b|PerDay|credit balance is too low|insufficient balance|reached your specified .*usage limits/i],
+  ['refused', /"(\w+_policy(_violation)?|refusal|flagged_input)"|"status_code":\s*(1026|1027)\b|violating our usage polic/],
+  ['model', /"(model_not_(found|supported|available)|invalid_model|1211)"|"status_code":\s*(2022|2061)\b|model\b.{0,120}\b(does not exist|not found|not available|is not a valid model)/i],
+];
+/** What does not fit into a model is about its context, whatever else it is called. */
+const NO_ROOM = /exceed_context_size|context_length_exceeded|(maximum|available|exceeds? the) .{0,20}(context|allowed) (length|size|window)|fit in context|(longer|greater) than the (context|maximum model) length|max_kv_size/i;
+/** OpenRouter sets the money for the longest answer aside before it asks. */
+const AFFORDS = /can only afford \d/i;
+/** Names and numbers that stand for a status that begins with 5. */
+const PASSING = /"(server_error|api_error|timeout_error|overloaded_error|rate_limit_error|rate_limit_exceeded)"|"status_code":\s*(100[0-2]|1024|1033|1039|1041|1045|204[5-7]|206[246])\b/;
+
+/** Makes sense of a service's complaint: the body of a failed request, or an event in the middle of a stream. */
+export function explain(text: string, to: Endpoint, response?: Response): Complaint {
+  const { words, code } = complaintIn(text);
+  const status = response?.ok === false ? response.status : typeof code === 'number' && code >= 400 && code < 600 ? code : statusOf(text, response);
+  return new Complaint(inOurWords(text, words, status, to, response), withoutKey(text, to), status);
+}
+
+/**
+ * For a complaint without a number. One that comes instead of an answer is about the question. Once the answer has
+ * begun the question was accepted, so something broke on the way, unless the words say otherwise.
+ */
+function statusOf(text: string, response?: Response): number {
+  // 202 is how NVIDIA says that the question still waits its turn.
+  if (PASSING.test(text) || response?.status === 202) return 503;
+  return response || NO_ROOM.test(text) || /"invalid_\w+"/.test(text) ? 400 : 500;
+}
+
+function inOurWords(text: string, words: string, status: number, to: Endpoint, response?: Response): ServiceError {
+  const wait = waitFor(text, response);
+  // Money that is only set aside for other questions comes back when they are answered.
+  const kind = status === 402 && wait !== null ? 'busy' : NAMES.find(([, names]) => names.test(text))?.[0] ?? kindOf(status);
+  if (kind === 'key' && status !== 403) {
+    // Quoting the service is no option: some repeat a part of the key.
+    return trouble(kind, to, to.keyPage ? `check it, or make a new one at ${to.keyPage}` : to.key === '' ? 'there is none' : 'check it');
+  }
+  // Whoever has no such model says so. Whoever does not say so has nothing at all at this address.
+  if (kind === 'model' && !/model|endpoints/i.test(text)) {
+    return trouble('request', to, 'there is nothing at this address. Many of them end with /v1');
+  }
+  if (kind === 'request' && NO_ROOM.test(text)) {
+    return trouble(kind, to, to.keyPage ? 'the screen does not fit into this model. It needs a context of 16,000 tokens' : 'the screen does not fit into the model. Start it with a context of at least 16,384 tokens');
+  }
+  // An error page made for browsers says less than its number.
+  const helpful = words.trim() !== '' && !/^\s*</.test(words);
+  return trouble(kind, to, helpful ? words : response ? `status ${status}` : '', wait);
+}
+
+function complaintIn(text: string): { words: string; code: unknown } {
+  let error;
+  try {
+    // Google puts it in a list for some requests, Cloudflare always.
+    const [said] = [JSON.parse(text)].flat();
+    error = said?.error ?? said?.errors?.[0] ?? said?.base_resp ?? said;
+  } catch {
+    error = text;
+  }
+  const words = typeof error === 'string' ? error : error?.message ?? error?.detail ?? error?.status_msg ?? error?.title ?? '';
+  return { words: typeof words === 'string' ? words : JSON.stringify(words), code: error?.code };
+}
+
+function kindOf(status: number): ServiceErrorCode {
+  if (status === 401 || status === 403) return 'key';
+  // 412 is how Fireworks says that the account is suspended.
+  if (status === 402 || status === 412) return 'quota';
+  if (status === 404) return 'model';
+  // 498 is how Groq says that it has no room.
+  if (status === 408 || status === 429 || status >= 498) return 'busy';
+  return 'request';
+}
+
+/** Seconds. Most services say it in a header, as a number or a date. Google says it in the body. */
+function waitFor(text: string, response?: Response): number | null {
+  const wait = response?.headers.get('retry-after') ?? /"retryDelay":\s*"([\d.]+)s"/.exec(text)?.[1];
+  if (!wait) return null;
+  const seconds = Number.isNaN(Number(wait)) ? (Date.parse(wait) - Date.now()) / 1000 : Number(wait);
+  return Number.isNaN(seconds) ? null : Math.max(0, seconds);
+}

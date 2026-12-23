@@ -1,0 +1,46 @@
+:root, body { overflow: hidden; background: transparent; }
+
+/* Black inside white, so that it shows on everything. */
+#ring, #point i {
+  position: fixed;
+  width: 34px; height: 34px;
+  margin: -17px;
+  border: 2.5px solid #000;
+  border-radius: 50%;
+  outline: 2.5px solid #fff;
+}
+
+#ring.aim { animation: close-in .16s ease-out; }
+@keyframes close-in { from { transform: scale(2.4); opacity: 0; } }
+
+/* The ring becomes the knot this step ties into the line. */
+#ring.shown, #ring.reacted, #ring.nothing, #ring.failed { transition: transform .25s ease-out, opacity .35s .35s; opacity: 0; }
+#ring.shown { transform: scale(.34); background: #000; }
+#ring.reacted { transform: scale(.5); }
+#ring.nothing { border-style: dotted; }
+#ring.failed {
+  transform: scale(.6);
+  border: 0; border-radius: 0; outline: 0;
+  background:
+    linear-gradient(45deg, transparent 45%, #000 45% 55%, transparent 55%),
+    linear-gradient(-45deg, transparent 45%, #000 45% 55%, transparent 55%),
+    linear-gradient(45deg, transparent 38%, #fff 38% 62%, transparent 62%),
+    linear-gradient(-45deg, transparent 38%, #fff 38% 62%, transparent 62%);
+}
+
+#point p {
+  position: fixed;
+  max-width: 320px;
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: var(--ink);
+  color: var(--paper);
+  font-size: 16px;
+}
+#point i { animation: breathe 1.2s ease-in-out infinite alternate; }
+@keyframes breathe { to { transform: scale(1.25); } }
+
+@media (prefers-reduced-motion: reduce) {
+  #ring.aim, #point i { animation: none; }
+  #ring { transition: none !important; }
+}

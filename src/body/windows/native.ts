@@ -32,6 +32,8 @@ export const GetWindowThreadProcessId = user32.func('GetWindowThreadProcessId', 
 export const GetTopWindow = user32.func('GetTopWindow', 'intptr', ['intptr']);
 export const GetWindow = user32.func('GetWindow', 'intptr', ['intptr', 'uint32']);
 export const GetAncestor = user32.func('GetAncestor', 'intptr', ['intptr', 'uint32']);
+export const FindWindowExW = user32.func('FindWindowExW', 'intptr', ['intptr', 'intptr', 'str16', 'str16']);
+export const GetWindowLongW = user32.func('GetWindowLongW', 'int32', ['intptr', 'int32']);
 export const IsWindowVisible = user32.func('IsWindowVisible', 'int32', ['intptr']);
 export const IsIconic = user32.func('IsIconic', 'int32', ['intptr']);
 export const WindowFromPoint = user32.func('WindowFromPoint', 'intptr', [POINT]);
@@ -46,6 +48,8 @@ export const DispatchMessageW = user32.func('DispatchMessageW', 'intptr', ['void
 export const PostThreadMessageW = user32.func('PostThreadMessageW', 'int32', ['uint32', 'uint32', 'uintptr', 'intptr']);
 export const SetTimer = user32.func('SetTimer', 'uintptr', ['intptr', 'uintptr', 'uint32', 'void *']);
 export const RegisterRawInputDevices = user32.func('RegisterRawInputDevices', 'int32', ['void *', 'uint32', 'uint32']);
+export const RegisterHotKey = user32.func('RegisterHotKey', 'int32', ['intptr', 'int32', 'uint32', 'uint32']);
+export const UnregisterHotKey = user32.func('UnregisterHotKey', 'int32', ['intptr', 'int32']);
 export const GetRawInputData = user32.func('GetRawInputData', 'uint32', ['intptr', 'uint32', 'void *', 'void *', 'uint32']);
 
 // processes

@@ -1,0 +1,536 @@
+import assert from 'node:assert/strict';
+import { beforeEach, describe, test } from 'node:test';
+import { Conversation, type ConversationOptions, type Stage } from '../src/app/conversation.ts';
+import type { BarView, ToOverlay } from '../src/app/views.ts';
+import { texts } from '../src/core/i18n.ts';
+import { ServiceError, type Ears, type Outcome } from '../src/core/types.ts';
+import { FakeBody, FakeBrain, FakeClock, type Answer } from './support/fakes.ts';
+
+const t = texts('en');
+const ENDED: Outcome = { state: 'done', text: '', why: null, steps: [], milliseconds: 0, firstDeedMs: null, turns: 0, usage: { inputTokens: 0, outputTokens: 0 }, dollars: 0 };
+const SOUND = new Uint8Array([1, 2, 3]);
+
+/** Writes down what the windows would do. */
+class FakeStage implements Stage {
+  readonly log: string[] = [];
+  readonly views: BarView[] = [];
+  readonly drawn: ToOverlay[] = [];
+  hasKeyboard = false;
+  /** Handing the keyboard back takes until this is over. */
+  handover: Promise<void> = Promise.resolve();
+
+  get view(): BarView { return this.views.at(-1) ?? { show: 'nothing' }; }
+  get shows(): string { return this.view.show; }
+  /** The text of the newest view that has one. */
+  get text(): string { const { view } = this; return 'text' in view ? view.text : ''; }
+
+  show(view: BarView, microphone: boolean): void {
+    this.views.push(view);
+    this.log.push(microphone ? `${view.show} with microphone` : view.show);
+  }
+  async keyboard(on: boolean): Promise<void> {
+    if (!on) await this.handover;
+    this.hasKeyboard = on;
+    this.log.push(on ? 'takes the keyboard' : 'gives the keyboard back');
+  }
+  record(): void { this.log.push('record'); }
+  stopRecording(isWanted: boolean): void { this.log.push(isWanted ? 'stop recording' : 'forget the recording'); }
+  speak(text: string): void { this.log.push(`says ${text}`); }
+  hush(): void {}
+  draw(message: ToOverlay): void { this.drawn.push(message); }
+  wake(): void {}
+  openSettings(): void { this.log.push('settings'); }
+  putAway(): void { this.log.push('puts the settings away'); }
+}
+
+let clock: FakeClock;
+let body: FakeBody;
+let brain: FakeBrain;
+let stage: FakeStage;
+/** What the ears make of the next recording. */
+let heard: string | Error;
+/** Ears that take their time, when a test wants them to. */
+let slow: Promise<string> | null;
+const ears: Ears = {
+  label: 'fake ears',
+  hear: async (_wav, _language, signal) => {
+    if (slow) return Promise.race([slow, new Promise<never>((_resolve, reject) => signal.addEventListener('abort', () => reject(signal.reason)))]);
+    if (heard instanceof Error) throw heard;
+    return heard;
+  },
+};
+
+beforeEach(() => {
+  clock = new FakeClock();
+  body = new FakeBody(clock);
+  body.things = [{ role: 'button', name: 'Save', x: 0.3, y: 0.3 }, { role: 'button', name: 'Bold', x: 0.7, y: 0.3 }];
+  stage = new FakeStage();
+  heard = '';
+  slow = null;
+});
+
+function begin(answers: Answer[], more: Partial<ConversationOptions> = {}): Conversation {
+  brain = new FakeBrain(clock, answers);
+  return new Conversation({
+    stage, body, clock, language: 'en', talk: () => 'Ctrl+Alt+Space', brain: () => brain, ears: () => ears,
+    hidden: () => new Set(), apps: () => [], examples: () => [], speakQuestions: () => false, ...more,
+  });
+}
+
+function tap(conversation: Conversation): void {
+  conversation.talk(true);
+  conversation.talk(false);
+}
+
+async function say(conversation: Conversation, words: string | Error): Promise<void> {
+  heard = words;
+  conversation.talk(true);
+  await clock.sleep(900);
+  conversation.talk(false);
+  await conversation.fromBar({ do: 'sound', wav: SOUND });
+}
+
+/** Types into the bar. Resolves when the work that follows from it is over. */
+const type = (conversation: Conversation, words: string): Promise<void> => conversation.fromBar({ do: 'words', words });
+
+async function until(what: string, check: () => boolean): Promise<void> {
+  for (let i = 0; i < 5000; i++) {
+    if (check()) return;
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  assert.fail(`never happened: ${what}\nlast: ${stage.log.slice(-12).join(' | ')}`);
+}
+
+const showing = (show: BarView['show']) => (): boolean => stage.view.show === show;
+
+describe('asking for something', () => {
+  test('a tap opens the text field, and what is typed gets done', async () => {
+    const conversation = begin(['say "On it."\nclick #1 "Save"\n', 'done "Saved."\n']);
+    tap(conversation);
+    assert.equal(stage.shows, 'typing');
+    await until('the bar has the keyboard', () => stage.hasKeyboard);
+    await type(conversation, 'save it');
+    assert.deepEqual(body.deeds.map((deed) => deed.do), ['click']);
+    assert.deepEqual(stage.log.slice(stage.log.indexOf('typing')).slice(0, 5), ['typing', 'takes the keyboard', 'puts the settings away', 'working', 'gives the keyboard back']);
+    assert.equal(stage.views.some((view) => view.show === 'working' && view.text === 'On it.'), true);
+    const end = stage.views.findLast((view) => view.show === 'message');
+    assert.ok(end?.show === 'message' && end.text.includes('Saved.'));
+    assert.deepEqual(end.steps.map(({ level }) => level), ['reacted']);
+  });
+
+  test('nothing moves before the program in front has the keyboard back', async () => {
+    let over = (): void => {};
+    stage.handover = new Promise((resolve) => { over = resolve; });
+    const conversation = begin(['click #1 "Save"\n', 'done "Saved."\n']);
+    tap(conversation);
+    const work = type(conversation, 'save it');
+    await until('the bar shows the work', showing('working'));
+    await clock.sleep(1000);
+    assert.equal(brain.turns.length, 0);
+    over();
+    await work;
+    assert.equal(body.deeds.length, 1);
+  });
+
+  test('the settings are out of the way before the work begins', async () => {
+    const conversation = begin(['done "Saved."\n']);
+    await type(conversation, 'save it');
+    assert.ok(stage.log.includes('puts the settings away') && stage.log.indexOf('puts the settings away') < stage.log.indexOf('working'));
+  });
+
+  test('the model is loaded while the person still speaks, and not again during the work', async () => {
+    let loaded = 0;
+    const conversation = begin(['wait 5000\ndone "Waited."\n'], { brain: () => Object.assign(brain, { warm: async () => { loaded++; } }) });
+    conversation.talk(true);
+    assert.equal(loaded, 1);
+    heard = 'wait a little';
+    await clock.sleep(900);
+    conversation.talk(false);
+    const work = conversation.fromBar({ do: 'sound', wav: SOUND });
+    await until('it works', showing('working'));
+    conversation.talk(true);
+    conversation.talk(false);
+    assert.equal(loaded, 1);
+    await conversation.leave();
+    await work;
+  });
+
+  test('a second tap closes the text field again', async () => {
+    const conversation = begin([]);
+    tap(conversation);
+    tap(conversation);
+    assert.equal(stage.shows, 'nothing');
+    await until('the keyboard is given back', () => !stage.hasKeyboard);
+  });
+
+  test('held, the shortcut opens the microphone for as long as it is held', async () => {
+    const conversation = begin(['done "It is Tuesday."\n']);
+    await say(conversation, 'what day is it');
+    assert.deepEqual(stage.log.slice(0, 6), ['record', 'listening with microphone', 'stop recording', 'listening', 'puts the settings away', 'working']);
+    assert.match(brain.turns[0]!.text, /what day is it/);
+  });
+
+  test('the recording of a mere tap is thrown away', async () => {
+    const conversation = begin([]);
+    heard = 'something overheard';
+    tap(conversation);
+    assert.deepEqual(stage.log.slice(0, 3), ['record', 'listening with microphone', 'forget the recording']);
+    await conversation.fromBar({ do: 'sound', wav: SOUND });
+    assert.equal(stage.shows, 'typing');
+    assert.equal(brain.turns.length, 0);
+  });
+
+  test('Escape closes the microphone although the shortcut is still held, and letting go opens nothing', async () => {
+    const conversation = begin(['done "It is Tuesday."\n']);
+    conversation.talk(true);
+    await clock.sleep(900);
+    await conversation.fromBar({ do: 'close' });
+    assert.deepEqual(stage.log.slice(-2), ['forget the recording', 'nothing']);
+    await clock.sleep(900);
+    conversation.talk(false);
+    assert.equal(stage.shows, 'nothing');
+    await say(conversation, 'what day is it');
+    assert.equal(stage.text, 'It is Tuesday.');
+  });
+
+  test('a desk that goes away closes the microphone too', async () => {
+    const conversation = begin([]);
+    conversation.talk(true);
+    assert.equal(await conversation.leave(), false, 'no work was cut short');
+    assert.ok(stage.log.includes('forget the recording'));
+  });
+
+  test('without ears the shortcut only opens the text field', () => {
+    const conversation = begin([], { ears: () => null });
+    conversation.talk(true);
+    conversation.talk(false);
+    assert.ok(!stage.log.includes('record'));
+    assert.equal(stage.shows, 'typing');
+  });
+
+  test('a short command needs no model, and nobody claims that it worked when it did not', async () => {
+    const conversation = begin([], { brain: () => null });
+    await type(conversation, 'scroll down');
+    assert.deepEqual(body.deeds.map((deed) => deed.do), ['scroll']);
+    assert.ok(stage.view.show === 'message');
+    const [step] = stage.view.steps;
+    assert.equal(step?.level, 'nothing');
+    assert.equal(stage.text, step.proof);
+  });
+
+  test('a key that shows nothing has done its work, and one that was kept back has not', async () => {
+    const quiet = begin([], { brain: () => null });
+    await type(quiet, 'copy');
+    assert.deepEqual(body.deeds.map((deed) => deed.do), ['press']);
+    assert.equal(stage.text, t.ending(ENDED).text);
+    await quiet.fromBar({ do: 'close' });
+
+    // Enter on a button that sends needs a yes, and the person says no.
+    body.app = 'mail';
+    body.things = [{ role: 'button', name: 'Send', x: 0.3, y: 0.3 }];
+    body.focus = body.things[0]!;
+    const refused = begin([], { brain: () => null });
+    const work = type(refused, 'press enter');
+    await until('the question', showing('approval'));
+    await refused.fromBar({ do: 'no' });
+    await work;
+    assert.equal(body.deeds.length, 1);
+    assert.equal(stage.text, t.bar.leftUndone);
+  });
+
+  test('without a model it says so and shows the way to the settings', async () => {
+    const conversation = begin([], { brain: () => null });
+    tap(conversation);
+    await type(conversation, 'do something');
+    const { view } = stage;
+    assert.ok(view.show === 'message' && view.text === t.bar.noModel);
+    await conversation.fromBar(view.buttons[0]!.sends);
+    assert.equal(stage.log.at(-1), 'settings');
+    assert.equal(stage.shows, 'nothing');
+  });
+
+  test('the next request knows the one before', async () => {
+    const conversation = begin(['done "The mail is written."\n', 'done "Sent."\n']);
+    await type(conversation, 'write to Kim');
+    await type(conversation, 'now send it');
+    assert.match(brain.turns[1]!.text, /before this, the person asked "write to Kim", and it ended with "The mail is written\."/);
+  });
+
+  test('after ten minutes it is forgotten', async () => {
+    const conversation = begin(['done "The mail is written."\n', 'done "Sent."\n']);
+    await type(conversation, 'write to Kim');
+    await clock.sleep(11 * 60_000);
+    await type(conversation, 'now send it');
+    assert.doesNotMatch(brain.turns[1]!.text, /before this/);
+  });
+});
+
+describe('when hearing goes wrong', () => {
+  test('silence, a refused microphone and a deaf service each get a sentence', async () => {
+    const conversation = begin([]);
+    await say(conversation, '');
+    assert.equal(stage.text, t.bar.heardNothing);
+
+    conversation.talk(true);
+    await conversation.fromBar({ do: 'sound', wav: null, problem: 'NotAllowedError' });
+    assert.equal(stage.text, t.bar.noMicrophone('NotAllowedError'));
+    conversation.talk(false);
+
+    const error = new ServiceError('key', 'wrong key');
+    await say(conversation, error);
+    assert.equal(stage.views.some((view) => 'text' in view && view.text === t.bar.notUnderstood(error)), true);
+  });
+
+  test('a microphone that opens or fails too late leaves nobody waiting', async () => {
+    const conversation = begin([]);
+    for (const [answer, words] of [
+      [{ do: 'sound', wav: null }, t.bar.heardNothing],
+      [{ do: 'sound', wav: null, problem: 'NotReadableError' }, t.bar.noMicrophone('NotReadableError')],
+    ] as const) {
+      conversation.talk(true);
+      await clock.sleep(900);
+      conversation.talk(false);
+      assert.equal(stage.shows, 'listening');
+      await conversation.fromBar(answer);
+      assert.equal(stage.text, words);
+    }
+    tap(conversation);
+    await conversation.fromBar({ do: 'sound', wav: null });
+    assert.equal(stage.shows, 'typing', 'after a tap there is nothing to say about it');
+  });
+
+  test('pressing again forgets the recording that is still being understood', async () => {
+    let finish: (words: string) => void = () => {};
+    const slow: Ears = { label: 'slow', hear: (_wav, _language, signal) => new Promise((resolve, reject) => { finish = resolve; signal.addEventListener('abort', () => reject(signal.reason)); }) };
+    const conversation = begin([], { ears: () => slow });
+    conversation.talk(true);
+    await clock.sleep(900);
+    conversation.talk(false);
+    const first = conversation.fromBar({ do: 'sound', wav: SOUND });
+    conversation.talk(true);
+    finish('too late');
+    await first;
+    assert.equal(brain.turns.length, 0);
+    assert.equal(stage.log.at(-1), 'listening with microphone');
+  });
+});
+
+describe('while it works', () => {
+  /** Keeps thinking until it is told to stop. */
+  const forever: Answer = async function* (_turn: unknown, signal: AbortSignal) {
+    yield 'click #2 "Bold"\n';
+    await clock.sleep(60_000, signal);
+    return { inputTokens: 1, outputTokens: 1 };
+  } as unknown as Answer;
+
+  test('a hand on the mouse stops it, and it goes on only when told', async () => {
+    const conversation = begin([forever, 'done "Finished."\n']);
+    const work = type(conversation, 'go');
+    await until('the first press', () => body.deeds.length === 1);
+    body.signal({ type: 'takeover', by: 'mouse' });
+    assert.equal(stage.text, t.bar.tookOver);
+    await clock.sleep(30_000);
+    assert.equal(brain.turns.length, 1, 'nothing happens by itself');
+    await conversation.fromBar({ do: 'go-on' });
+    await work;
+    assert.match(brain.turns[1]!.text, /the person used the computer themselves/);
+  });
+
+  test('words change what it does', async () => {
+    const conversation = begin([forever, 'done "In red."\n']);
+    const work = type(conversation, 'make it bold');
+    await until('the first press', () => body.deeds.length === 1);
+    tap(conversation);
+    assert.equal(stage.shows, 'typing');
+    await type(conversation, 'and red, please');
+    await work;
+    assert.match(brain.turns[1]!.text, /person: "and red, please"/);
+  });
+
+  test('closing the text field leaves it resting, not blaming the person', async () => {
+    const conversation = begin([forever, 'done "ok"\n']);
+    const work = type(conversation, 'go');
+    await until('the first press', () => body.deeds.length === 1);
+    tap(conversation);
+    await conversation.fromBar({ do: 'close' });
+    assert.equal(stage.text, t.bar.paused);
+    await conversation.fromBar({ do: 'go-on' });
+    await work;
+  });
+
+  test('stop is stop, by word, by button and by closing the bar', async () => {
+    for (const stop of [
+      (conversation: Conversation) => type(conversation, 'stop'),
+      (conversation: Conversation) => conversation.fromBar({ do: 'stop' }),
+      (conversation: Conversation) => conversation.fromBar({ do: 'close' }),
+    ]) {
+      const deeds = body.deeds.length;
+      const conversation = begin([forever]);
+      const work = type(conversation, 'go');
+      await until('the first press', () => body.deeds.length === deeds + 1);
+      await stop(conversation);
+      await work;
+      assert.equal(brain.turns.length, 1);
+    }
+  });
+});
+
+describe('asking for a yes', () => {
+  const asking = (): Conversation => begin(['click #1 "Save" !\n', 'done "Saved."\n']);
+
+  test('the step waits for the button, and the ring shows where it will press', async () => {
+    const conversation = asking();
+    const work = type(conversation, 'go');
+    await until('the question', showing('approval'));
+    assert.equal(body.deeds.length, 0);
+    assert.equal(stage.hasKeyboard, false, 'a key pressed by chance must not answer');
+    assert.equal(stage.drawn.at(-1)?.do, 'aim');
+    const { view } = stage;
+    assert.ok(view.show === 'approval' && view.piece !== null);
+    await conversation.fromBar(view.buttons.find(({ strong }) => strong)!.sends);
+    await work;
+    assert.equal(body.deeds.length, 1);
+  });
+
+  test('no means no', async () => {
+    const conversation = begin(['click #1 "Save" !\n', 'stuck "You said no."\n']);
+    const work = type(conversation, 'go');
+    await until('the question', showing('approval'));
+    await conversation.fromBar({ do: 'no' });
+    await work;
+    assert.equal(body.deeds.length, 0);
+    assert.match(brain.turns[1]!.text, /person: no, not that/);
+  });
+
+  test('a spoken yes counts', async () => {
+    const conversation = asking();
+    const work = type(conversation, 'go');
+    await until('the question', showing('approval'));
+    await say(conversation, 'Yes.');
+    await work;
+    assert.equal(body.deeds.length, 1);
+  });
+
+  test('anything else is a no and is passed on', async () => {
+    const conversation = begin(['click #1 "Save" !\n', 'done "Bold it is."\n']);
+    const work = type(conversation, 'go');
+    await until('the question', showing('approval'));
+    await say(conversation, 'press Bold first');
+    await work;
+    assert.equal(body.deeds.length, 0);
+    assert.match(brain.turns[1]!.text, /person: "press Bold first"/);
+  });
+
+  test('a tap gives the bar the keyboard, so that one can answer without a mouse', async () => {
+    const conversation = asking();
+    const work = type(conversation, 'go');
+    await until('the question', showing('approval'));
+    tap(conversation);
+    await until('the bar has the keyboard', () => stage.hasKeyboard);
+    assert.equal(stage.shows, 'approval');
+    await conversation.fromBar({ do: 'yes' });
+    await work;
+    assert.equal(stage.hasKeyboard, false);
+    assert.equal(body.deeds.length, 1);
+  });
+
+  test('words that come too late for one question do not answer the next', async () => {
+    const conversation = begin(['click #1 "Save" !\nclick #2 "Bold" !\n', 'done "ok"\n']);
+    const work = type(conversation, 'go');
+    await until('the first question', showing('approval'));
+    // They say yes, and while it is still being written down they also press the button.
+    let written = (_words: string): void => {};
+    slow = new Promise((resolve) => { written = resolve; });
+    const spoken = say(conversation, 'yes');
+    await clock.sleep(1000);
+    await conversation.fromBar({ do: 'yes' });
+    await until('the second question', () => stage.view.show === 'approval' && body.deeds.length === 1);
+    written('yes');
+    await spoken;
+    await clock.sleep(1000);
+    assert.equal(body.deeds.length, 1);
+    assert.equal(stage.shows, 'approval');
+    await conversation.fromBar({ do: 'no' });
+    await work;
+    assert.equal(body.deeds.length, 1);
+  });
+
+  test('stopping takes the question back', async () => {
+    const conversation = asking();
+    const work = type(conversation, 'go');
+    await until('the question', showing('approval'));
+    body.signal({ type: 'stop' });
+    await work;
+    assert.equal(body.deeds.length, 0);
+    assert.notEqual(stage.view.show, 'approval');
+  });
+});
+
+describe('a question of the brain', () => {
+  test('is answered by typing', async () => {
+    const conversation = begin(['ask "Which folder?"\n', 'done "Put into Work."\n'], { speakQuestions: () => true });
+    const work = type(conversation, 'file it');
+    await until('the question', showing('question'));
+    assert.ok(stage.log.includes('says Which folder?'));
+    await until('the bar has the keyboard', () => stage.hasKeyboard);
+    await type(conversation, 'Work');
+    await work;
+    assert.match(brain.turns[1]!.text, /ask "Which folder\?"\nperson: "Work"/);
+  });
+
+  test('a password is never typed into the bar', async () => {
+    const conversation = begin(['ask "Please type your password."\n', 'done "You are in."\n']);
+    const work = type(conversation, 'log in');
+    await until('the question', showing('message'));
+    const { view } = stage;
+    assert.ok(view.show === 'message');
+    assert.deepEqual([view.text, view.detail], ['Please type your password.', t.bar.typeThere]);
+    await clock.sleep(1000);
+    assert.equal(stage.hasKeyboard, false);
+    await conversation.fromBar(view.buttons.find(({ strong }) => strong)!.sends);
+    await work;
+    assert.match(brain.turns[1]!.text, /ask "Please type your password\."\nperson: "go on"/);
+  });
+
+  test('closing it is an answer too', async () => {
+    const conversation = begin(['ask "Which folder?"\n', 'stuck "Then I leave it."\n']);
+    const work = type(conversation, 'file it');
+    await until('the question', showing('question'));
+    await conversation.fromBar({ do: 'close' });
+    await work;
+    assert.match(brain.turns[1]!.text, /did not want to answer/);
+  });
+});
+
+describe('afterwards', () => {
+  test('a good end closes by itself, a bad one stays until it was seen', async () => {
+    const good = begin(['done "Saved."\n']);
+    await type(good, 'go');
+    await clock.sleep(20_000);
+    assert.equal(stage.shows, 'nothing');
+
+    const bad = begin([new ServiceError('key', 'wrong key')]);
+    await type(bad, 'go');
+    await clock.sleep(600_000);
+    assert.equal(stage.shows, 'message');
+    await bad.fromBar({ do: 'close' });
+    assert.equal(stage.shows, 'nothing');
+  });
+
+  test('it waits while the mouse rests on it', async () => {
+    const conversation = begin(['done "Saved."\n']);
+    await type(conversation, 'go');
+    await conversation.fromBar({ do: 'hover', on: true });
+    await clock.sleep(60_000);
+    assert.equal(stage.shows, 'message');
+    await conversation.fromBar({ do: 'hover', on: false });
+    await clock.sleep(5000);
+    assert.equal(stage.shows, 'nothing');
+  });
+
+  test('nothing is drawn twice, because that would throw typed text away', async () => {
+    const conversation = begin(['say "On it."\nclick #1 "Save"\ndone "ok"\n', 'done "ok"\n']);
+    await type(conversation, 'go');
+    for (let i = 1; i < stage.views.length; i++) assert.notDeepEqual(stage.views[i], stage.views[i - 1]);
+  });
+});

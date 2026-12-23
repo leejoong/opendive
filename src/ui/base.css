@@ -1,0 +1,40 @@
+:root {
+  color-scheme: light dark;
+  --paper: #ffffff;
+  --wash: #f3f3f3;
+  --hair: #d6d6d6;
+  --soft: #6b6b6b;
+  --ink: #141414;
+  font: 15px/1.5 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  color: var(--ink);
+  background: var(--paper);
+}
+:root:lang(ko) {
+  font-family: "Pretendard Variable", "Pretendard", "Segoe UI Variable Text", "Malgun Gothic", system-ui, sans-serif;
+  word-break: keep-all;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #1a1a1a;
+    --wash: #262626;
+    --hair: #434343;
+    --soft: #a3a3a3;
+    --ink: #f4f4f4;
+  }
+}
+
+* { box-sizing: border-box; margin: 0; }
+button, input, select, textarea { font: inherit; color: inherit; }
+[hidden] { display: none !important; }
+
+button {
+  padding: 7px 16px;
+  border: 1px solid var(--hair);
+  border-radius: 8px;
+  background: transparent;
+}
+button:hover { background: var(--wash); }
+button.strong { border-color: var(--ink); background: var(--ink); color: var(--paper); }
+button.strong:hover { opacity: .86; }
+button[aria-disabled="true"] { opacity: .5; cursor: default; }
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }

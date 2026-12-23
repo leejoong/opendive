@@ -8,6 +8,9 @@ const CTRL = 0x11;
 const ALT = 0x12;
 const SPACE = 0x20;
 const A = 0x41;
+const CAPS_LOCK = 0x14;
+const HAN_ENG = 0x15;
+const HANJA = 0x19;
 
 let watcher: Watcher;
 let clock = 0;
@@ -20,7 +23,8 @@ const arm = () => { clock += 1000; assert.equal(watcher.arm(true, clock), true);
 
 beforeEach(() => {
   clock = 1000;
-  watcher = new Watcher({ talk: { mods: ['ctrl', 'alt'], vk: SPACE } });
+  watcher = new Watcher();
+  watcher.setTalk({ mods: ['ctrl', 'alt'], vk: SPACE });
 });
 
 describe('takeover', () => {
@@ -99,6 +103,16 @@ describe('takeover', () => {
     assert.equal(watcher.settle(clock), true);
   });
 
+  test('keys that never report their release hold nothing up', () => {
+    for (const vk of [CAPS_LOCK, HAN_ENG, HANJA]) {
+      press(vk);
+      watcher.arm(true, clock);
+      clock += 300;
+      assert.equal(watcher.settle(clock), true, `key ${vk}`);
+      assert.deepEqual(press(vk), [{ type: 'takeover', by: 'keyboard' }], 'a press of the person all the same');
+    }
+  });
+
   test('the mouse still leaving the "go on" button does not stop the work', () => {
     watcher.feed({ kind: 'button', down: true, ours: false, at: clock });
     watcher.arm(true, clock);
@@ -167,8 +181,16 @@ describe('the talk shortcut', () => {
       assert.deepEqual(press(SPACE), [], 'auto-repeat');
       assert.deepEqual(release(first), [{ type: 'talk', down: false }]);
       for (const vk of [SPACE, CTRL, ALT]) if (vk !== first) assert.deepEqual(release(vk), []);
-      assert.equal(watcher.isArmed, true);
     }
+  });
+
+  test('ends the work at once, before anybody has understood a word', () => {
+    arm();
+    press(CTRL); press(ALT); press(SPACE);
+    assert.equal(watcher.isArmed, false);
+    for (const vk of [SPACE, CTRL, ALT]) release(vk);
+    clock += 5000;
+    assert.equal(watcher.settle(clock), false, 'and it begins again only when it is told to');
   });
 
   test('needs exactly its own modifiers', () => {
@@ -180,6 +202,15 @@ describe('the talk shortcut', () => {
   test('works while nothing is running', () => {
     press(CTRL); press(ALT);
     assert.deepEqual(press(SPACE), [{ type: 'talk', down: true }]);
+  });
+
+  test('reported as a whole, it still needs the hands of the person on its modifiers', () => {
+    assert.deepEqual(watcher.talkPressed(clock), [], 'they are still on their way');
+    press(CTRL, true); press(ALT, true);
+    assert.deepEqual(watcher.talkPressed(clock), [], 'we pressed them, so the microphone stays off');
+    press(CTRL); press(ALT);
+    assert.deepEqual(watcher.talkPressed(clock), [{ type: 'talk', down: true }]);
+    assert.deepEqual(release(SPACE), [{ type: 'talk', down: false }]);
   });
 
   test('can be changed or switched off', () => {

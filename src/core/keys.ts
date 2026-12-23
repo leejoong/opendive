@@ -16,6 +16,14 @@ export const KEYS: ReadonlySet<string> = new Set([
 
 export const MODIFIERS: ReadonlySet<string> = new Set(['ctrl', 'alt', 'shift', 'win']);
 
+/** ['ctrl', 'alt', 'space'] as people read it: Ctrl+Alt+Space. */
+export const readable = (keys: readonly string[]): string => keys.map((key) => key.charAt(0).toUpperCase() + key.slice(1)).join('+');
+
+/** Keys that do their work without showing anything. */
+const QUIET: ReadonlySet<string> = new Set(['ctrl+c', 'ctrl+insert', 'ctrl+s', 'ctrl', 'shift', 'alt', 'printscreen', 'win+printscreen']);
+
+export const isQuiet = (keys: readonly string[]): boolean => QUIET.has(keys.join('+'));
+
 const OTHER_NAMES: Readonly<Record<string, string>> = {
   return: 'enter', escape: 'esc', control: 'ctrl', ctl: 'ctrl', option: 'alt', opt: 'alt',
   cmd: 'win', command: 'win', super: 'win', meta: 'win', windows: 'win', winkey: 'win',

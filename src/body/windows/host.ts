@@ -36,9 +36,10 @@ const calls: Record<string, (hands: Hands, ...args: any[]) => unknown> = {
   arm: (h, on) => h.arm(on),
   letGo: (h) => h.letGo(),
   front: (h, budget) => h.front(budget),
-  read: (h, budget, withTexts) => h.read(budget, withTexts),
+  read: (h, budget, withTexts, near) => h.read(budget, withTexts, near),
   under: (h, spot) => h.under(spot),
   windows: (h) => h.windows(),
+  place: (h) => h.place(),
   frontHandle: (h) => h.frontHandle(),
   bringForward: (h, window) => h.bringForward(window),
   setTalk: (h, chord) => h.setTalk(chord),
@@ -50,8 +51,13 @@ const calls: Record<string, (hands: Hands, ...args: any[]) => unknown> = {
 port.listen(async ({ id, call, args }) => {
   try {
     if (call === 'start') {
-      const { talk, ourselves } = args[0] as Pick<HandsOptions, 'talk' | 'ourselves'>;
-      hands = new Hands({ talk, ourselves: [...ourselves, process.pid], onSignal: (signal) => port.send({ event: 'signal', signal }) });
+      const ourselves = args[0] as number[];
+      hands = new Hands({
+        ourselves: [...ourselves, process.pid],
+        onSignal: (signal) => port.send({ event: 'signal', signal }),
+        // Without a guard the hands stay still for good. The app hears of it and opens the desk again.
+        onEnd: () => process.exit(1),
+      });
       await hands.start();
       port.send({ id, value: hands.display });
       return;

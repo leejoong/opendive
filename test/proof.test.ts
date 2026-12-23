@@ -105,6 +105,23 @@ describe('what a step showed', () => {
     assert.equal(proof.detail, 'the keyboard focus is now on: edit "Mail"');
   });
 
+  test('the name of a window that is in front already is no button that failed', async () => {
+    body.title = 'Calculator';
+    const proof = await after(click, () => {}, element(1, 'text', 'Calculator', 0.5, 0.5));
+    assert.deepEqual([proof.level, proof.detail, proof.idle], ['shown', 'the window "Calculator" (notes.exe) is in front already', true]);
+    // A button of that name could have been meant to do something.
+    const button = await after(click, () => {}, element(1, 'button', 'Calculator', 0.5, 0.5));
+    assert.deepEqual([button.level, button.detail], ['nothing', 'nothing on the screen changed; the window "Calculator" (notes.exe) is in front already']);
+    assert.equal((await after(click, () => {}, element(1, 'text', 'Total', 0.5, 0.5))).level, 'nothing');
+  });
+
+  test('a click into the field that has the focus already is told as that', async () => {
+    body.things = [{ role: 'edit', name: 'Name', x: 0.5, y: 0.5 }, { role: 'edit', name: 'Mail', x: 0.5, y: 0.8 }];
+    const [name] = (await body.read(0)).elements;
+    assert.equal((await after(click, () => { body.focus = body.things[0]!; }, name)).idle, undefined);
+    assert.equal((await after(click, () => {}, name)).idle, true);
+  });
+
   test('copying shows nothing, and is not waited for', async () => {
     const proof = await after({ do: 'press', keys: ['ctrl', 'c'] }, () => {});
     assert.match(proof.detail, /usual for this key/);
@@ -129,7 +146,7 @@ describe('what a step showed', () => {
   test('where the text cannot be read, the picture decides and says so', async () => {
     body.things = [{ role: 'custom', name: 'Canvas', x: 0.5, y: 0.5 }];
     body.focus = body.things[0]!;
-    assert.match((await after({ do: 'type', text: 'Hi' }, () => body.paint(0.5, 0.5))).detail, /check it in the picture/);
+    assert.match((await after({ do: 'type', text: 'Hi' }, () => body.paint(0.5, 0.5))).detail, /look whether it is there/);
     assert.equal((await after({ do: 'type', text: 'Hi' }, () => {})).level, 'nothing');
   });
 
@@ -155,6 +172,17 @@ describe('aiming', () => {
   test('a number that does not exist', () => assert.match(hit(aim({ by: 'element', id: 9 }, '', buttons))!, /no element #9/));
   test('a wrong number gives way to the right name', () => assert.equal(hit(aim({ by: 'element', id: 2 }, 'Save', buttons)), 'Save'));
   test('not when two things carry the name', () => assert.equal(hit(aim({ by: 'element', id: 2 }, 'Copy', buttons)), 'Delete'));
+  test('by name alone, when it leaves no doubt', () => {
+    const named = (name: string) => hit(aim({ by: 'name', name }, name, more));
+    const more = scene([...buttons.elements, element(5, 'text', 'City', 0.2, 0.1), element(6, 'edit', 'City', 0.4, 0.1), element(7, 'list item', 'Mina Park, Lunch on Thursday?', 0.4, 0.2), element(8, 'text', 'Total', 0.4, 0.3)]);
+    assert.equal(named('save'), 'Save');
+    assert.equal(named('Total'), 'Total');
+    const field = aim({ by: 'name', name: 'City' }, 'City', more);
+    assert.equal('problem' in field ? field.problem : field.element?.role, 'edit', 'and not the word beside it');
+    assert.match(named('Copy')!, /more than one thing is called so\. .* like #3 "Copy"$/);
+    assert.match(named('Mina Park')!, /nothing in the list is called exactly so\. .* like #7 "Mina Park, Lunch on Thursday\?"$/);
+    assert.match(named('Print')!, /nothing in the list is called exactly so\. Give the number of what you mean$/);
+  });
   test('a near miss is pulled in by the name', () => assert.equal(hit(aim(spot(0.2, 0.55), 'Save', buttons)), 'Save'));
   test('a far miss is not', () => assert.equal(hit(aim(spot(0.2, 0.9), 'Save', buttons)), undefined));
   test('the smallest thing around a spot is what gets hit', () => {

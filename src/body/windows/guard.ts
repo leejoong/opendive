@@ -11,24 +11,32 @@
  * The flag lives in shared memory, so the hands see it between two key strokes
  * without waiting for any message. If the guard's heartbeat stops, the hands
  * stop too: no guard, no hands.
+ *
+ * The talk shortcut is registered with Windows on top of that. Otherwise the
+ * program in front would act on it as well.
  */
 
 import { parentPort, workerData } from 'node:worker_threads';
-import { Watcher, type Chord, type RawEvent } from '../../core/watcher.ts';
+import { Watcher, type Chord, type RawEvent, type Signal } from '../../core/watcher.ts';
 import { STAMP } from './input.ts';
 import {
   CreateWindowExW, DispatchMessageW, GetAsyncKeyState, GetCurrentThread, GetCurrentThreadId, GetMessageW,
-  GetRawInputData, GetSystemMetrics, RegisterRawInputDevices, SetThreadPriority, SetTimer,
+  GetRawInputData, GetSystemMetrics, RegisterHotKey, RegisterRawInputDevices, SetThreadPriority, SetTimer,
+  UnregisterHotKey,
 } from './native.ts';
-import { ARM_MESSAGE, SHARED, TALK_MESSAGE, type GuardData, type GuardNews } from './shared.ts';
+import { ARM_MESSAGE, SHARED, TALK_MESSAGE, endsWork, type GuardData, type GuardNews } from './shared.ts';
 
 const WM_INPUT = 0x00ff;
 const WM_TIMER = 0x0113;
+const WM_HOTKEY = 0x0312;
 const HWND_MESSAGE = -3;
 const RID_INPUT = 0x10000003;
 const RIDEV_INPUTSINK = 0x00000100;
 const HEADER = 24;
 const BEAT_MS = 50;
+const TALK_KEY = 1;
+const MOD_NOREPEAT = 0x4000;
+const MOD_BITS = { alt: 1, ctrl: 2, shift: 4, win: 8 } as const;
 
 const RI_MOUSE_BUTTON_DOWN = 0x0001 | 0x0004 | 0x0010 | 0x0040 | 0x0100;
 const RI_MOUSE_WHEELS = 0x0400 | 0x0800;
@@ -36,11 +44,20 @@ const MOUSE_MOVE_ABSOLUTE = 0x01;
 const MOUSE_VIRTUAL_DESKTOP = 0x02;
 const RI_KEY_BREAK = 0x01;
 
-const { shared: memory, talk } = workerData as GuardData;
+const GENERIC = 0x01;
+const DIGITIZER = 0x0d;
+/** What Windows is asked to report: the kind of device and the device. */
+const MOUSE_AND_KEYBOARD = [[GENERIC, 0x02], [GENERIC, 0x06]] as const;
+/** Programs that understand touch get it as touch, and no mouse is reported at all. */
+const FINGERS_AND_PENS = [[DIGITIZER, 0x04], [DIGITIZER, 0x02], [DIGITIZER, 0x01]] as const;
+
+const { shared: memory } = workerData as GuardData;
 const shared = new Int32Array(memory);
 const news = (message: GuardNews): void => parentPort!.postMessage(message);
 
-const watcher = new Watcher({ talk });
+const watcher = new Watcher();
+/** Heartbeats left in which the modifiers of a pressed talk shortcut may still arrive. */
+let talkWaits = 0;
 
 /** Where each absolute device last was: tablets and remote desktops send places, not distances. */
 const lastPlace = new Map<string, { x: number; y: number }>();
@@ -60,9 +77,11 @@ const packetSize = Buffer.alloc(4);
 function readPacket(handle: number | bigint): RawEvent[] {
   packetSize.writeUInt32LE(packet.length, 0);
   const got = GetRawInputData(handle, RID_INPUT, packet, packetSize, HEADER) as number;
-  if (got === 0xffffffff || got < HEADER) return [];
-  const type = packet.readUInt32LE(0);
   const at = performance.now();
+  // Only what a touch screen says about ten fingers is ever longer than the packet.
+  const type = got === 0xffffffff ? 2 : packet.readUInt32LE(0);
+  if (type === 2) return [{ kind: 'button', down: true, ours: false, at }];
+  if (got < HEADER) return [];
 
   if (type === 0) {
     const flags = packet.readUInt16LE(HEADER);
@@ -94,9 +113,9 @@ function readPacket(handle: number | bigint): RawEvent[] {
   return [];
 }
 
-function report(event: RawEvent): void {
-  for (const signal of watcher.feed(event)) {
-    if (signal.type !== 'talk') {
+function report(signals: Signal[]): void {
+  for (const signal of signals) {
+    if (endsWork(signal)) {
       Atomics.store(shared, SHARED.taken, 1);
       Atomics.store(shared, SHARED.armed, 0);
     }
@@ -104,32 +123,46 @@ function report(event: RawEvent): void {
   }
 }
 
+/**
+ * Asks Windows for the shortcut. From then on its press arrives as a message
+ * of its own, not as raw input; the release still does.
+ */
+function claimTalk(chord: Chord | null): void {
+  UnregisterHotKey(0, TALK_KEY);
+  const mods = (chord?.mods ?? []).reduce((sum, mod) => sum | MOD_BITS[mod], MOD_NOREPEAT);
+  const ours = !chord || RegisterHotKey(0, TALK_KEY, mods, chord.vk) !== 0;
+  watcher.setTalk(chord);
+  talkWaits = 0;
+  Atomics.store(shared, SHARED.talk, ours ? 1 : 2);
+}
+
 function beat(): void {
   Atomics.store(shared, SHARED.beat, Date.now() & 0x7fffffff);
+  if (talkWaits > 0) talkWaits--;
   // A release can get lost, for example when Windows shows a prompt of its own.
   for (const vk of watcher.holding()) {
     if ((GetAsyncKeyState(vk) & 0x8000) === 0) {
-      report({ kind: 'key', vk, down: false, ours: false, at: performance.now() });
+      report(watcher.feed({ kind: 'key', vk, down: false, ours: false, at: performance.now() }));
     }
   }
   if (watcher.settle(performance.now())) Atomics.store(shared, SHARED.armed, 1);
 }
 
-function listen(window: number): boolean {
-  const devices = Buffer.alloc(32);
-  for (const [i, usage] of [2, 6].entries()) {
-    devices.writeUInt16LE(1, i * 16);
+function listen(window: number, to: ReadonlyArray<readonly [number, number]>): boolean {
+  const devices = Buffer.alloc(16 * to.length);
+  for (const [i, [page, usage]] of to.entries()) {
+    devices.writeUInt16LE(page, i * 16);
     devices.writeUInt16LE(usage, i * 16 + 2);
     devices.writeUInt32LE(RIDEV_INPUTSINK, i * 16 + 4);
     devices.writeBigInt64LE(BigInt(window), i * 16 + 8);
   }
-  return RegisterRawInputDevices(devices, 2, 16) !== 0;
+  return RegisterRawInputDevices(devices, to.length, 16) !== 0;
 }
 
 function run(): void {
   SetThreadPriority(GetCurrentThread(), 1);
   const window = CreateWindowExW(0, 'STATIC', 'guard', 0, 0, 0, 0, 0, HWND_MESSAGE, 0, 0, null) as number;
-  if (!window || !listen(window)) {
+  if (!window || !listen(window, MOUSE_AND_KEYBOARD) || !listen(window, FINGERS_AND_PENS)) {
     news({ type: 'broken', why: 'Windows refused the raw input registration' });
     return;
   }
@@ -143,7 +176,7 @@ function run(): void {
     if ((GetMessageW(message, 0, 0, 0) as number) <= 0) break;
     const id = message.readUInt32LE(8);
     if (id === WM_INPUT) {
-      for (const event of readPacket(message.readBigInt64LE(24))) report(event);
+      for (const event of readPacket(message.readBigInt64LE(24))) report(watcher.feed(event));
     } else if (id === WM_TIMER) {
       beat();
     } else if (id === ARM_MESSAGE) {
@@ -153,7 +186,14 @@ function run(): void {
       Atomics.store(shared, SHARED.armed, watcher.arm(on, performance.now()) ? 1 : 0);
       Atomics.store(shared, SHARED.wish, wish);
     } else if (id === TALK_MESSAGE) {
-      watcher.setTalk(unpackChord(message.readBigUInt64LE(16)));
+      claimTalk(unpackChord(message.readBigUInt64LE(16)));
+    } else if (id === WM_HOTKEY) {
+      talkWaits = 3;
+    }
+    if (talkWaits > 0) {
+      const signals = watcher.talkPressed(performance.now());
+      if (signals.length > 0) talkWaits = 0;
+      report(signals);
     }
     DispatchMessageW(message);
   }

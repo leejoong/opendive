@@ -20,7 +20,8 @@ const { SendInput, GetCursorPos } = await import('../../src/body/windows/native.
 const { INPUT_SIZE, key, VK, unicode } = await import('../../src/body/windows/input.ts');
 
 const signals: Signal[] = [];
-const hands = new Hands({ talk: { mods: ['ctrl', 'alt'], vk: VK.space! }, ourselves: [], onSignal: (signal) => signals.push(signal) });
+const hands = new Hands({ ourselves: [], onSignal: (signal) => signals.push(signal) });
+const TALK = { mods: ['ctrl', 'alt'], vk: VK.space! } as const;
 let notepad: ChildProcess;
 
 /** The same bytes without our stamp: to Windows and to the guard, that is somebody else. */
@@ -49,6 +50,7 @@ async function until(what: string, ready: () => boolean | Promise<boolean>, ms =
 
 before(async () => {
   await hands.start();
+  assert.equal(await hands.setTalk(TALK), true, 'the talk shortcut is free');
   notepad = spawn('notepad.exe', { stdio: 'ignore' });
   await until('Notepad in front', async () => (await hands.front()).app.includes('notepad'), 20_000);
   await sleep(800);
@@ -153,6 +155,31 @@ test('Esc twice means stop, and the talk shortcut is not a takeover', async () =
   assert.deepEqual(signals, [{ type: 'takeover', by: 'keyboard' }, { type: 'stop' }]);
 });
 
+test('the talk shortcut never reaches the program in front', async () => {
+  await hands.arm(true);
+  await hands.act({ do: 'press', keys: ['ctrl', 'a'] });
+  await hands.act({ do: 'press', keys: ['delete'] });
+  await hands.act({ do: 'type', text: 'before' });
+  signals.length = 0;
+  // All at once, the way a programmable mouse sends it: the modifiers may be seen after the shortcut.
+  const all = ['ctrl', 'alt', 'space'].map((name) => { const r = Buffer.from(key(VK[name]!, true)); r.fill(0, 24, 32); return r; });
+  assert.equal(SendInput(3, Buffer.concat(all), INPUT_SIZE), 3);
+  await sleep(200);
+  for (const name of ['space', 'alt', 'ctrl']) asPerson(key(VK[name]!, false));
+  await sleep(150);
+  assert.deepEqual(signals, [{ type: 'talk', down: true }, { type: 'talk', down: false }]);
+  const { focus } = await hands.front();
+  assert.equal(focus?.beforeCaret ?? focus?.value, 'before');
+});
+
+test('we cannot open the microphone ourselves', async () => {
+  await hands.arm(true);
+  signals.length = 0;
+  await hands.act({ do: 'press', keys: ['ctrl', 'alt', 'space'] }).catch(() => {});
+  await sleep(250);
+  assert.deepEqual(signals.filter((signal) => signal.type === 'talk'), []);
+});
+
 test('the elements of a window can be read, found again and pressed', async () => {
   await hands.arm(true);
   await hands.act({ do: 'press', keys: ['esc'] });
@@ -189,6 +216,21 @@ test('an app on the hidden list is neither read nor touched', async () => {
   } finally {
     hands.hidden = new Set();
   }
+});
+
+test('a store app goes by its own name, not by the frame that Windows puts around it', async () => {
+  await hands.arm(true);
+  spawn('explorer.exe', ['ms-settings:'], { stdio: 'ignore' });
+  await until('the Settings app in front', async () => (await hands.front()).app === 'systemsettings.exe', 20_000);
+  await until('its buttons', async () => (await hands.read(3000)).elements.length > 5, 15_000);
+  hands.hidden = new Set(['systemsettings.exe']);
+  try {
+    assert.equal((await hands.front()).title, '');
+    await assert.rejects(hands.act({ do: 'press', keys: ['tab'] }), { code: 'covered' });
+  } finally {
+    hands.hidden = new Set();
+  }
+  await hands.act({ do: 'press', keys: ['alt', 'f4'] });
 });
 
 test('without a guard the hands stay still', async () => {

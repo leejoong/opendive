@@ -36,8 +36,14 @@ const MODIFIER_OF: Readonly<Record<number, Modifier>> = {
   0x5b: 'win', 0x5c: 'win',
 };
 
+/**
+ * Caps Lock, Han/Eng, Hanja and their Japanese relatives. On many keyboards
+ * they report a press and never a release, so nobody can tell whether they are
+ * still held.
+ */
+const LATCHING = new Set([0x14, 0x15, 0x17, 0x19, 0xf0, 0xf1, 0xf2, 0xf3, 0xf4, 0xf5, 0xf6]);
+
 export interface WatcherOptions {
-  talk: Chord | null;
   /**
    * Mouse travel that counts as a hand on the mouse, in mouse counts. About a
    * millimetre: more than a bumped desk, far less than a person reaching for
@@ -57,7 +63,7 @@ export class Watcher {
   private readonly nudgeWindowMs: number;
   private readonly doubleEscMs: number;
   private readonly restMs: number;
-  private talk: Chord | null;
+  private talk: Chord | null = null;
 
   private wanted = false;
   private armed = false;
@@ -69,8 +75,7 @@ export class Watcher {
   private lastEsc = -Infinity;
   private talking = false;
 
-  constructor(options: WatcherOptions) {
-    this.talk = options.talk;
+  constructor(options: WatcherOptions = {}) {
     this.nudge = options.nudge ?? 40;
     this.nudgeWindowMs = options.nudgeWindowMs ?? 300;
     this.doubleEscMs = options.doubleEscMs ?? 1000;
@@ -117,6 +122,16 @@ export class Watcher {
     return [...this.held];
   }
 
+  /**
+   * The talk shortcut, when Windows reports it as a whole. Nothing comes of it
+   * unless the person is seen holding its modifiers: they may still be on
+   * their way, or the keys were pressed by us.
+   */
+  talkPressed(at: number): Signal[] {
+    if (!this.talk || !this.modsHeld(this.talk.mods)) return [];
+    return this.feed({ kind: 'key', vk: this.talk.vk, down: true, ours: false, at });
+  }
+
   feed(event: RawEvent): Signal[] {
     if (event.ours) return [];
     if (event.kind !== 'move') this.lastPress = event.at;
@@ -146,7 +161,7 @@ export class Watcher {
     const signals: Signal[] = [];
     const repeat = down && this.held.has(vk);
 
-    if (down) this.held.add(vk);
+    if (down && !LATCHING.has(vk)) this.held.add(vk);
     else this.held.delete(vk);
 
     if (vk === ESC && down && !repeat) {
@@ -160,6 +175,9 @@ export class Watcher {
 
     if (this.talk && vk === this.talk.vk && down && !repeat && this.modsHeld(this.talk.mods)) {
       this.talking = true;
+      // Whoever speaks up wants to be heard before anything else happens.
+      this.armed = false;
+      this.wanted = false;
       signals.push({ type: 'talk', down: true });
       return signals;
     }
