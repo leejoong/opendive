@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { after, before, test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
+import type { Element } from '../../src/core/types.ts';
 import type { Signal } from '../../src/core/watcher.ts';
 
 if (process.platform !== 'win32' || process.env.OPENDIVE_TEST_DESKTOP !== 'yes') {
@@ -98,11 +99,12 @@ test('text arrives whole, in any script, and can be read back', async () => {
     const start = performance.now();
     await hands.act({ do: 'type', text });
     const typed = performance.now() - start;
-    await sleep(120);
-    const { focus } = await hands.front();
-    console.log(JSON.stringify({ text, typedMs: Math.round(typed), role: focus?.role, value: focus?.value, beforeCaret: focus?.beforeCaret }));
-    const seen = (focus?.beforeCaret ?? focus?.value ?? '').replace(/\r\n?/g, '\n');
-    assert.equal(seen, text);
+    // Notepad may still be busy with the letters when all of them have been sent.
+    let field: Partial<Element> = {};
+    const seen = (): string => (field.beforeCaret ?? field.value ?? '').replace(/\r\n?/g, '\n');
+    const read = await until('the text', async () => { field = (await hands.front()).focus ?? {}; return seen() === text; }, 3000).catch(() => NaN);
+    console.log(JSON.stringify({ text, typedMs: Math.round(typed), readMs: Math.round(read), role: field.role, value: field.value, beforeCaret: field.beforeCaret }));
+    assert.equal(seen(), text);
   }
 });
 
@@ -150,6 +152,8 @@ test('Esc twice means stop, and the talk shortcut is not a takeover', async () =
   for (const name of ['space', 'alt', 'ctrl']) asPerson(key(VK[name]!, false));
   await sleep(120);
   assert.deepEqual(signals, [{ type: 'talk', down: true }, { type: 'talk', down: false }]);
+  // Whoever talks has the computer, so the work has to begin again before it can be stopped.
+  await hands.arm(true);
   signals.length = 0;
   for (let i = 0; i < 2; i++) { asPerson(key(VK.esc!, true)); asPerson(key(VK.esc!, false)); await sleep(80); }
   assert.deepEqual(signals, [{ type: 'takeover', by: 'keyboard' }, { type: 'stop' }]);

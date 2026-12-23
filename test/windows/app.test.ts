@@ -26,6 +26,7 @@ if (process.platform !== 'win32' || process.env.OPENDIVE_TEST_DESKTOP !== 'yes')
 
 const { GetForegroundWindow, GetWindowThreadProcessId, RegisterHotKey, SendInput, UnregisterHotKey } = await import('../../src/body/windows/native.ts');
 const { INPUT_SIZE, key, unicode, VK } = await import('../../src/body/windows/input.ts');
+const { describeWindow } = await import('../../src/body/windows/desk.ts');
 
 const root = path.join(import.meta.dirname, '../..');
 const results = path.join(root, 'bench/results/desktop');
@@ -140,6 +141,13 @@ before(async () => {
   spawn('notepad.exe', { stdio: 'ignore', detached: true }).unref();
   await until('Notepad', () => running('notepad.exe') === 1);
   await sleep(1500);
+  // Windows opens what nobody has clicked behind the window in front.
+  await until('Notepad in front', async () => {
+    if (describeWindow(GetForegroundWindow())?.app === 'notepad.exe') return true;
+    await press('alt', 'tab');
+    await sleep(800);
+    return false;
+  });
 
   assert.equal(isShortcutTaken(), false);
   const { ELECTRON_RUN_AS_NODE: _, ...env } = process.env;
