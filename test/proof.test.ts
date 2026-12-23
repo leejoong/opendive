@@ -111,7 +111,7 @@ describe('what a step showed', () => {
     assert.deepEqual([proof.level, proof.detail, proof.idle], ['shown', 'the window "Calculator" (notes.exe) is in front already', true]);
     // A button of that name could have been meant to do something.
     const button = await after(click, () => {}, element(1, 'button', 'Calculator', 0.5, 0.5));
-    assert.deepEqual([button.level, button.detail], ['nothing', 'nothing on the screen changed; the window "Calculator" (notes.exe) is in front already']);
+    assert.deepEqual([button.level, button.detail, button.idle], ['nothing', 'nothing on the screen changed; the window "Calculator" (notes.exe) is in front already', true]);
     assert.equal((await after(click, () => {}, element(1, 'text', 'Total', 0.5, 0.5))).level, 'nothing');
   });
 

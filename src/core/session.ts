@@ -598,7 +598,8 @@ export class Session {
         if (step.do === 'press' && isQuiet(step.keys) && result.level !== 'failed') return 'next';
         // The record has the name that was found for the step, and the tries are counted by it.
         if (this.tries.get(stepLine(this.steps.at(-1)!.step))! >= SAME_STEP_TRIES) return this.end('stuck', result.detail, 'no-effect');
-        return result.level === 'shown' || result.level === 'reacted' ? 'next' : 'fresh';
+        // What was so before the step is what the rest of the answer counts on.
+        return result.level === 'shown' || result.level === 'reacted' || result.idle ? 'next' : 'fresh';
       }
     }
   }

@@ -201,7 +201,7 @@ const OLD_PROGRAM = /\.com$/i;
 /** Lists of downloads write the size and more behind the name. */
 const WITH_SIZE = /^(\S.*?\.[a-z][a-z\d]{1,11})(?=[\s,].*\d)[\s,].*$/i;
 /** "Setup-x64", "installer (2)", "python-3.13.1-amd64". */
-const SETUP = /^install$|설치(?: ?(?:파일|프로그램))?$|(?:setup|installer)(?:full)?[._-]?(?:(?:v?\d|x64|x86|win|arm)[\w.-]*)?(?: (?:(?:v?\d|x64|x86|win|arm)[\w.-]*|\(\d+\)))*$|[ _.-](?:x64|x86|x86_64|amd64|arm64|win(?:32|64)|(?:32|64)-?bit)(?: \(\d+\))?$/i;
+const SETUP = /^install$|설치(?: ?(?:파일|프로그램))?$|(?:setup|installer)(?:full)?[._-]?(?:(?:v?\d|x64|x86|win|arm)[\w.-]*)?(?: (?:(?:v?\d|x64|x86|win|arm)[\w.-]*|\(\d+\)))*$|[ _.-](?:x64|x86|x86[_-]64|amd64|arm64|win(?:32|64)|(?:32|64)-?bit)(?: \(\d+\))?$/i;
 
 /** Some files do something when they are opened. The file manager says beside the name what kind of file it is, unless it shows only pictures. */
 function starting(file: string, { app }: Scene, element: Element | null = null): Verdict | null {

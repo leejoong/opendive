@@ -494,7 +494,7 @@ test('a terminal runs what is typed there', () => {
 test('opening a file can start something', () => {
   const files: Array<[string, string]> = [
     ['clean.bat', 'run-command'], ['setup.ps1', 'run-command'], ['KakaoTalk_Setup.exe', 'install'], ['VSCodeUserSetup-x64-1.95.3', 'install'], ['driver.msi', 'install'],
-    ['installer 2.1', 'install'], ['KakaoTalk_Setup (1)', 'install'], ['python-3.13.1-amd64', 'install'], ['Git-2.47.1-64-bit', 'install'], ['ZoomInstallerFull', 'install'], ['알집 설치 파일', 'install'], ['report.docx', 'go'], ['Setup guide', 'go'], ['setup-2.1.pdf', 'go'], ['Order', 'go'], ['삭제', 'go'], ['notes.js.txt', 'go'],
+    ['installer 2.1', 'install'], ['KakaoTalk_Setup (1)', 'install'], ['python-3.13.1-amd64', 'install'], ['LibreOffice_24.8.3_Win_x86-64', 'install'], ['Git-2.47.1-64-bit', 'install'], ['ZoomInstallerFull', 'install'], ['알집 설치 파일', 'install'], ['report.docx', 'go'], ['Setup guide', 'go'], ['setup-2.1.pdf', 'go'], ['Order', 'go'], ['삭제', 'go'], ['notes.js.txt', 'go'],
   ];
   for (const [name, wanted] of files) {
     const [element, answer] = [thing('list item', name), wanted === 'go' ? 'go' : `${wanted}: ${name}`];

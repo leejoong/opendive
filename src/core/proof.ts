@@ -255,10 +255,11 @@ async function proveReaction(deed: Deed, target: Element | null, watching: Watch
   if (deed.do === 'click' && target) {
     const standing = await proveStanding(deed.at, target, watching);
     if (standing) return standing;
-    // Some click the name of a window first, to be sure that the keys go there.
+    // Some click the name of a window first, to be sure that the keys go there. A button of that name could have been meant to do more.
     const isThere = !seen && isExactly(target.name, watching.before.scene.title);
-    if (isThere && !PRESSABLE.has(target.role)) return { level: 'shown', detail: `the window ${inFront(watching.before.scene)} is in front already`, idle: true };
-    if (isThere) return { level: 'nothing', detail: `nothing on the screen changed; the window ${inFront(watching.before.scene)} is in front already` };
+    const there = `the window ${inFront(watching.before.scene)} is in front already`;
+    if (isThere && !PRESSABLE.has(target.role)) return { level: 'shown', detail: there, idle: true };
+    if (isThere) return { level: 'nothing', detail: `nothing on the screen changed; ${there}`, idle: true };
     if (!seen && target.focused && !PRESSABLE.has(target.role)) {
       return { level: 'reacted', detail: `the ${nameOf(target)} had the keyboard focus already, and nothing else changed`, idle: true };
     }

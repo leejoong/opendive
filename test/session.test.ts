@@ -84,6 +84,15 @@ describe('working', () => {
     assert.match(told(2), /click "Save" {2}=> nothing: nothing on the screen changed/);
   });
 
+  test('but not when it was only the name of the window that is in front already', async () => {
+    body.title = 'Calculator';
+    body.things = [{ role: 'button', name: 'Calculator', x: 0.2, y: 0.9 }, field()];
+    body.dead.add('Calculator');
+    const outcome = await start(['click #1 "Calculator"\nclick #2 "Subject"\ntype "37*48"\n', 'done "ok"']).run();
+    assert.deepEqual([outcome.state, levels(), brain.turns.length], ['done', ['nothing', 'shown', 'shown'], 2]);
+    assert.match(told(2), /click "Calculator" {2}=> nothing: .* is in front already\./);
+  });
+
   test('done, written before the result could be seen, needs a second look', async () => {
     body.things = [{ role: 'button', name: 'Refresh', x: 0.3, y: 0.3 }];
     const outcome = await start(['click #1 "Refresh"\ndone "It is new"\n', 'done "New, I can see it"']).run();
