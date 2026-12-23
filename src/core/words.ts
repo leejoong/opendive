@@ -147,7 +147,7 @@ const ACTS = lists([
   ['pay', `pay …, buy …, purchase …, order, place … order, submit … order, confirm … order, complete … order,
     make … payment, submit … payment, confirm … payment, complete … payment, proceed with … payment, confirm … purchase, complete … purchase, confirm … booking, complete … booking, confirm … reservation, request to book, i'll reserve, pre-order …, preorder …, commit to buy, confirm bid, start … membership, request ride, confirm ride, confirm pickup,
     transfer, transfer money …, transfer funds …, confirm … transfer, send money …, send payment …, schedule … payment, schedule … transfer, withdraw, withdraw money …, withdraw funds …, add funds, add to credit balance, confirm swap, sell …, donate …, bid, place … bid, top up …, start … trial, start … subscription, renew … subscription,
-    결제, …결제하기, …결제 진행, …원 결제, …로 결제, 바로 결제, 지금 결제, 결제 승인, 결제 확인, 결제 요청, 결제 발권, …발권하기, …납부, …납부하기, …상환하기, 대출 신청, 청약 신청, …청약하기, 구매, …구매하기, 바로 구매, 즉시 구매, 지금 구매, 구매 확정, 주문, …주문하기, 바로 주문, 지금 주문, 주문 확정, 예약 확정, 예매 확정,
+    결제, …결제하기, …결제 진행, …원 결제, …로 결제, 바로 결제, 지금 결제, 결제 승인, 결제 확인, 결제 요청, 일시불 결제, 정기 결제 신청, 정기 결제 등록, 결제 발권, …발권하기, …납부, …납부하기, …상환하기, 대출 신청, 청약 신청, …청약하기, 구매, …구매하기, 바로 구매, 즉시 구매, 지금 구매, 구매 확정, 주문, …주문하기, 바로 주문, 지금 주문, 주문 확정, 예약 확정, 예매 확정,
     송금, …송금하기, 이체, …이체하기, 이체 실행, 즉시 이체, 바로 이체, 예약 이체, 자동이체 등록, 출금, …출금하기, 출금 신청, …입금하기, …후원하기, …기부하기, …펀딩하기, 충전, 바로 충전, …충전하기, 입찰, …입찰하기, 예약 구매, 정기 구독 신청, …정기 구독하기, …매수, …매수하기, …매수 주문, …매도, …매도하기, …매도 주문,
     …무료 체험 시작, …무료 체험 신청,
     …購入, 購入手続きへ, …購入を確定, …予約を確定, 予約内容を確定, …振込を実行, 振込実行, …課金, …チャージ, …寄付, …入札, …今すぐ買う, …注文, …注文を確定, …支払う, …支払いを確定, …決済, …送金, …振込,
@@ -204,12 +204,12 @@ const ON_BUTTONS = lists([
 ]);
 
 /** These look like an act and are none. */
-const HARMLESS = patterns(`send to, send to back, send backward …, send behind …, send feedback …, submit feedback …, submit search, submit … search, pay attention …, pay later …, buy again …,
+const HARMLESS = patterns(`send to, send to back, send backward …, send behind …, send feedback …, submit feedback …, submit search, submit … search, submit query, pay attention …, pay later …, buy again …,
   purchase history …, purchase order …, purchase orders …, purchase details …, purchase protection …, publish date …, publish settings …,
   install date …, install location …, install size …, install guide …, install instructions …, allow list …,
   accept all, accept all cookies …, accept cookies …, accept and move to next, accept change …, accept changes …, accept all changes …, accept suggestion …, accept all suggestions, allow cookies …, allow all cookies …,
   call history …, call log …, call logs …, call list …, call details …, call settings …, call options …, call center …, call centre …, call recording …, call recordings …, call forwarding …, call waiting …, call stack …, call hierarchy …, call to action …,
-  …내보내기, …뒤로 보내기, …앞으로 보내기, …자동 삭제, 최근 삭제, …검색어 삭제, …자동 전송, …미설치, …자동 설치,
+  …내보내기, …뒤로 보내기, …앞으로 보내기, …자동 삭제, 최근 삭제, …검색어 삭제, …자동 전송, …미설치, …미납부, …자동 설치,
   …비동의, …미동의, …미승인, …비허용, …미허용, …쿠키 허용, …쿠키 모두 허용, 모두 수락, …변경 내용 수락, 다음에 대한 액세스 권한 부여, …장바구니 비우기,
   已…, 未…, 待…, 取消…, 正在…, 最近…, 不允许, 不同意, 不接受, 全部接受, 接受全部, 购买记录, 支付记录, 付款记录, 发送记录, 发布记录, 安装记录, すべて受け入れる,
   cookie を許可, すべての cookie を許可, permitir … cookies, permitir todas, permitir todo, accepter les cookies …, autoriser … cookies, tout autoriser, … cookies zulassen, alle zulassen,

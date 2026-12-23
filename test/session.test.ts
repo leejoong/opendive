@@ -294,6 +294,19 @@ describe('a screen that changes under our hands', () => {
     }
   });
 
+  test('a price that runs in the title is not asked about for ever, unless something would be deleted', async () => {
+    for (const [name, asked] of [['Buy now', 2], ['Delete', 6]] as const) {
+      body.deeds.length = 0;
+      body.things = [{ role: 'button', name, x: 0.5, y: 0.5 }];
+      let price = 141_250_000;
+      const tick = (): void => { price -= 47_123; body.title = `▼ ${price.toLocaleString('en')} BTC/KRW - Exchange`; };
+      tick();
+      let questions = 0;
+      await start([`click #1 "${name}"\n`, 'done "x"'], { approve: async () => { tick(); return ++questions < 6; } }).run();
+      assert.deepEqual([questions, deeds()], [asked, name === 'Delete' ? [] : ['click']]);
+    }
+  });
+
   test('a yes for one field is none for the next', async () => {
     body.things = [{ ...field(), name: 'Card number' }, { ...field(), name: 'Message to the seller', y: 0.6 }];
     body.focus = body.things[0]!;

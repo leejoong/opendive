@@ -644,7 +644,7 @@ export class Session {
     /** What stands around a button like OK, once somebody had to know. */
     let around: Scene | null = null;
     /** What the person said yes to. It counts for this step and in this window. */
-    let granted = '';
+    let granted: Yes | null = null;
     let { aims } = places;
     /** The screen the brain saw, and after a yes the one the person saw. */
     let before: Before = { elements: view.scene.elements, base: view.base, print: view.frame.print, isApproved: false };
@@ -818,8 +818,8 @@ export class Session {
    * nothing is in the way.
    */
   private async allow(
-    verdict: Verdict, step: DeedStep, place: Aim | undefined, scene: Scene, granted: string, signal: AbortSignal,
-  ): Promise<{ yes: string; elements: Element[] } | Next> {
+    verdict: Verdict, step: DeedStep, place: Aim | undefined, scene: Scene, granted: Yes | null, signal: AbortSignal,
+  ): Promise<{ yes: Yes; elements: Element[] } | Next> {
     if (verdict.kind === 'go') return 'next';
     if (verdict.kind === 'refuse') {
       const why = {
@@ -835,10 +835,14 @@ export class Session {
     const { reason, about } = verdict;
     // What may be written into one field may not be written into the next.
     const field = scene.focus && (step.do === 'type' || step.do === 'press') ? [nameOf(scene.focus), cellOf(middle(scene.focus))] : [];
-    const yes = JSON.stringify([reason, about, scene.app, scene.window, steady(scene.title), ...field]);
-    if (yes === granted) return 'next';
+    const what = [reason, about, scene.app, scene.window, ...field];
+    const exactly = JSON.stringify([...what, steady(scene.title)]);
+    const nearly = JSON.stringify([...what, withoutNumbers(scene.title)]);
+    // Where a price runs in the title, it is another one behind every yes. The second yes settles that, unless something would be gone.
+    const isSettled = granted !== null && granted.times > 1 && granted.nearly === nearly && reason !== 'delete';
+    if (granted?.exactly === exactly || isSettled) return 'next';
     // A yes is for exactly this. A no reaches further: it also holds when the clock in the title goes on.
-    const window = [scene.app, scene.window, scene.title.replace(/[\d()[\]*•●]+/g, '').trim()];
+    const window = [scene.app, scene.window, withoutNumbers(scene.title)];
     // Another row is another thing, even when its button has the same name.
     const row = place && cellOf(place.at);
     const no = JSON.stringify(FOR_THE_WHOLE_WINDOW.has(reason) ? [reason, ...window] : [reason, about, ...window, row]);
@@ -855,7 +859,7 @@ export class Session {
       this.emit({ type: 'approval', request });
       return this.options.approve(request, this.whole.signal);
     });
-    if (allowed) return { yes, elements };
+    if (allowed) return { yes: { exactly, nearly, times: granted?.nearly === nearly ? granted.times + 1 : 1 }, elements };
     if (this.persons.length > said) return this.trouble(step, 'not carried out yet. The person answered in words of their own instead of a plain yes');
     this.denied.set(no, said);
     this.entries.push({ kind: 'no', about });
@@ -1038,6 +1042,10 @@ const isSilent = ({ elements }: Scene, button: string): boolean => elements.ever
 
 /** A title without what programs change in it all the time: the number of unread messages, the star of an unsaved text, a clock. */
 const steady = (title: string): string => calm(title.replace(/\(\d+\+?\)|\[\d+\+?\]|[*•●]/g, ''));
+const withoutNumbers = (title: string): string => title.replace(/[\d.,()[\]*•●▲▼+-]+/g, '').trim();
+
+/** What a yes was given for: exactly this, or this but for the numbers in the title, and how often in a row. */
+interface Yes { exactly: string; nearly: string; times: number }
 
 /** Places in one of these cells are the same. A row of a list is higher. */
 const cellOf = ({ x, y }: Spot): string => `${Math.round(x * 50)},${Math.round(y * 50)}`;

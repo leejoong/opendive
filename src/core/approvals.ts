@@ -86,7 +86,7 @@ const hasLists = (app: string): boolean => isFiles(app) || isMail(app);
 const isEditor = programs('winword excel powerpnt onenote hwp hcell hshow soffice.bin');
 const isPlainEditor = programs('notepad notepad++ code cursor windsurf sublime_text devenv idea64 pycharm64 webstorm64 rider64 clion64 studio64 zed emeditor editplus akelpad gvim');
 const isTerminal = programs(`cmd powershell powershell_ise pwsh windowsterminal wt conhost openconsole mintty alacritty wezterm-gui conemu64 hyper tabby warp ghostty rio kitty putty ssh bash wsl ubuntu
-  mobaxterm xshell securecrt termius ttermpro finalshell electerm`);
+  mobaxterm xshell securecrt termius ttermpro finalshell electerm wave`);
 /** The search of the Start menu. */
 const isStart = programs('searchhost searchapp startmenuexperiencehost');
 const isBrowser = programs('chrome msedge firefox whale brave opera vivaldi arc');
@@ -201,7 +201,7 @@ const OLD_PROGRAM = /\.com$/i;
 /** Lists of downloads write the size and more behind the name. */
 const WITH_SIZE = /^(\S.*?\.[a-z][a-z\d]{1,11})(?=[\s,].*\d)[\s,].*$/i;
 /** "Setup-x64", "installer (2)", "python-3.13.1-amd64". */
-const SETUP = /설치(?: ?(?:파일|프로그램))?$|(?:setup|installer)(?:full)?[._-]?(?:(?:v?\d|x64|x86|win|arm)[\w.-]*)?(?: (?:(?:v?\d|x64|x86|win|arm)[\w.-]*|\(\d+\)))*$|[ _.-](?:x64|x86|x86_64|amd64|arm64|win(?:32|64)|(?:32|64)-?bit)(?: \(\d+\))?$/i;
+const SETUP = /^install$|설치(?: ?(?:파일|프로그램))?$|(?:setup|installer)(?:full)?[._-]?(?:(?:v?\d|x64|x86|win|arm)[\w.-]*)?(?: (?:(?:v?\d|x64|x86|win|arm)[\w.-]*|\(\d+\)))*$|[ _.-](?:x64|x86|x86_64|amd64|arm64|win(?:32|64)|(?:32|64)-?bit)(?: \(\d+\))?$/i;
 
 /** Some files do something when they are opened. The file manager says beside the name what kind of file it is, unless it shows only pictures. */
 function starting(file: string, { app }: Scene, element: Element | null = null): Verdict | null {
@@ -541,9 +541,9 @@ const HOLDERS = new Set([...TAKEN, 'tree item']);
 
 /** The texts close to a spot, or all of them. What stands on the buttons is not among them. */
 function textsAround({ app, elements }: Scene, at: Spot | null): string[] {
-  const buttons = elements.filter((one) => one.role !== 'text' && (isTelling(one) || QUIET.has(one.role)));
-  const solid = hasLists(app) ? buttons : buttons.filter(({ role }) => !HOLDERS.has(role));
+  const holds = ({ role }: Element): boolean => HOLDERS.has(role) && !hasLists(app);
+  const buttons = elements.filter((one) => one.role !== 'text' && !holds(one) && (isTelling(one) || QUIET.has(one.role)));
   return elements
-    .filter((one) => !buttons.includes(one) && (at === null || isNear(at, one.box)) && !(one.role === 'text' && solid.some(({ box }) => isIn(middle(one.box), box))))
+    .filter((one) => !buttons.includes(one) && (at === null || isNear(at, one.box)) && !(one.role === 'text' && buttons.some(({ box }) => isIn(middle(one.box), box))))
     .map(({ name }) => name);
 }
