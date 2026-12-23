@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { ROLES, toElement, type RawElement } from '../src/body/windows/elements.ts';
+import { BUTTON, isPartOfBar, ROLES, toElement, type RawElement } from '../src/body/windows/elements.ts';
 import { choose, toBox } from '../src/body/windows/places.ts';
 
 const DISPLAY = { left: 1920, top: 0, width: 1000, height: 500 };
@@ -53,6 +53,15 @@ describe('what Windows tells about an element, in our words', () => {
   test('a file is told with what stands beside its name, and without the marks nobody sees', () => {
     const file = toElement(raw('list item', { name: '\u200eclean', value: 'clean', details: ['\u200e2026\u200e-12-23 \u200f\u200e오후 10:23', 'Windows 배치 파일', '1KB'] }), 1, DISPLAY);
     assert.deepEqual([file.name, file.value], ['clean', '2026-12-23 오후 10:23, Windows 배치 파일, 1KB']);
+  });
+
+  test('the arrows of a scroll bar are no buttons that anybody needs', () => {
+    const bar = { left: 100, top: 0, right: 120, bottom: 500 };
+    const arrow = { left: 100, top: 0, right: 120, bottom: 20 };
+    assert.equal(isPartOfBar(BUTTON, arrow, bar), true);
+    assert.equal(isPartOfBar(BUTTON, arrow, null), false);
+    assert.equal(isPartOfBar(BUTTON, { ...arrow, left: 90 }, bar), false, 'it stands beside the bar');
+    assert.equal(isPartOfBar(typeOf('list item'), arrow, bar), false);
   });
 
   test('of a password nothing is told but that it is one', () => {

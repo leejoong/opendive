@@ -389,7 +389,8 @@ describe('who gets the keyboard back', () => {
   test('what opens next, whoever that is', () => {
     hands.makeWay();
     assert.ok(win.isOpenToAll);
-    assert.equal(win.front, editor);
+    const WM_CANCELMODE = 0x1f;
+    assert.deepEqual(win.posted, [[editor, WM_CANCELMODE]], 'an open menu would keep everybody else back');
   });
 
   test('nobody, when there is nobody', () => {

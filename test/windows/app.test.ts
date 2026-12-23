@@ -10,26 +10,30 @@
 
 import assert from 'node:assert/strict';
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { Settings } from '../../src/app/store.ts';
 import { electronPath } from '../support/practice.ts';
-import { FakeService, HOLD, type Reply } from '../support/service.ts';
+import { FakeService, HOLD, type Asked, type Reply } from '../support/service.ts';
 
 if (process.platform !== 'win32' || process.env.OPENDIVE_TEST_DESKTOP !== 'yes') {
   console.log('skipped: these tests take over the mouse. Set OPENDIVE_TEST_DESKTOP=yes on a machine nobody uses.');
   process.exit(0);
 }
 
-const { GetForegroundWindow, GetWindowThreadProcessId, RegisterHotKey, SendInput, UnregisterHotKey } = await import('../../src/body/windows/native.ts');
+const { GetForegroundWindow, GetSystemMetrics, GetWindowThreadProcessId, RegisterHotKey, SendInput, UnregisterHotKey } = await import('../../src/body/windows/native.ts');
 const { INPUT_SIZE, key, unicode, VK } = await import('../../src/body/windows/input.ts');
-const { describeWindow } = await import('../../src/body/windows/desk.ts');
+const { describeWindow, windowsFrontToBack } = await import('../../src/body/windows/desk.ts');
+const { Automation } = await import('../../src/body/windows/uia.ts');
 
 const root = path.join(import.meta.dirname, '../..');
 const results = path.join(root, 'bench/results/desktop');
+const folder = mkdtempSync(path.join(tmpdir(), 'opendive-'));
 const service = new FakeService();
 let app: ChildProcess;
 let turns = 0;
@@ -57,12 +61,45 @@ async function write(text: string): Promise<void> {
   await press('enter');
 }
 
-function nudgeMouse(): void {
+function mouse(x: number, y: number, flags: number): void {
   const record = Buffer.alloc(INPUT_SIZE);
-  record.writeInt32LE(15, 8);
-  record.writeInt32LE(9, 12);
-  record.writeUInt32LE(1, 20);
-  for (let i = 0; i < 4; i++) send(record);
+  record.writeInt32LE(x, 8);
+  record.writeInt32LE(y, 12);
+  record.writeUInt32LE(flags, 20);
+  send(record);
+}
+const [MOVE, LEFT_DOWN, LEFT_UP, TO_A_PLACE] = [0x1, 0x2, 0x4, 0x8000];
+
+function nudgeMouse(): void {
+  for (let i = 0; i < 4; i++) mouse(15, 9, MOVE);
+}
+
+const screenReader = new Automation();
+
+/** Clicks a button of OpenDive with the mouse, and gives all the words around it. */
+async function answer(name: string): Promise<string> {
+  let words = '';
+  let at: [x: number, y: number] | null = null;
+  await until(`the button "${name}"`, () => {
+    for (const { handle, pid } of windowsFrontToBack()) {
+      if (pid !== app.pid) continue;
+      const { list } = screenReader.elements(handle, 100, true, null);
+      const button = list.find((element) => element.name === name);
+      if (!button) continue;
+      at = [(button.left + button.right) / 2, (button.top + button.bottom) / 2];
+      words = list.map((element) => element.name).join(' | ');
+    }
+    return at !== null;
+  }, 40_000);
+  // Somebody who reads the question first.
+  await sleep(1000);
+  const [width, height] = [GetSystemMetrics(0) as number, GetSystemMetrics(1) as number];
+  mouse(Math.ceil((at![0] * 65536) / width), Math.ceil((at![1] * 65536) / height), MOVE | TO_A_PLACE);
+  await sleep(100);
+  mouse(0, 0, LEFT_DOWN);
+  await sleep(40);
+  mouse(0, 0, LEFT_UP);
+  return words;
 }
 
 /** Taps the shortcut, writes the request into the field that opens, and gives the time each of the two took. */
@@ -81,13 +118,54 @@ async function ask(request: string): Promise<{ field: number; work: number }> {
 const says = (script: string, ...then: Reply['parts']): Reply =>
   ({ parts: [`data: ${JSON.stringify({ choices: [{ delta: { content: script } }] })}\n\n`, ...(then.length > 0 ? then : ['data: [DONE]\n\n'])] });
 
-/** The nth question since the person asked: its words, and whether a picture came with it. */
-async function told(n: number): Promise<string> {
-  await until(`question ${n}`, () => service.asked.length >= n, 40_000);
-  const { messages } = JSON.parse(service.asked[n - 1]!.body.toString()) as { messages: Array<{ content: string | Array<{ type: string; text?: string; image_url?: { url: string } }> }> };
+interface Told { words: string; parts: Array<{ text?: string; image_url?: { url: string } }> }
+
+function read({ body }: Asked): Told {
+  const { messages } = JSON.parse(body.toString()) as { messages: Array<{ content: string | Told['parts'] }> };
   const parts = messages.at(-1)!.content;
   assert.ok(typeof parts !== 'string', 'it comes with a picture');
-  const words = parts.map(({ text }) => text ?? '').join('\n').trim();
+  return { parts, words: parts.map(({ text }) => text ?? '').join('\n').trim() };
+}
+
+type Find = (role: string, name: string) => string;
+
+/**
+ * A model that knows what to do. Each answer can look up the number of a thing
+ * in the list. When it is not there yet, the model waits and looks again.
+ */
+function plan(...answers: Array<string | ((find: Find) => string)>): void {
+  let patience = 6;
+  service.replies = [];
+  service.rule = (asked) => {
+    const { words } = read(asked);
+    const [next] = answers;
+    if (next === undefined) return says('done "ok"\n');
+    let isMissing = false;
+    const find: Find = (role, name) => {
+      const row = words.split('\n').find((line) => line.startsWith('#') && line.includes(` ${role} "${name}`));
+      isMissing ||= row === undefined;
+      return row?.replace(/^(#\d+) .*?("[^"]*").*$/, '$1 $2') ?? '';
+    };
+    const script = typeof next === 'string' ? next : next(find);
+    if (isMissing && patience-- > 0) return says('wait 1\nlook\n');
+    answers.shift();
+    return says(isMissing ? 'stuck "it is not there"\n' : `${script}\nlook\n`);
+  };
+}
+
+/** Waits for a turn that says this, and gives it. What came before it is over. */
+async function toldThat(what: RegExp): Promise<string> {
+  for (let n = 1; ; n++) {
+    const words = await told(n);
+    if (what.test(words)) return words;
+    assert.ok(n < 20, `nobody ever told that ${what}, but at last:\n${words}`);
+  }
+}
+
+/** The nth question since the person asked. Its picture and its words are kept. */
+async function told(n: number): Promise<string> {
+  await until(`question ${n}`, () => service.asked.length >= n, 40_000);
+  const { words, parts } = read(service.asked[n - 1]!);
   const picture = Buffer.from(parts.find(({ image_url }) => image_url)!.image_url!.url.split(',')[1]!, 'base64');
   const name = String(++turns).padStart(2, '0');
   writeFileSync(path.join(results, `${name}.jpg`), picture);
@@ -105,6 +183,12 @@ async function until(what: string, ready: () => boolean | Promise<boolean>, ms =
     await sleep(10);
   }
   return Math.round(performance.now() - start);
+}
+
+/** Nothing is asked any more, so the work is over. */
+async function atRest(): Promise<void> {
+  for (let count = -1; count !== service.asked.length; await sleep(2500)) count = service.asked.length;
+  service.rule = null;
 }
 
 function frontProcess(): number {
@@ -128,7 +212,6 @@ before(async () => {
   mkdirSync(results, { recursive: true });
   execFileSync(process.execPath, [path.join(root, 'scripts/build.ts')], { stdio: 'inherit' });
   await service.start();
-  const folder = mkdtempSync(path.join(tmpdir(), 'opendive-'));
   const settings: Partial<Settings> = {
     language: 'en', hidden: ['charmap.exe'],
     brain: { service: 'custom', model: 'made-up', baseUrl: service.url, sees: true, measure: 'thousand', quirks: {} },
@@ -191,30 +274,23 @@ test('a request that is typed reaches Notepad, and the model is told what really
   await sleep(1000);
 });
 
+test('what was written is in the file that it was saved in', async () => {
+  const file = path.join(folder, 'note.txt');
+  plan('press ctrl+s', `type "${file.replaceAll('\\', '\\\\')}\\n"`);
+  await ask('Save it as note.txt');
+  await toldThat(/\nin front: "note\.txt - Notepad" \(notepad\.exe\)\n/i);
+  assert.equal(readFileSync(file, 'utf8').replace(/\r\n/g, '\n'), 'Hello from OpenDive\n안녕하세요 👋');
+  await atRest();
+});
+
 test('a menu is opened by its number, and an app by its name', async () => {
-  const number = (words: string, name: string): string => new RegExp(String.raw`^#(\d+) menu item "${name}`, 'm').exec(words)![1]!;
-  let step = 0;
-  service.replies = [];
-  service.rule = async ({ body }) => {
-    const words = body.toString().replaceAll('\\n', '\n').replaceAll('\\"', '"');
-    step++;
-    if (step === 1) return says(`click #${number(words, 'File')} "File"\nlook\n`);
-    if (step === 2) return says('press esc\nopen "Calculator"\nlook\n');
-    if (step === 3) return says('open "Notepad"\nlook\n');
-    return says('done "ok"\n');
-  };
-  try {
-    await ask('Open the menu, then the calculator, then come back');
-    await told(1);
-    const menu = await told(2);
-    assert.match(menu, /\nclick "File" {2}=> (?:shown|reacted): /);
-    assert.equal(menu.match(/\n#\d+ menu item "Save As/g)?.length, 1, 'each entry stands there once');
-    assert.match(await told(3), /\nopen "Calculator" {2}=> (?:shown|reacted): /);
-    assert.match(await told(4), /\nin front: "[^"]*Notepad" \(notepad\.exe\)\n/i);
-    await sleep(1000);
-  } finally {
-    service.rule = null;
-  }
+  plan((find) => `click ${find('menu item', 'File')}`, 'press esc\nopen "Calculator"', 'open "Notepad"');
+  await ask('Open the menu, then the calculator, then come back');
+  const menu = await toldThat(/\nclick "File" {2}=> (?:shown|reacted): /);
+  assert.equal(menu.match(/\n#\d+ menu item "Save As/g)?.length, 1, 'each entry stands there once');
+  await toldThat(/\nopen "Calculator" {2}=> (?:shown|reacted): /);
+  await toldThat(/\nin front: "[^"]*Notepad" \(notepad\.exe\)\n/i);
+  await atRest();
 });
 
 test('a hand on the mouse stops the typing at once, and Esc twice ends the work', async () => {
@@ -239,4 +315,57 @@ test('a hand on the mouse stops the typing at once, and Esc twice ends the work'
   const field = /\nkeyboard focus: [^\n]*?(x*)"\n/.exec(words);
   console.log('the field ends with', field?.[1]?.length ?? 'something else than', 'x');
   assert.match(words, /\nin front: "[^"]*Notepad" \(notepad\.exe\)\n/i);
+});
+
+test('a form on a web page is filled in, and sent only after a yes', async () => {
+  const sent: string[] = [];
+  const site = createServer(async (request, response) => {
+    if (request.method === 'POST') sent.push(new URLSearchParams(Buffer.concat(await request.toArray()).toString()).get('message') ?? '');
+    response.setHeader('content-type', 'text/html; charset=utf-8');
+    response.end(request.method === 'POST' ? '<title>Thank you</title><h1>It is on its way</h1>' : `<title>Write to us</title><h1>Write to us</h1>
+      <form method="post"><p><label>Your name <input name="who"></label><p><label>Message <textarea name="message" rows="4"></textarea></label><p><button>Send</button></form>`);
+  }).listen(0, '127.0.0.1');
+  await until('the web page', () => site.listening);
+  try {
+    plan(
+      `open "http://127.0.0.1:${(site.address() as AddressInfo).port}/"`,
+      (find) => `click ${find('edit', 'Message')}\ntype "See you at six. 여섯 시에 봐요."`,
+      (find) => `click ${find('button', 'Send')}`,
+    );
+    await ask('Open the page and write to them that we meet at six');
+    console.log('the question:', await answer('Don’t'));
+    await toldThat(/\nperson: no, not that \(/);
+    assert.deepEqual(sent, [], 'nothing leaves without a yes');
+    await atRest();
+
+    plan((find) => `click ${find('button', 'Send')}`);
+    await ask('Send it now');
+    await answer('Allow');
+    await toldThat(/\nin front: "Thank you/);
+    assert.deepEqual(sent, ['See you at six. 여섯 시에 봐요.']);
+    await atRest();
+  } finally {
+    site.close();
+    site.closeAllConnections();
+  }
+});
+
+test('a file goes to the bin only after a yes, and the question names it', async () => {
+  const files = path.join(folder, 'Lists');
+  mkdirSync(files);
+  for (const name of ['old list.txt', 'new list.txt']) writeFileSync(path.join(files, name), name);
+  plan(`open "${files.replaceAll('\\', '\\\\')}"`, (find) => `click ${find('list item', 'old list')}\npress delete`);
+  await ask('Open the folder with the lists and delete the old one');
+  const question = await answer('Don’t');
+  console.log('the question:', question);
+  assert.match(question, /old list/);
+  await atRest();
+  assert.ok(existsSync(path.join(files, 'old list.txt')), 'nothing is deleted without a yes');
+
+  plan((find) => `click ${find('list item', 'old list')}\npress delete`);
+  await ask('Now delete it');
+  await answer('Allow');
+  await until('the file is gone', () => !existsSync(path.join(files, 'old list.txt')));
+  assert.ok(existsSync(path.join(files, 'new list.txt')));
+  await atRest();
 });

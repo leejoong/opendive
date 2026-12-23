@@ -17,6 +17,8 @@ export const ROLES: Readonly<Record<number, string>> = {
   50035: 'column header', 50036: 'table', 50037: 'title bar', 50038: 'separator',
 };
 
+export const BUTTON = 50000;
+export const SCROLL_BAR = 50014;
 export const TEXT = 50020;
 /** The rows of the file manager and of the dialogs for files, and what stands in their columns: date, kind and size. */
 export const FILE = 'UIItem';
@@ -29,6 +31,10 @@ export const USEFUL: ReadonlySet<number> = new Set([
 
 /** Kinds that can hold more than they show. */
 export const CAN_SCROLL: ReadonlySet<number> = new Set([50008, 50009, 50018, 50023, 50025, 50026, 50028, 50030, 50032, 50033, 50036]);
+
+/** The arrows of a scroll bar and the room between them. They are in every older program, and nobody needs them to scroll. */
+export const isPartOfBar = (type: number, { left, top, right, bottom }: PixelBox, bar: PixelBox | null): boolean =>
+  type === BUTTON && bar !== null && left >= bar.left && top >= bar.top && right <= bar.right && bottom <= bar.bottom;
 
 export interface RawElement extends PixelBox {
   type: number;

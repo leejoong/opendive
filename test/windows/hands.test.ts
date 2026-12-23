@@ -8,6 +8,8 @@ import assert from 'node:assert/strict';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { after, before, test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
+import type { InstalledApp } from '../../src/body/windows/apps.ts';
+import { findApp } from '../../src/core/apps.ts';
 import type { Element } from '../../src/core/types.ts';
 import type { Signal } from '../../src/core/watcher.ts';
 
@@ -17,6 +19,7 @@ if (process.platform !== 'win32' || process.env.OPENDIVE_TEST_DESKTOP !== 'yes')
 }
 
 const { Hands } = await import('../../src/body/windows/hands.ts');
+const { installedApps, startApp } = await import('../../src/body/windows/apps.ts');
 const { SendInput, GetCursorPos } = await import('../../src/body/windows/native.ts');
 const { INPUT_SIZE, key, VK, unicode } = await import('../../src/body/windows/input.ts');
 
@@ -193,6 +196,7 @@ test('the elements of a window can be read, found again and pressed', async () =
   times.sort((a, b) => a - b);
   console.log(`read: median ${times[4]!.toFixed(1)} ms, ${scene.elements.length} elements, complete ${scene.complete}, app ${scene.app}, title ${scene.title}`);
   console.log(scene.elements.slice(0, 14).map((e) => `${e.id} ${e.role} "${e.name}" ${e.box.x.toFixed(3)},${e.box.y.toFixed(3)}`).join('\n'));
+  assert.ok(!scene.elements.some((e) => e.name === 'Line up'), 'the arrows of its scroll bars are not');
   const file = scene.elements.find((e) => e.role === 'menu item' && /^file$/i.test(e.name));
   assert.ok(file, 'the File menu is listed');
   const middle = { x: file.box.x + file.box.w / 2, y: file.box.y + file.box.h / 2 };
@@ -206,6 +210,23 @@ test('the elements of a window can be read, found again and pressed', async () =
   console.log('with the menu open:', open.elements.map((e) => `${e.role}:${e.name}`).slice(0, 30).join(' | '));
   assert.ok(open.elements.some((e) => /save as/i.test(e.name)), 'the open menu is listed as well');
   await hands.act({ do: 'press', keys: ['esc'] });
+  await hands.act({ do: 'press', keys: ['esc'] });
+});
+
+test('what is opened comes to the front, also while a menu is open', async () => {
+  const calculator = findApp('Calculator', await installedApps()) as InstalledApp;
+  await hands.arm(true);
+  for (const menu of [false, true]) {
+    // It puts the focus into the menu bar, and there it stays.
+    if (menu) await hands.act({ do: 'press', keys: ['f10'] });
+    hands.makeWay();
+    startApp(calculator);
+    const took = await until(`the calculator in front${menu ? ' of an open menu' : ''}`, async () => /calc/i.test((await hands.front()).app), 15_000);
+    console.log(`in front ${menu ? 'of an open menu ' : ''}after ${Math.round(took)} ms`);
+    await sleep(500);
+    await hands.act({ do: 'press', keys: ['alt', 'f4'] });
+    await until('Notepad in front again', async () => (await hands.front()).app === 'notepad.exe');
+  }
   await hands.act({ do: 'press', keys: ['esc'] });
 });
 

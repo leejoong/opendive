@@ -39,6 +39,8 @@ class FakeWindows {
   accepts = true;
   /** Whether any program may put its window in front. The next input ends that. */
   isOpenToAll = false;
+  /** Messages by the window they went to. */
+  readonly posted: Array<[window: number, message: number]> = [];
   /** All that arrived, in words. Letters stand for themselves. */
   readonly log: string[] = [];
   /** Letters by the window they went to. */
@@ -65,6 +67,7 @@ class FakeWindows {
     this.swapped = false;
     this.accepts = true;
     this.isOpenToAll = false;
+    this.posted.length = 0;
     this.log.length = 0;
     this.typed.clear();
     this.onInput = () => {};
@@ -134,6 +137,7 @@ export const GetSystemMetrics = (what: number): number =>
 
 export const GetForegroundWindow = (): number => win.front;
 export function SetForegroundWindow(handle: number): number { win.front = handle; return 1; }
+export function PostMessageW(handle: number, message: number): number { win.posted.push([handle, message]); return 1; }
 export function AllowSetForegroundWindow(process: number): number { win.isOpenToAll = process === 0xffffffff; return 1; }
 export const GetWindowTextW = (handle: number, to: Buffer): number => write(win.all.get(handle)?.title ?? '', to);
 export const GetClassNameW = (handle: number, to: Buffer): number => write(win.all.get(handle)?.className ?? 'Window', to);

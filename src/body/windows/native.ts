@@ -46,6 +46,7 @@ export const CreateWindowExW = user32.func('CreateWindowExW', 'intptr', [
 ]);
 export const GetMessageW = user32.func('GetMessageW', 'int32', ['void *', 'intptr', 'uint32', 'uint32']);
 export const DispatchMessageW = user32.func('DispatchMessageW', 'intptr', ['void *']);
+export const PostMessageW = user32.func('PostMessageW', 'int32', ['intptr', 'uint32', 'uintptr', 'intptr']);
 export const PostThreadMessageW = user32.func('PostThreadMessageW', 'int32', ['uint32', 'uint32', 'uintptr', 'intptr']);
 export const SetTimer = user32.func('SetTimer', 'uintptr', ['intptr', 'uintptr', 'uint32', 'void *']);
 export const RegisterRawInputDevices = user32.func('RegisterRawInputDevices', 'int32', ['void *', 'uint32', 'uint32']);

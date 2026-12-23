@@ -12,7 +12,7 @@
 
 import koffi, { type TypeObject } from 'koffi';
 import type { PixelBox } from '../../core/masks.ts';
-import { CAN_SCROLL, DETAIL, FILE, TEXT, USEFUL, type RawElement } from './elements.ts';
+import { CAN_SCROLL, DETAIL, FILE, isPartOfBar, SCROLL_BAR, TEXT, USEFUL, type RawElement } from './elements.ts';
 import { POINT } from './native.ts';
 import { choose, type Pixel } from './places.ts';
 
@@ -187,6 +187,7 @@ export class Automation {
       if (!found) return { list: [], complete: false };
       try {
         const useful: Array<{ element: Pointer; details: string[] } & PixelBox> = [];
+        let bar: PixelBox | null = null;
         for (let i = 0, count = fetchInt(found, 3); i < count; i++) {
           const element = fetchObject((out) => invoke(found, 4, shape.intOut, i, out));
           if (!element) continue;
@@ -197,9 +198,11 @@ export class Automation {
             release(element);
             continue;
           }
+          const place = placeOf(element);
+          if (type === SCROLL_BAR) bar = place;
           // Of what holds other things, only the lists that go on count: the model has to know that there is more.
-          const counts = USEFUL.has(type) || (withTexts && type === TEXT) || (CAN_SCROLL.has(type) && this.property(element, PROPERTY.scrolls) === 1);
-          if (counts) useful.push({ element, details: [], ...placeOf(element) });
+          const counts = (USEFUL.has(type) && !isPartOfBar(type, place, bar)) || (withTexts && type === TEXT) || (CAN_SCROLL.has(type) && this.property(element, PROPERTY.scrolls) === 1);
+          if (counts) useful.push({ element, details: [], ...place });
           else release(element);
         }
         try {

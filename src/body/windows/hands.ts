@@ -21,7 +21,8 @@ import {
 } from './desk.ts';
 import { INPUT_SIZE, VK, button, key, moveTo, nothing, strokes, wheel } from './input.ts';
 import {
-  AllowSetForegroundWindow, GetAsyncKeyState, GetCursorPos, GetSystemMetrics, MapVirtualKeyW, PostThreadMessageW, SendInput, SetForegroundWindow, useRealPixels,
+  AllowSetForegroundWindow, GetAsyncKeyState, GetCursorPos, GetSystemMetrics, MapVirtualKeyW, PostMessageW, PostThreadMessageW, SendInput, SetForegroundWindow,
+  useRealPixels,
 } from './native.ts';
 import { ROLES, toElement, type RawElement } from './elements.ts';
 import type { Pixel, PixelRect } from './places.ts';
@@ -55,6 +56,8 @@ const ELEMENT_LIMIT = 220;
 const TEXTS_LIMIT = 500;
 const MEETING_MS = 5000;
 const ANY_PROCESS = 0xffffffff;
+/** WM_CANCELMODE, which every window also gets when a message of the system comes up. */
+const CLOSE_MENUS = 0x001f;
 
 /** The desktop itself and the task bars. They stand on every display and say nothing about where the work is. */
 const DESKTOP = ['Progman', 'WorkerW'];
@@ -666,9 +669,11 @@ export class Hands {
   /**
    * What opens next may come to the front, as if the person had clicked it.
    * Without this, only its button in the task bar would light up. It holds until
-   * the next input, whoever that is from.
+   * the next input, whoever that is from. While a menu is open, or only its name
+   * is still lit, Windows brings nothing to the front at all.
    */
   makeWay(): void {
+    PostMessageW(windowInFront(), CLOSE_MENUS, 0, 0);
     this.send(nothing());
     AllowSetForegroundWindow(ANY_PROCESS);
   }
