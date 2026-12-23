@@ -172,6 +172,11 @@ describe('a brain that calls things done too early', () => {
     assert.match(told(3), /a second look says no: "the screen does not show it"/);
   });
 
+  test('does not get its own words back as the reason for a no', async () => {
+    await hasty(['done "The note is saved."', 'no "The note is saved"', 'done "The note is saved."', 'yes "Saved"']).run();
+    assert.match(told(3), /\(done "The note is saved\.": a second look says no: "the screen does not show it"\./);
+  });
+
   test('is believed when the check itself comes to nothing', async () => {
     for (const nothing of ['Hard to say.', new ServiceError('request', 'too long')]) {
       assert.equal((await hasty(['done "a"', nothing]).run()).state, 'done');
