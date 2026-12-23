@@ -131,7 +131,8 @@ only such companies offer cannot be used there.
 - Windows that run as administrator do not accept input from it.
 - A network that lets programs out only through a proxy is not supported yet.
 - The services in the table were set up from their own documentation and tested
-  against imitations of them. If one misbehaves, please open an issue.
+  against imitations of them. Only llama.cpp has answered for real so far. If one
+  misbehaves, please open an issue.
 
 ## How it works
 
