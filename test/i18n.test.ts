@@ -9,7 +9,7 @@ const HERE: Target = { by: 'spot', spot: { x: 0.5, y: 0.5 } };
 
 // Written as records, so that the type check misses none when one is added.
 const REASONS = Object.keys({
-  send: 0, delete: 0, pay: 0, publish: 0, install: 0, 'run-command': 0, account: 0, permission: 0, address: 0, personal: 0, 'close-unsaved': 0, unread: 0, brain: 0,
+  send: 0, call: 0, delete: 0, pay: 0, cancel: 0, publish: 0, install: 0, 'run-command': 0, account: 0, permission: 0, address: 0, personal: 0, 'close-unsaved': 0, unread: 0, brain: 0,
 } satisfies Record<Reason, 0>) as Reason[];
 const CODES = Object.keys({ key: 0, quota: 0, model: 0, busy: 0, network: 0, refused: 0, request: 0 } satisfies Record<ServiceErrorCode, 0>) as ServiceErrorCode[];
 const LEVELS = Object.keys({ shown: 0, reacted: 0, nothing: 0, failed: 0 } satisfies Record<ProofLevel, 0>) as ProofLevel[];
@@ -143,11 +143,11 @@ test('the words on the buttons also work when they are spoken', () => {
   for (const t of [en, ko]) {
     for (const reason of REASONS) {
       const { yes, no } = t.approval(reason);
-      assert.equal(instant(yes, { asking: true, paused: false, apps: [] })?.kind, 'yes');
-      assert.equal(instant(no, { asking: true, paused: false, apps: [] })?.kind, 'no');
+      assert.equal(instant(yes, { asking: reason, paused: false, apps: [] })?.kind, 'yes');
+      assert.equal(instant(no, { asking: reason, paused: false, apps: [] })?.kind, 'no');
     }
-    assert.equal(instant(t.bar.stop, { asking: false, paused: true, apps: [] })?.kind, 'stop');
-    assert.equal(instant(t.bar.goOn, { asking: false, paused: true, apps: [] })?.kind, 'continue');
+    assert.equal(instant(t.bar.stop, { asking: null, paused: true, apps: [] })?.kind, 'stop');
+    assert.equal(instant(t.bar.goOn, { asking: null, paused: true, apps: [] })?.kind, 'continue');
   }
 });
 

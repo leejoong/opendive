@@ -293,17 +293,22 @@ export class Conversation {
     this.notice = '';
     const { asking, session } = this;
     const meant = instant(words, {
-      asking: asking?.kind === 'approval', paused: session?.state === 'paused', apps: this.options.apps(),
+      asking: asking?.kind === 'approval' ? asking.request.reason : null, paused: session?.state === 'paused', apps: this.options.apps(),
     });
-    if (meant?.kind === 'stop') {
+    if (meant?.kind === 'stop' || (meant?.kind === 'wait' && !session)) {
       session?.stop();
       if (!session) this.dismiss();
       return;
     }
+    // The work rests since the shortcut went down, and a question can wait too. Only "wait" may also be the answer to one.
+    if (meant?.kind === 'wait' && asking?.kind !== 'question') {
+      this.tookOver = false;
+      return this.render();
+    }
     if (asking?.kind === 'question') {
       if (!asking.isSecret) return this.answer(asking, words);
       // It may be the secret itself, said aloud. The bar still tells where it belongs.
-      const plain = instant(words, { asking: true, paused: true, apps: [] })?.kind;
+      const plain = instant(words, { asking: 'brain', paused: true, apps: [] })?.kind;
       if (plain === 'no') return this.answer(asking, null);
       if (plain === 'yes' || plain === 'continue') return this.answer(asking, 'go on');
       return this.render();

@@ -6,11 +6,12 @@
  */
 
 import { appCalled } from './apps.ts';
-import type { Direction, Step } from './types.ts';
+import type { Direction, Reason, Step } from './types.ts';
 
 export type Instant =
   | { kind: 'steps'; steps: Step[] }
   | { kind: 'stop' }
+  | { kind: 'wait' }
   | { kind: 'continue' }
   | { kind: 'yes' }
   | { kind: 'no' }
@@ -40,9 +41,10 @@ function plainly(words: string): string {
   return words.normalize('NFKC').toLowerCase().replace(/['’]/g, '').replace(/[^\p{L}\p{N}+#]+/gu, ' ').trim();
 }
 
-const joined = (text: string): string => text.replace(/\b(?:the|a|an) /g, '').replaceAll(' ', '');
+const withoutArticles = (text: string): string => text.replace(/\b(?:the|a|an) /g, '');
+const joined = (text: string): string => withoutArticles(text).replaceAll(' ', '');
 
-const POLITE = /^(?:please|can you|could you|would you|will you|just) | (?:please|for me|(?<!not )now|thanks|thank you)$/;
+const POLITE = /^(?:please|can you|could you|would you|will you|just(?! an? )) | (?:please|for me|(?<!not )now|thanks|thank you)$/;
 
 /** "Could you save, please" is save, and 메모장을 좀 열어 줘 is 메모장 열어 줘. */
 function withoutManners(text: string): string {
@@ -90,6 +92,8 @@ const OPEN_LAST = waysToSay('열어줘, 열기, 여세요, 켜줘, 켜기, 켜�
 const STOP = waysToSay('stop, stop it, stop that, stop right now, halt, abort, 멈춰줘, 멈추세요, 스톱, 스탑, 그만하다, 그만둬줘, 중지하다, 정지하다, 중단하다');
 /** What slips out before a stop. */
 const STOPPING = new Set([...STOP, ...waysToSay('no, ok, okay, yes, hey, wait, 아니, 야, 네, 응, 잠깐, 잠깐만')]);
+const WAIT = waysToSay(`wait, wait a moment, wait a minute, wait a second, wait a sec, hold on, hold on a second, hang on, one moment, one second, just a moment, just a second, pause, pause it, pause that,
+  잠깐, 잠깐만, 잠깐만요, 잠시만, 잠시만요, 잠깐 기다려줘, 잠깐만 기다려줘, 잠시 기다려줘, 잠시만 기다려줘, 기다려줘, 잠깐 멈춰줘, 잠시 멈춰줘, 일시 정지, 일시 정지하다, 일시 중지, 일시 중지하다`);
 const CANCEL = waysToSay('cancel, cancel it, cancel that, never mind, forget it, 취소하다, 됐어, 됐어요');
 const CONTINUE = waysToSay(`continue, go on, go ahead, carry on, keep going, resume, proceed, 계속하다, 계속 진행하다, 진행하다, 이어서 하다, 하던 거 계속하다,
   done, im done, all done, its done, thats done, i did it, i have done it, ive done it, i typed it, i have typed it, ive typed it, its in, i am ready, im ready, ready, finished, im finished,
@@ -103,17 +107,38 @@ const NO = waysToSay(`no, nope, nah, no way, dont, do not, dont do it, dont do t
   아니, 아니요, 아니오, 아냐, 아니야, 아뇨, 노, ㄴㄴ, 안 돼, 안 돼요, 안 됩니다, 안 해, 안 해요, 하지 마, 하지 마요, 하지 마세요, 하지 말아줘,
   그러지 마, 그러지 마세요, 싫어, 싫어요, 됐어, 됐어요, 취소하다, 거부하다, 거절하다, 허용 안 함`);
 
+/**
+ * A yes that says what it says yes to: "May I send this?" "Yes, send it." To
+ * "May I go on with calling this off?" nobody knows what "cancel" says.
+ */
+const YES_TO: Partial<Record<Reason, string>> = {
+  send: 'send, send it, send this, send that, send them, submit, submit it, 보내줘, 보내도 돼, 보내도 돼요, 그대로 보내줘, 이대로 보내줘, 전송하다, 발송하다, 제출하다, 등록하다',
+  call: 'call, call them, 걸어줘, 전화 걸어줘, 전화하다, 걸어도 돼, 걸어도 돼요',
+  delete: 'delete, delete it, delete this, delete that, delete them, remove it, remove them, discard it, 삭제하다, 삭제해도 돼, 삭제해도 돼요, 지워줘, 지워도 돼, 지워도 돼요, 버려줘, 버려도 돼, 버려도 돼요',
+  pay: 'pay, pay it, pay for it, buy it, order it, 결제하다, 결제해도 돼, 결제해도 돼요, 구매하다, 주문하다, 사줘, 송금하다, 이체하다, 보내줘',
+  publish: 'post it, post that, publish, publish it, 올려줘, 올려도 돼, 올려도 돼요, 게시하다, 공개하다',
+  install: 'install, install it, run it, start it, update it, 설치하다, 설치해도 돼, 설치해도 돼요, 실행하다, 실행해도 돼, 실행해도 돼요, 업데이트하다',
+  'run-command': 'run it, run that, 실행하다, 실행해도 돼, 실행해도 돼요',
+  permission: 'accept, accept it, agree, i agree, 동의하다, 동의합니다, 동의해도 돼, 동의해도 돼요, 수락하다, 수락합니다',
+  address: 'open it, open that, 열어줘, 열어도 돼, 열어도 돼요',
+  personal: 'type it, enter it, 입력하다, 입력해도 돼, 입력해도 돼요, 적어줘, 써줘',
+  unread: 'press it, click it, click that, 눌러줘, 눌러도 돼, 눌러도 돼요, 클릭하다',
+};
+const YES_WORDS = new Map(Object.entries(YES_TO).map(([reason, phrases]) => [reason as Reason, new Set([...YES, ...waysToSay(phrases)])]));
+
 // ───────────────────────────── what was meant ─────────────────────────────
 
-export function instant(words: string, context: { asking: boolean; paused: boolean; apps: readonly string[] }): Instant {
+/** What the words mean at this moment: when the person is asked for a yes, and for what, and when the work rests. */
+export function instant(words: string, context: { asking: Reason | null; paused: boolean; apps: readonly string[] }): Instant {
   const said = withoutManners(plainly(words));
   if (said === '') return null;
-  const parts = said.split(' ');
+  const parts = withoutArticles(said).split(' ');
+  if (only(parts, WAIT)) return { kind: 'wait' };
   if (only(parts, STOPPING) && parts.some((_, i) => STOP.has(parts.slice(i).join('')))) return { kind: 'stop' };
   if (context.asking) {
     if (only(parts, NO)) return { kind: 'no' };
     // "네?" and "OK?" are no answer, they ask back.
-    if (only(parts, YES) && !/[?？]/.test(words)) return { kind: 'yes' };
+    if (only(parts, YES_WORDS.get(context.asking) ?? YES) && !/[?？]/.test(words)) return { kind: 'yes' };
   }
   if (context.paused) {
     if (only(parts, CANCEL)) return { kind: 'stop' };

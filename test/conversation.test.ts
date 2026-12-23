@@ -368,6 +368,21 @@ describe('while it works', () => {
     await work;
   });
 
+  test('a wait leaves it resting too, and asks no model what that means', async () => {
+    const conversation = begin([forever, 'done "ok"\n']);
+    const work = type(conversation, 'go');
+    await until('the first press', () => body.deeds.length === 1);
+    await say(conversation, 'Wait a moment.');
+    assert.equal(stage.text, t.bar.paused);
+    await clock.sleep(30_000);
+    assert.equal(brain.turns.length, 1);
+    await say(conversation, 'go on');
+    await work;
+    assert.doesNotMatch(brain.turns[1]!.text, /Wait a moment/);
+    await say(conversation, 'wait');
+    assert.deepEqual([stage.shows, brain.turns.length], ['nothing', 2], 'there is nothing left that could wait');
+  });
+
   test('stop is stop, by word, by button and by closing the bar', async () => {
     for (const stop of [
       (conversation: Conversation) => type(conversation, 'stop'),
@@ -419,6 +434,20 @@ describe('asking for a yes', () => {
     await say(conversation, 'Yes.');
     await work;
     assert.equal(body.deeds.length, 1);
+  });
+
+  test('a yes may name the act, and a wait leaves the question open', async () => {
+    const conversation = begin(['click #1 "Send"\n', 'done "Sent."\n']);
+    const work = type(conversation, 'send it');
+    await until('the question', showing('approval'));
+    await say(conversation, 'hold on');
+    assert.equal(stage.shows, 'approval');
+    await clock.sleep(30_000);
+    assert.equal(body.deeds.length, 0);
+    await say(conversation, 'yes, send it');
+    await work;
+    assert.equal(body.deeds.length, 1);
+    assert.doesNotMatch(brain.turns[1]!.text, /person: "yes, send it"/);
   });
 
   test('anything else is a no and is passed on', async () => {

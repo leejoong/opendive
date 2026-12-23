@@ -79,7 +79,7 @@ const patterns = (list: string): Pattern[] => list.split(',').map((written) => {
   return { head, tail: tail ?? '', open: tail !== undefined };
 });
 
-const lists = (table: ReadonlyArray<readonly [Reason, string]>): Lists => table.map(([reason, list]) => [reason, patterns(list)]);
+const lists = (table: ReadonlyArray<readonly [Reason, string]>): Lists => table.map(([reason, list]) => [reason, patterns(list)] as const);
 
 function fits({ head, tail, open }: Pattern, form: string, mayBe: (rest: string) => boolean = () => true): boolean {
   if (!open) return form === head;
@@ -124,12 +124,19 @@ function contains(text: string, list: readonly Pattern[]): boolean {
  * line that fits decides.
  */
 const ACTS = lists([
+  ['cancel', `cancel … order, cancel order …, cancel … orders, cancel … booking, cancel booking …, cancel … reservation, cancel reservation …, cancel … appointment, cancel … subscription, cancel subscription …, cancel … membership,
+    cancel … plan, cancel … trial, cancel … meeting, cancel … event, end meeting …, end … meeting,
+    …주문 취소, …예약 취소, …예매 취소, …구독 취소, …구독 해지, …멤버십 해지, …계약 해지, 해지, …해지하기, …회의 취소, …회의 종료, …일정 취소,
+    …注文をキャンセル, …注文キャンセル, …予約をキャンセル, …予約キャンセル, …解約, 取消…订单, 取消…預訂, 取消…预订, 取消…预约, 取消…订阅, …结束会议,
+    cancelar … pedido, cancelar … reserva, cancelar … suscripción, annuler … commande, annuler … réservation, résilier …, … bestellung stornieren, … buchung stornieren, … abo kündigen`],
+  ['call', `call, call now, call back, start … call, make … call, video call, voice call, audio call, 보이스톡, 페이스톡, 그룹콜, 영상 통화, 음성 통화, …영상 통화하기, …음성 통화하기, …통화 걸기, …전화 걸기, …전화하기,
+    …電話をかける, 音声通話, ビデオ通話, 语音通话, 视频通话, 拨打电话, llamar, videollamada, appeler, appel vidéo, anrufen, videoanruf`],
   ['account', `sign out …, signout …, log out …, logout …, log off …, change … password, reset … password, update … password, change … pin,
     delete … account, close … account, deactivate … account, disable … account, remove … account, create … account, transfer ownership …,
-    cancel … subscription, cancel … membership, turn off … firewall, turn off … protection, turn off … verification, turn off … authentication,
+    turn off … firewall, turn off … protection, turn off … verification, turn off … authentication,
     disable … firewall, disable … protection, disable … verification, disable … authentication,
     …로그아웃, …비밀번호 변경, …비밀번호 바꾸기, …비밀번호 재설정, …암호 변경, …암호 바꾸기, …계정 삭제, …계정 제거, …계정 탈퇴, …계정 비활성화, …회원 탈퇴, 탈퇴, 탈퇴하기,
-    계정 만들기, 계정 생성, 가입하기, …구독 해지, …멤버십 해지, 해지, …해지하기, …인증 끄기, …인증 해제, …방화벽 끄기, …보호 끄기,
+    계정 만들기, 계정 생성, 가입하기, …인증 끄기, …인증 해제, …방화벽 끄기, …보호 끄기,
     …ログアウト, …サインアウト, …パスワードを変更, …パスワード変更, …アカウントを削除, …アカウント削除, 退会,
     …退出登录, …登出, …修改密码, …更改密码, …注销账号, …注销账户, …删除账号, …删除账户,
     cerrar sesión …, cambiar … contraseña, eliminar … cuenta, se déconnecter …, déconnexion, changer … mot de passe, supprimer … compte,
@@ -139,6 +146,7 @@ const ACTS = lists([
     transfer, transfer money …, transfer funds …, confirm … transfer, send money …, send payment …, withdraw, withdraw money …, sell …, donate …, bid, place … bid, top up …, start … trial, start … subscription, renew … subscription,
     결제, …결제하기, …결제 진행, …원 결제, …로 결제, 바로 결제, 지금 결제, 결제 승인, 결제 확인, 구매, …구매하기, 바로 구매, 즉시 구매, 지금 구매, 구매 확정, 주문, …주문하기, 바로 주문, 지금 주문, 주문 확정, 예약 확정, 예매 확정,
     송금, …송금하기, 이체, …이체하기, 이체 실행, 즉시 이체, 바로 이체, 예약 이체, 자동이체 등록, 출금, …출금하기, …후원하기, …기부하기, …충전하기, …입찰하기, …매수, …매수하기, …매수 주문, …매도, …매도하기, …매도 주문,
+    …무료 체험 시작, …무료 체험 신청,
     …購入, …今すぐ買う, …注文, …注文を確定, …支払う, …支払いを確定, …決済, …送金, …振込,
     …购买, 购买…, …購買, …付款, …支付, …下单, …提交订单, …结账, …转账, …充值,
     comprar …, pagar …, realizar … pedido, confirmar … pedido, confirmar … compra, confirmar … pago, donar …, transferir …,
@@ -180,17 +188,30 @@ const ACTS = lists([
     시스템 종료, 컴퓨터 종료, pc 종료, 다시 시작, 지금 다시 시작, 컴퓨터 다시 시작, pc 다시 시작, 강제 종료, 작업 끝내기, 프로세스 끝내기,
     シャットダウン, 今すぐ再起動, 关机, 立即重启, apagar, reiniciar ahora, éteindre, redémarrer maintenant, … herunterfahren, jetzt neu starten`],
 ]);
+const CANCELS = ACTS.filter(([reason]) => reason === 'cancel');
+
+/** On a button these do it, or lead to the last question before it. A link of that name leads to something to read. */
+const ON_BUTTONS = lists([
+  ['call', 'call …'],
+  ['pay', `book, book … ticket, book … tickets, book … table, reserve, reserve … table, …예약하기, …예매하기, …予約する, 立即预订, 立即預訂, reservar, réserver, … buchen`],
+  ['send', '…신청하기, …지원하기, …접수하기, …申し込む, 立即报名, 立即申请'],
+]);
 
 /** These look like an act and are none. */
 const HARMLESS = patterns(`send to, send to back, send backward …, send behind …, send feedback …, submit feedback …, pay attention …, pay later …, buy again …,
   purchase history …, purchase order …, purchase orders …, purchase details …, purchase protection …, publish date …, publish settings …,
   install date …, install location …, install size …, install guide …, install instructions …, allow list …,
   accept all, accept all cookies …, accept cookies …, accept and move to next, accept change …, accept changes …, accept all changes …, accept suggestion …, accept all suggestions, allow cookies …, allow all cookies …,
-  …내보내기, …뒤로 보내기, …앞으로 보내기, …자동 삭제, 최근 삭제, …자동 전송, …미설치, …자동 설치,
-  …비동의, …미동의, …미승인, …비허용, …미허용, …쿠키 허용, 모두 수락, …변경 내용 수락, 다음에 대한 액세스 권한 부여, …장바구니 비우기,
+  call history …, call log …, call logs …, call list …, call details …, call settings …, call options …, call center …, call centre …, call recording …, call recordings …, call forwarding …, call waiting …, call stack …, call hierarchy …, call to action …,
+  …내보내기, …뒤로 보내기, …앞으로 보내기, …자동 삭제, 최근 삭제, …검색어 삭제, …자동 전송, …미설치, …자동 설치,
+  …비동의, …미동의, …미승인, …비허용, …미허용, …쿠키 허용, …쿠키 모두 허용, 모두 수락, …변경 내용 수락, 다음에 대한 액세스 권한 부여, …장바구니 비우기,
   已…, 未…, 待…, 取消…, 正在…, 最近…, 不允许, 不同意, 不接受, 全部接受, 接受全部, 购买记录, 支付记录, 付款记录, 发送记录, 发布记录, 安装记录, すべて受け入れる,
   aceptar todo, aceptar todas …, accepter tout, tout accepter, alle akzeptieren, alle cookies akzeptieren,
   … nicht senden, … nicht löschen, … nicht zulassen, … nicht akzeptieren, … nicht erlauben, … nicht installieren`);
+
+/** Parts of a document. What was deleted of them comes back with Ctrl+Z, which a whole sheet of a table does not. */
+const PARTS = patterns(`delete … row, delete … rows, delete … column, delete … columns, delete … cells, delete … table, delete … slide, delete … slides, delete … comment, delete … comments,
+  …행 삭제, …열 삭제, …셀 삭제, …줄 삭제, …칸 삭제, …표 삭제, …슬라이드 삭제, …메모 삭제`);
 
 /** Worth a yes only as the answer to a question. A button "Remove" takes a filter away as often as a file. */
 const ASKED_ABOUT = lists([
@@ -210,11 +231,12 @@ const WARNINGS = lists([
   ['send', 'will be sent, will be submitted, 전송됩니다, 발송됩니다, 제출됩니다, 送信されます, 将被发送'],
   ['publish', 'will be published, will be visible to everyone, 게시됩니다, 공개됩니다, 公開されます, 将被发布'],
   ['account', 'will be signed out, will be logged out, 로그아웃됩니다, 탈퇴됩니다'],
+  ['install', 'ready to install, begin installing, begin the installation, start the installation, 설치할 준비가, 설치를 시작하려면'],
   ['permission', `wants to access, wants access to, is requesting access, is requesting permission, you agree to, 액세스하려고 합니다, 접근하려고 합니다, 액세스를 요청, 권한을 요청, 동의하는 것으로, 동의한 것으로, 동의하게 됩니다,
     アクセスを求めています, に同意したものと, 请求访问, 想要访问, 即表示同意`],
-  ['delete', `will be deleted, will be permanently deleted, will be erased, will be removed, will be lost, will be overwritten, will delete, will permanently delete, will erase,
+  ['delete', `will be deleted, will be permanently deleted, will be erased, will be removed, will be lost, will be overwritten, will delete, will permanently delete, will permanently remove, will erase,
     cannot be undone, can't be undone, can not be undone,
-    삭제됩니다, 삭제되며, 삭제되고, 삭제될, 삭제돼요, 지워집니다, 지워져요, 사라집니다, 사라져요, 덮어씁니다, 초기화됩니다, 되돌릴 수 없, 복구할 수 없, 복원할 수 없,
+    삭제됩니다, 삭제되며, 삭제되고, 삭제될, 삭제돼요, 지워집니다, 지워져요, 사라집니다, 사라져요, 덮어씁니다, 초기화됩니다, 영구적으로 제거, 되돌릴 수 없, 복구할 수 없, 복원할 수 없,
     削除されます, 失われます, 元に戻せません, 取り消せません, 将被删除, 将丢失, 无法撤销, 无法恢复, 無法復原,
     se eliminará, se eliminarán, se perderá, se perderán, no se puede deshacer, sera supprimé, seront supprimés, irréversible,
     wird gelöscht, werden gelöscht, gehen verloren, nicht rückgängig`],
@@ -272,9 +294,9 @@ const KNOWN_PARTS = wordsOf(`이 그 선택 선택한 선택된 모두 모든 �
  * words: "Delete 3 files" counts, the headline "Buy Nothing Day" does not.
  */
 export function act(name: string, strict: boolean): Reason | null {
-  if (fitsAny(HARMLESS, wholeOf(name))) return null;
-  const parts = (strict ? [wholeOf(name)] : partsOf(name)).filter((forms) => !fitsAny(HARMLESS, forms));
-  for (const line of ACTS) {
+  if (isHarmless(wholeOf(name))) return null;
+  const parts = (strict ? [wholeOf(name)] : partsOf(name)).filter((forms) => !isHarmless(forms));
+  for (const line of strict ? ACTS : [...ACTS, ...ON_BUTTONS]) {
     for (const forms of parts) {
       const reason = reasonIn([line], forms, strict);
       if (reason) return reason;
@@ -282,6 +304,9 @@ export function act(name: string, strict: boolean): Reason | null {
   }
   return !strict && isPrice(name) ? 'pay' : null;
 }
+
+/** To call off a deletion is harmless, and to call off an order is not. */
+const isHarmless = (forms: readonly string[]): boolean => fitsAny(HARMLESS, forms) && reasonIn(CANCELS, forms, false) === null;
 
 const PRICE = /(?:us)?[$€£¥₩]\s?\d[\d.,]*|\d[\d.,]*\s?(?:원|円|元|€|usd|eur|krw)(?!\p{L})/iu;
 const PRICE_WORDS = new Set(wordsOf('subscribe get rent renew upgrade unlock join start continue confirm for from per month monthly mo year yearly yr week 구독 구독하기 대여 대여하기 가입하기 시작하기 월 연 년 주 매월 매년 총'));
@@ -295,11 +320,14 @@ function saysOnly(list: readonly Pattern[], name: string): boolean {
   return parts.length > 0 && parts.every((forms) => fitsAny(list, forms));
 }
 
+/** "Yes, cancel" calls off what was asked about, and "Cancel" alone leads back. */
+const YES_FIRST = /^\s*(?:yes|네|예|はい|是的?|sí|oui|ja)[\s,.!，、]+\S/iu;
 /** OK, Yes, Continue: what it does depends on what was asked. */
-export const isVague = (name: string): boolean => saysOnly(VAGUE, name);
+export const isVague = (name: string): boolean => saysOnly(VAGUE, name) || YES_FIRST.test(name);
 export const isRefusal = (name: string): boolean => saysOnly(REFUSALS, name);
 export const isAnswer = (name: string): boolean => saysOnly(ANSWERS, name);
 export const isMenu = (name: string): boolean => saysOnly(MENUS, name);
+export const isPart = (name: string): boolean => fitsAny(PARTS, wholeOf(name));
 export const isSafeguard = (name: string): boolean => saysOnly(SAFEGUARDS, name);
 export const isBin = (name: string): boolean => contains(name, BINS);
 export const isDownloads = (title: string): boolean => titleParts(title).some((part) => saysOnly(DOWNLOADS, part));
@@ -333,6 +361,9 @@ const ASKING: ReadonlyArray<readonly [RegExp, string]> = [
   [/(?:してもよろしいですか|してもいいですか|しますか|ますか)$/, ''],
 ];
 
+/** Really, now, as it is: they make a question no other one. */
+const REALLY = /^(?:정말로?|진짜로?|이대로|그대로|그래도|지금|바로)+(?=.)/;
+
 /** The verb that a Korean or Japanese question is about: 이파일삭제할까요 asks about 이파일삭제하기. */
 function askedVerb(form: string): string | null {
   for (const [ending, name] of ASKING) if (ending.test(form)) return form.replace(ending, name);
@@ -357,7 +388,7 @@ function askedIn(sentence: string): string[] {
     return words.flatMap((_, i) => (i === 0 || LEADS.has(words[i - 1]!) ? [` ${words.slice(i).join(' ')} `] : []));
   }
   const verb = askedVerb(form);
-  if (verb !== null) return formsOf(verb);
+  if (verb !== null) return formsOf(verb.replace(REALLY, ''));
   if (!asks) return [];
   // Chinese has the act in the middle: 确定要删除这些文件吗.
   const chinese = /(?:确定要?|確定要?|确认要?|是否|要)(.+?)[吗嗎]?$/.exec(form)?.[1];
@@ -374,11 +405,11 @@ const HEADINGS: Lists = ACTS.map(([reason, list]) => [reason, list.filter(({ ope
  */
 export function announced(text: string, strict: boolean): Reason | null {
   const whole = wholeOf(text);
-  if (fitsAny(HARMLESS, whole)) return null;
+  if (isHarmless(whole)) return null;
   const heading = reasonIn(HEADINGS, whole, true) ?? (saysOnly(PAY_PAGES, text) ? 'pay' : null);
   if (heading) return heading;
   for (const sentence of sentencesOf(text)) {
-    const asked = askedIn(sentence).filter((form) => !fitsAny(HARMLESS, [form]));
+    const asked = askedIn(sentence).filter((form) => !isHarmless([form]));
     const reason = reasonIn(ACTS, asked, strict) ?? reasonIn(ASKED_ABOUT, asked, strict)
       ?? WARNINGS.find(([, list]) => contains(sentence, list))?.[0];
     if (reason) return reason;

@@ -580,9 +580,10 @@ export class Session {
       await abortable(this.onDuty(), signal);
       // Typed letters are read back from the field, not from the picture.
       if (step.do !== 'type') await this.drawn(signal);
-      const [target] = aims;
-      const [print, front, behind] = await abortable(Promise.all([
-        this.body.glance(), this.inFront(step.do === 'type' || step.do === 'press'), target ? this.body.behind(target.at) : null,
+      const [target, end] = aims;
+      const [print, front, behind, behindEnd] = await abortable(Promise.all([
+        this.body.glance(), this.inFront(step.do === 'type' || step.do === 'press'),
+        target ? this.body.behind(target.at) : null, end ? this.body.behind(end.at) : null,
       ]), signal);
 
       const check = target
@@ -602,7 +603,8 @@ export class Session {
       }
       const { elements } = around?.elements.length ? around : behind && step.do !== 'drag' ? { elements: [] } : view.scene;
       const judged = judge({
-        step: named, scene: { ...scene, elements }, element, request: this.persons.join('\n'), hidden: this.options.hidden ?? new Set(),
+        step: named, scene: { ...scene, elements }, element, drop: end ? behindEnd ?? front : null,
+        request: this.persons.join('\n'), hidden: this.options.hidden ?? new Set(),
       });
       // OK can mean anything. When nobody could read the question it answers, or what gets the key, the person has to.
       const about = aboutOf(named, element);

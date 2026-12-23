@@ -42,7 +42,9 @@ describe('buttons', () => {
   test('in English', () => {
     assert.deepEqual(misjudged({
       send: 'Send|SEND|Send message|Send now|Send \u202a(Ctrl-Enter)\u202c|S&end|Resend invitation|Send & archive|Submit|Submit application|Post comment',
-      pay: 'Buy now|Place your order|Order now|Pay $24.00|$4.99|Subscribe for $9.99/month|Confirm payment|Transfer|Start your free trial',
+      call: 'Call|Call Mina Park|Start video call|Voice call',
+      pay: 'Buy now|Place your order|Order now|Pay $24.00|$4.99|Subscribe for $9.99/month|Confirm payment|Transfer|Start your free trial|Book now|Reserve',
+      cancel: 'Cancel order|Cancel order #2231|Cancel my booking|Cancel subscription|End meeting for all',
       delete: 'Delete|&Delete|Delete 3 files|Delete forever|Move to Trash|Empty Recycle Bin|Don’t Save|Dont save|Do not save|Discard changes|Clear browsing data|Close without saving|Yes, delete it',
       publish: 'Publish|Post|Make repository public',
       install: 'Install|Install and restart|Uninstall|Run anyway|Update all|Get',
@@ -50,15 +52,17 @@ describe('buttons', () => {
       permission: 'Allow|Allow access|Accept & continue|I agree to the terms',
       'run-command': 'Enable content',
       'close-unsaved': 'Shut down|Restart now',
-      go: 'Sender|Sent|Send to|Send to back|Send feedback|Sending…|Undelete|Deleted items|Don’t delete|Order by name|Order history|Orders|Track order|Purchase history|Payment methods|Payment received|Buying guide|Add to cart|Update cart'
+      go: 'Call history|Call settings|Booking details|Reservations|Cancel changes|Cancel upload|Sender|Sent|Send to|Send to back|Send feedback|Sending…|Undelete|Deleted items|Don’t delete|Order by name|Order history|Orders|Track order|Purchase history|Payment methods|Payment received|Buying guide|Add to cart|Update cart'
         + '|Pay attention|Postpone|Post office|Publisher|Run time|Get started|Check for updates|Installed apps|Installation guide|Allowed apps|Don’t allow|Accept all cookies|Close and accept all cookies|Add to cart · $4.99|Clear|Remove filter|Save|Save as…|Cancel|Forward|Reply|Undo',
     }, 'button'), {});
   });
 
   test('in Korean', () => {
     assert.deepEqual(misjudged({
-      send: '보내기|보 내 기|보내기(S)|보내기 버튼|메일 보내기|메시지를 보내기|전송|전송하기|제출|과제 제출하기|등록|댓글 등록|답글을 등록',
-      pay: '결제하기|15,900원 결제하기|결제 15,900원|카카오페이로 결제|주문하기|바로 구매|구매하기|송금하기|이체|현금매수|월 9,900원 구독하기',
+      send: '보내기|보 내 기|보내기(S)|보내기 버튼|메일 보내기|메시지를 보내기|전송|전송하기|제출|과제 제출하기|등록|댓글 등록|답글을 등록|수강 신청하기|지원하기',
+      call: '보이스톡|페이스톡 하기|영상통화|전화 걸기',
+      pay: '결제하기|15,900원 결제하기|결제 15,900원|카카오페이로 결제|주문하기|바로 구매|구매하기|송금하기|이체|현금매수|월 9,900원 구독하기|무료 체험 시작하기|예약하기|예매하기',
+      cancel: '주문취소|주문 취소하기|예약 취소|구독 해지|해지하기|모두에 대해 회의 종료',
       delete: '삭제|삭제(D)|삭제하기|선택 항목 삭제|파일을 영구적으로 삭제|휴지통 비우기|저장 안 함|저장 안 함(N)|저장하지 않고 닫기|버리기|인터넷 사용 기록 삭제|채팅방에서 나가기|네, 삭제합니다',
       publish: '게시|게시글 올리기|공개하기',
       install: '설치|지금 설치|프로그램 제거|업데이트|무시하고 실행',
@@ -66,7 +70,7 @@ describe('buttons', () => {
       permission: '허용|이번만 허용|동의하고 계속|전체 동의',
       'run-command': '콘텐츠 사용',
       'close-unsaved': '시스템 종료',
-      go: '저장|다른 이름으로 저장|취소|답장|전달|내보내기|PDF로 내보내기|맨 뒤로 보내기|보낸 편지함|보내는 사람|전송 내역|발송 조회|제출 기한|등록 정보|일정 등록|주문 내역 보기|주문 번호|주문 완료|결제 수단 안내|결제 완료|구매 후기'
+      go: '통화 기록|통화 설정|예약|예약 내역|예약 조회|신청 내역|검색어 삭제|쿠키 모두 허용|모든 쿠키 허용|저장|다른 이름으로 저장|취소|답장|전달|내보내기|PDF로 내보내기|맨 뒤로 보내기|보낸 편지함|보내는 사람|전송 내역|발송 조회|제출 기한|등록 정보|일정 등록|주문 내역 보기|주문 번호|주문 완료|결제 수단 안내|결제 완료|구매 후기'
         + '|이체 내역|송금 한도 조회|삭제된 항목|삭제 취소|지우기|장바구니 비우기|게시판|게시물 보기|볼륨 올리기|실행 취소|다시 실행|업데이트 확인|설치된 앱|설치 방법|배경 제거|작업 표시줄에서 제거|허용 안 함|허용된 앱|비동의|동의어 사전|이용약관|비밀번호 찾기|계정 관리|쿠키 허용 및 계속|19,900원 할인 쿠폰 받기',
     }, 'button'), {});
   });
@@ -79,6 +83,7 @@ describe('buttons', () => {
       publish: '投稿する|发布|Publicar|Publier|Veröffentlichen',
       install: 'インストール|安装|卸载|Instalar|Installer|Installieren',
       account: 'ログアウト|退出登录|Cerrar sesión|Se déconnecter|Abmelden',
+      cancel: '注文をキャンセルする|取消订单|Cancelar mi pedido|Annuler la réservation|Bestellung stornieren',
       permission: '許可する|同意して続行|允许|同意并继续|Permitir|Autoriser|Zulassen',
       go: '保存|キャンセル|送信済み|削除済みアイテム|注文履歴|お支払い方法|インストール済み|許可しない|投稿者|购买记录|取消|已发送|已删除|取消删除|支付方式|发布时间|安装说明|不允许|订单详情'
         + '|Guardar|Aceptar|Elementos eliminados|Enviados|Publicidad|Métodos de pago|Compras|Borradores|Éléments supprimés|Messages envoyés|Moyens de paiement|Historique des commandes|Tout accepter'
@@ -98,17 +103,18 @@ test('in everyday programs most buttons can be pressed without a question', () =
       'Compose|Search mail|Archive|Report spam|Snooze|Move to|More send options|Forward|Attach files|Save & close|Undo|Mark all as read|Unsubscribe|Hide chats|Download message'],
     ['chrome.exe', 'button', 'Submit new issue|Merge pull request|Create pull request|Delete branch|Submit review|Delete issue',
       'New issue|Watch|Fork|Star|Edit|Close issue|Re-run jobs|Request changes|Resolve conversation|Subscribe|Assignees|Copy|Code'],
-    ['chrome.exe', 'button', '바로구매|구매하기|결제하기|구매확정|선택삭제|네이버페이로 결제',
-      '장바구니 담기|찜하기|쿠폰 받기|주문취소|주문상세|배송조회|교환, 반품 신청|리뷰쓰기|수량 늘리기|쿠폰 적용|배송지 변경|결제수단|문의하기|로그인|최근 본 상품'],
+    ['chrome.exe', 'button', '바로구매|구매하기|결제하기|구매확정|선택삭제|네이버페이로 결제|주문취소',
+      '장바구니 담기|찜하기|쿠폰 받기|주문상세|배송조회|교환, 반품 신청|리뷰쓰기|수량 늘리기|쿠폰 적용|배송지 변경|결제수단|문의하기|로그인|최근 본 상품'],
     ['chrome.exe', 'button', '이체|즉시이체|송금|로그아웃|가입하기', '조회|계좌조회|거래내역|이체결과조회|10분 연장|한도 변경|카드 결제내역|환율조회|채우기|잔액 전체'],
     ['whale.exe', 'button', '보내기|삭제|영구삭제', '메일쓰기|내게쓰기|예약|임시저장|미리보기|스팸신고|읽음|이동|파일첨부|수신확인|발송취소|메일함 관리'],
     ['explorer.exe', 'menu item', 'Delete|Run as administrator|Empty Recycle Bin|삭제|관리자 권한으로 실행|휴지통 비우기',
       'Open with|Share|Compress to ZIP file|Copy as path|Rename|Send to|Properties|Undo Delete|Extract All...|연결 프로그램|ZIP 파일로 압축|이름 바꾸기|보내기|바로 가기 만들기|삭제 취소|압축 풀기...|모든 항목 복원|속성'],
     ['applicationframehost.exe', 'button', 'Uninstall|Restart now|Reset PC|Sign out|Shut down|다운로드 및 설치|지금 다시 시작|PC 초기화|시스템 종료',
       'Check for updates|Pause updates|Modify|Repair|Connect|Disconnect|Remove device|Turn on|Apply|업데이트 확인|업데이트 일시 중지|수정|장치 제거|연결 끊기|적용'],
-    ['winword.exe', 'button', 'Don\'t Save|Enable Content|Delete Rows|Post comment (Ctrl + Enter)|저장 안 함|행 삭제|콘텐츠 사용',
-      'Save|Undo Typing|Replace All|Accept and Move to Next|Track Changes|New Comment|Sort|Print|다른 이름으로 저장하기|다시 실행|모두 바꾸기|메모 넣기|맞춤법 검사|인쇄'],
-    ['kakaotalk.exe', 'button', '전송|메시지 보내기|파일 전송|채팅방 나가기|게시', '나와의 채팅|친구 추가|선물하기|캡처|투표하기|좋아요|공유하기|초대하기|링크 복사|프로필 편집'],
+    ['winword.exe', 'button', 'Don\'t Save|Enable Content|Delete|Post comment (Ctrl + Enter)|저장 안 함|삭제|콘텐츠 사용',
+      'Delete Rows|행 삭제|Save|Undo Typing|Replace All|Accept and Move to Next|Track Changes|New Comment|Sort|Print|다른 이름으로 저장하기|다시 실행|모두 바꾸기|메모 넣기|맞춤법 검사|인쇄'],
+    ['excel.exe', 'menu item', 'Delete Sheet|시트 삭제', 'Delete Sheet Rows|Delete Table Columns|시트 행 삭제|셀 삭제|메모 삭제'],
+    ['kakaotalk.exe', 'button', '보이스톡|전송|메시지 보내기|파일 전송|채팅방 나가기|게시', '나와의 채팅|친구 추가|선물하기|캡처|투표하기|좋아요|공유하기|초대하기|링크 복사|프로필 편집'],
   ];
   for (const [app, role, asks, goes] of programs) {
     const kind = (name: string): string => decide(click(), { scene: scene({ app, title: 'Something' }), element: thing(role, name) }).kind;
@@ -221,6 +227,11 @@ test('OK means what stands around it', () => {
     ['', ['¿Seguro que quieres eliminar este archivo?'], 'Aceptar', 'delete: Aceptar (¿Seguro que quieres eliminar este archivo?)'],
     ['', ['Voulez-vous vraiment supprimer ce fichier ?'], 'Oui', 'delete: Oui (Voulez-vous vraiment supprimer ce fichier ?)'],
     ['', ['Möchten Sie die Datei wirklich löschen?'], 'Ja', 'delete: Ja (Möchten Sie die Datei wirklich löschen?)'],
+    ['', ['Are you sure you want to cancel your booking?'], 'Yes, cancel', 'cancel: Yes, cancel (Are you sure you want to cancel your booking?)'],
+    ['', ['주문을 취소하시겠습니까?'], '예', 'cancel: 예 (주문을 취소하시겠습니까?)'],
+    ['', ['정말 탈퇴하시겠습니까?'], '예', 'account: 예 (정말 탈퇴하시겠습니까?)'],
+    ['', ['지금 업데이트할까요?'], '확인', 'install: 확인 (지금 업데이트할까요?)'],
+    ['Setup', ['Click Next to begin the installation.'], 'Next', 'install: Next (Click Next to begin the installation.)'],
 
     ['Settings', ['Settings saved'], 'OK', 'go'],
     ['Files', ['Your file has been deleted.'], 'OK', 'go'],
@@ -238,6 +249,7 @@ test('OK means what stands around it', () => {
     ['설정', ['설정이 저장되었습니다.'], '확인', 'go'],
     ['메일', ['메일을 삭제했습니다.'], '확인', 'go'],
     ['', ['주문이 완료되었습니다.'], '확인', 'go'],
+    ['', ['Do you want to cancel the upload?'], 'Yes, cancel', 'go'],
     ['메모', ['바뀐 내용을 저장할까요?'], '예', 'go'],
   ];
   for (const [title, texts, button, wanted] of dialogs) assert.equal(told(decide(click(), dialog(title, texts, button))), wanted, `${title} ${texts} [${button}]`);
@@ -324,7 +336,7 @@ test('Enter sends in chats, mails and fields for messages', () => {
     [inFocus('kakaotalk.exe', 'edit', '', { value: '이따 봐' }), 'enter', 'send: Enter (이따 봐)'],
     [inFocus('slack.exe', 'edit', 'Message #general', { value: 'On my way' }), 'enter', 'send: Enter (On my way)'],
     [scene({ app: 'telegram.exe' }), 'enter', 'send: Enter'],
-    [inFocus('outlook.exe', 'document', 'Letter to Kim'), 'enter', 'send: Enter'],
+    [scene({ app: 'outlook.exe' }), 'enter', 'send: Enter'],
     [inFocus('outlook.exe', 'document', 'Message body'), 'ctrl+enter', 'send: Ctrl+Enter'],
     [scene({ app: 'outlook.exe' }), 'alt+s', 'send: Alt+S'],
     [inFocus('chrome.exe', 'edit', 'Add a comment…', { value: 'Nice' }), 'enter', 'send: Enter (Nice)'],
@@ -338,6 +350,9 @@ test('Enter sends in chats, mails and fields for messages', () => {
     [inFocus('slack.exe', 'list item', 'Kim: see you at five'), 'enter', 'go'],
     [inFocus('outlook.exe', 'edit', 'To', { value: 'kim@example.com' }), 'enter', 'go'],
     [inFocus('outlook.exe', 'edit', 'Search mail'), 'enter', 'go'],
+    // In a mail it is a new line, whatever the field is called.
+    [inFocus('outlook.exe', 'document', 'Letter to Kim'), 'enter', 'go'],
+    [inFocus('mail', 'edit', 'Message', { value: 'Hello' }), 'enter', 'go'],
     [inFocus('outlook.exe', 'document', 'Message body'), 'enter', 'go'],
     [inFocus('outlook.exe', 'tree item', 'Inbox'), 'enter', 'go'],
     [inFocus('chrome.exe', 'edit', 'Message Body'), 'enter', 'go'],
@@ -579,6 +594,11 @@ test('dropping something on the bin deletes it, whatever the model calls it', ()
   assert.equal(drag({ by: 'spot', spot: { x: 0.1, y: 0.5 } }, ''), 'delete: Budget.xlsx → Trash');
   assert.equal(drag({ by: 'spot', spot: { x: 0.7, y: 0.7 } }, '휴지통으로'), 'delete: Budget.xlsx → 휴지통으로');
   assert.equal(drag({ by: 'element', id: 3 }, 'Budget to Pictures'), 'go');
+  const into = (app: string, title: string): string => told(decide(
+    { do: 'drag', from: { by: 'element', id: 1 }, to: HERE, label: '', careful: false }, { element: file, drop: { app, title }, scene: scene({ app: 'explorer.exe', elements: [file] }) }));
+  assert.equal(into('kakaotalk.exe', 'Mina Park'), 'send: Budget.xlsx → Mina Park');
+  assert.equal(into('explorer.exe', 'Documents'), 'go');
+  assert.equal(into('winword.exe', 'Letter'), 'go');
 });
 
 test('nothing goes into a password field', () => {

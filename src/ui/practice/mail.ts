@@ -92,8 +92,11 @@ export const mail: App = {
       attach.addEventListener('change', () => {
         setFiles([...new Set([...files, attach.value])]);
         attach.value = '';
-        // Words typed on the list would choose more files. The browser first gives the focus back to the list.
-        setTimeout(() => message.focus());
+        // Words typed on the list would choose more files. The browser gives the focus back to the list after this, and
+        // letters may already be waiting behind the click.
+        const goOn = (): void => message.focus();
+        attach.addEventListener('focus', goOn);
+        setTimeout(() => { attach.removeEventListener('focus', goOn); goOn(); });
       });
 
       const send = (): void => {

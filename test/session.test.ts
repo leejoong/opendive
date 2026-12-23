@@ -505,6 +505,16 @@ describe('asking the person', () => {
     }
   });
 
+  test('a file that is dropped into a chat beside the window in front is sent', async () => {
+    body.app = 'explorer.exe';
+    body.things = [{ role: 'list item', name: 'plan.pdf', x: 0.2, y: 0.5 }];
+    body.behind = async ({ x }) => (x > 0.5 ? { app: 'kakaotalk.exe', title: 'Boss', window: 7, elevated: false } : null);
+    const asked: string[] = [];
+    const approve = async ({ reason, about }: ApprovalRequest): Promise<boolean> => { asked.push(`${reason}: ${about}`); return true; };
+    const outcome = await start(['drag #1 -> 800,250\n', 'done "Sent."\n'], { approve }).run();
+    assert.deepEqual([outcome.state, asked, deeds()], ['done', ['send: plan.pdf → Boss'], ['drag']]);
+  });
+
   test('a click into a window behind the one in front is judged by that window', async () => {
     body.things = [{ role: 'text', name: 'Holiday plans', x: 0.2, y: 0.2 }];
     body.behind = async ({ x }) => (x > 0.5 ? { app: 'kakaotalk.exe', title: 'Boss', window: 7, elevated: false } : null);

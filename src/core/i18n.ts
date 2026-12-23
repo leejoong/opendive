@@ -44,8 +44,10 @@ const en = {
   /** What the person says yes or no to. Also read aloud. */
   questions: {
     send: 'May I send this?',
+    call: 'May I start this call?',
     delete: 'May I delete or discard this?',
     pay: 'This can cost money. May I go on?',
+    cancel: 'This calls something off or ends it. May I go on?',
     publish: 'Others will be able to see this. May I publish it?',
     install: 'This can install, start or remove a program. May I go on?',
     'run-command': 'This gives your computer a command. May I go on?',
@@ -155,8 +157,10 @@ const ko: typeof en = {
   no: '아니요',
   questions: {
     send: '이대로 보내도 될까요?',
+    call: '지금 전화를 걸어도 될까요?',
     delete: '지우거나 버려도 될까요?',
     pay: '돈이 나갈 수 있어요. 계속해도 될까요?',
+    cancel: '취소하거나 끝내게 돼요. 계속해도 될까요?',
     publish: '다른 사람들도 볼 수 있게 돼요. 올려도 될까요?',
     install: '프로그램을 설치하거나 실행하거나 지우게 돼요. 계속해도 될까요?',
     'run-command': '컴퓨터에 명령을 내리게 돼요. 계속해도 될까요?',

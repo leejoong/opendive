@@ -285,7 +285,7 @@ export interface Proof {
 
 /** Why a step needs the person's yes. Each has a sentence in every language of the app. */
 export type Reason =
-  | 'send' | 'delete' | 'pay' | 'publish' | 'install' | 'run-command' | 'account' | 'permission'
+  | 'send' | 'call' | 'delete' | 'pay' | 'cancel' | 'publish' | 'install' | 'run-command' | 'account' | 'permission'
   | 'address' | 'personal' | 'close-unsaved'
   | 'unread' // what stands around the button could not be read
   | 'brain';

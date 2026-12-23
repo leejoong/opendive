@@ -3,10 +3,11 @@ import { describe, test } from 'node:test';
 import { ScriptReader } from '../src/core/script.ts';
 import { instant, type Instant } from '../src/core/instant.ts';
 import { stepLine } from '../src/core/prompt.ts';
+import type { Reason } from '../src/core/types.ts';
 
 const APPS = ['Google Chrome', '메모장', '계산기', 'Excel', '카카오톡', '설정', '파일 탐색기', 'Mail', 'DaVinci Resolve', '네이버 웨일', 'Notepad++', 'Uninstall Zoom'];
-const idle = { asking: false, paused: false, apps: APPS };
-const asking = { ...idle, asking: true };
+const idle: Parameters<typeof instant>[1] = { asking: null, paused: false, apps: APPS };
+const asking = { ...idle, asking: 'brain' as Reason };
 const paused = { ...idle, paused: true };
 
 /** The script line a command stands for, or what else it means. */
@@ -86,7 +87,7 @@ describe('stop', () => {
   test('counts at any time', () => {
     for (const context of [idle, asking, paused]) {
       all('stop', context, ['stop', 'Stop!', 'STOP', 'stop stop stop', 'stop it', 'please stop', 'no, stop', 'ok stop', 'wait, stop that', 'halt',
-        '멈춰', '멈춰!', '멈춰 줘', '멈춰 주세요', '멈추세요', '그만', '그만해', '그만 좀 해', '그만하세요', '그만둬', '스톱', '중지', '정지', '아니 그만', '야 멈춰', '잠깐 멈춰']);
+        '멈춰', '멈춰!', '멈춰 줘', '멈춰 주세요', '멈추세요', '그만', '그만해', '그만 좀 해', '그만하세요', '그만둬', '스톱', '중지', '정지', '아니 그만', '야 멈춰', '잠깐, 그만해']);
     }
   });
 
@@ -95,6 +96,13 @@ describe('stop', () => {
       all(null, context, ['stop the music', 'stop at the next page', "don't stop", 'do not stop', 'non-stop', 'the bus stop', '음악 멈춰 줘', '멈추지 마', '그만큼 더 써 줘', '정지 화면 저장해 줘']);
     }
   });
+});
+
+test('to wait is not to stop', () => {
+  for (const context of [idle, asking, paused]) {
+    all('wait', context, ['wait', 'Wait a moment.', 'hold on', 'please wait', 'pause', 'just a second', '잠깐', '잠깐만', '잠깐만요', '잠시만 기다려 주세요', '기다려', '잠깐 멈춰', '일시 정지']);
+    all(null, context, ['wait for the page', 'wait until it is done', 'pause the music', '잠깐 메모장 봐 줘', '기다리는 사람 목록 열어 줘']);
+  }
 });
 
 describe('yes and no', () => {
@@ -108,6 +116,25 @@ describe('yes and no', () => {
   test('a yes with anything behind it is not a yes', () => {
     all(null, asking, ['yes but not to Kim', 'yes and also delete the draft', 'ok then change the subject first', 'sure?', 'yes?', '네?', '예?', '그래?', '뭐라고?', 'yes no', '네 아니요',
       'not ok', 'not sure', 'do it later', 'I said yes to Kim', '네 그런데 제목부터 고쳐 줘', '응 근데 잠깐', '아직', '괜찮아요', '예약', '네이버', '그래서', '어', '음', 'press Bold first', 'why?', 'what?']);
+  });
+
+  test('a yes may say what it says yes to', () => {
+    const table: Partial<Record<Reason, string[]>> = {
+      send: ['Yes, send it.', 'send it', 'Please send it now', 'ok send', '네, 보내 주세요', '응 보내', '그대로 보내 줘', '보내도 돼요', '네 전송해 주세요'],
+      delete: ['yes, delete it', 'delete them', '네 삭제해 주세요', '응, 지워', '지워도 돼'],
+      pay: ['yes, buy it', '응 결제해 줘', '주문해 주세요'],
+      call: ['yes, call', '응 전화 걸어 줘', '걸어 주세요'],
+      install: ['install it', '설치해 줘'], publish: ['yes, post it', '네, 올려 주세요'], permission: ['I agree', '동의합니다', '네 동의해요'], unread: ['press it', '눌러 줘'],
+    };
+    for (const [reason, sayings] of Object.entries(table)) all('yes', { ...idle, asking: reason as Reason }, sayings);
+    // To another question the same words are an answer in words of their own, and those are no yes.
+    all(null, { ...idle, asking: 'pay' }, ['send it', '응 지워 줘']);
+    all(null, { ...idle, asking: 'send' }, ["don't send it", 'do not send it', 'no send it', 'send it to Kim', 'send it later', 'can you send it?', '보내지 마', '안 보내', '아니 보내', '네 보내지 마세요', '내일 보내 줘', '보내 줄래?']);
+  });
+
+  test('to a question about calling something off, "cancel" is no yes', () => {
+    all('no', { ...idle, asking: 'cancel' }, ['cancel', 'cancel it', '취소', '취소해 줘']);
+    all('yes', { ...idle, asking: 'cancel' }, ['yes', '네']);
   });
 
   test('mean nothing at any other time', () => {
@@ -131,7 +158,7 @@ describe('going on', () => {
 test('a flood of words is answered at once', () => {
   for (const words of ['네 '.repeat(5000), 'yes yes '.repeat(5000) + 'no', '스크롤 '.repeat(5000), ' '.repeat(50_000), `open ${'a'.repeat(50_000)}`, '좀'.repeat(20_000)]) {
     const began = performance.now();
-    const meant: Instant = instant(words, { asking: true, paused: true, apps: APPS });
+    const meant: Instant = instant(words, { asking: 'send', paused: true, apps: APPS });
     assert.equal(meant, null);
     assert.ok(performance.now() - began < 1000, `${words.slice(0, 12)} … took ${Math.round(performance.now() - began)} ms`);
   }

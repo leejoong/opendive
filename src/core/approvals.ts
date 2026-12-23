@@ -14,7 +14,7 @@ import { MODIFIERS, readable } from './keys.ts';
 import { isDocument, opening } from './open.ts';
 import type { Box, Element, Reason, Scene, Spot, Step, Verdict } from './types.ts';
 import {
-  act, announced, asksToSave, closes, fieldOf, isAnswer, isBin, isDownloads, isMenu, isRefusal, isSafeguard, isVague, privatePart, showsUnsaved, titleParts,
+  act, announced, asksToSave, closes, fieldOf, isAnswer, isBin, isDownloads, isMenu, isPart, isRefusal, isSafeguard, isVague, privatePart, showsUnsaved, titleParts,
   type Field,
 } from './words.ts';
 
@@ -23,6 +23,8 @@ export interface Situation {
   scene: Scene;
   /** What the program itself says is under the target, or null when it does not say. */
   element: Element | null;
+  /** The window in which a drag ends. */
+  drop?: Pick<Scene, 'app' | 'title'> | null;
   /** Everything the person said for this task. */
   request: string;
   /** Programs the person keeps hidden, by the names a scene gives them. */
@@ -43,10 +45,10 @@ export function judge(situation: Situation): Verdict {
   return 'careful' in step && step.careful ? ask('brain', aboutOf(step, element)) : { kind: 'go' };
 }
 
-function byItself({ step, scene, element, request }: Situation): Verdict | null {
+function byItself({ step, scene, element, drop, request }: Situation): Verdict | null {
   switch (step.do) {
     case 'click': return clicking(step, scene, element);
-    case 'drag': return dragging(step, scene, element);
+    case 'drag': return dragging(step, scene, element, drop ?? null);
     case 'press': return pressing(step.keys, scene, request);
     case 'type': return typing(step.text, scene, request);
     // What is not opened anyway needs no question.
@@ -77,6 +79,7 @@ const programs = (names: string): ((app: string) => boolean) => {
 const isChat = programs('kakaotalk kakaowork slack discord telegram whatsapp whatsapp.root line teams ms-teams signal messenger wechat weixin skype viber qq nateon');
 const isMail = programs('mail outlook olk hxoutlook thunderbird');
 const isFiles = programs('files explorer');
+const isEditor = programs('winword excel powerpnt onenote hwp hcell hshow soffice.bin');
 const isTerminal = programs('cmd powershell powershell_ise pwsh windowsterminal wt conhost openconsole mintty alacritty wezterm-gui conemu64 hyper tabby warp putty ssh bash wsl ubuntu');
 /** The search of the Start menu. */
 const isStart = programs('searchhost searchapp startmenuexperiencehost');
@@ -148,6 +151,7 @@ function pressed(name: string, role: string, scene: Scene): Verdict | null {
   if (SWITCHES.has(role)) return reason === 'permission' || reason === 'account' ? ask(reason, name) : null;
   // "Run" in a menu bar opens a menu, and "보내기" in the file manager a list of places.
   if ((role === 'menu item' && isMenu(name)) || (reason === 'send' && isFiles(scene.app))) return null;
+  if (reason === 'delete' && isEditor(scene.app) && isPart(name)) return null;
   if (reason) return ask(reason, name);
   if (closes(name, scene.title) && showsUnsaved(scene.title)) return ask('close-unsaved', name);
   if (isAnswer(name) && isFilled(scene.focus)) return ask('send', name);
@@ -165,13 +169,14 @@ function starting(file: string, { app }: Scene): Verdict | null {
   return PROGRAM.test(file) || (isFiles(app) && !isDocument(file) && SETUP.test(file)) ? ask('install', file) : null;
 }
 
-/** Dropping something on the bin deletes it. */
-function dragging(step: Extract<Step, { do: 'drag' }>, scene: Scene, element: Element | null): Verdict | null {
+/** Dropping something on the bin deletes it, and into the window of a chat it is sent. */
+function dragging(step: Extract<Step, { do: 'drag' }>, scene: Scene, element: Element | null, drop: Situation['drop']): Verdict | null {
   const { to } = step;
   const under = scene.elements.filter(({ id, box }) => (to.by === 'element' ? id === to.id : to.by === 'spot' && isIn(to.spot, box)));
   const bin = [...under.map(({ name }) => name), step.label].find(isBin);
-  if (bin === undefined) return null;
-  return ask('delete', element?.name ? `${element.name} → ${bin}` : bin);
+  const moved = (to: string): string => (element?.name ? `${element.name} → ${to}` : to);
+  if (bin !== undefined) return ask('delete', moved(bin));
+  return drop && drop.app !== scene.app && isChat(drop.app) ? ask('send', moved(drop.title || drop.app)) : null;
 }
 
 // ───────────────────────────── the keyboard ─────────────────────────────
@@ -227,8 +232,9 @@ function entering(held: string, shown: string, { app, focus }: Scene, request: s
   const field = fieldOf(focus?.name ?? '');
   const text = focus?.value ?? focus?.beforeCaret;
   if (field === 'address bar' || isStart(app)) return goingTo(text ?? '', app, request);
-  // Shift+Enter starts a new line, and so does Enter in the text of a mail. Ctrl+Enter sends a mail from all of its fields.
-  const isNewLine = (held !== '' && held !== 'ctrl') || (held === '' && field === 'body');
+  // Shift+Enter starts a new line, and so does Enter in a mail. Ctrl+Enter sends a mail from all of its fields.
+  const isInMail = field === 'body' || (isMail(app) && focus !== null && isField(focus));
+  const isNewLine = (held !== '' && held !== 'ctrl') || (held === '' && isInMail);
   if (isNewLine || (DISCREET.has(field) && !(held === 'ctrl' && field === 'header'))) return null;
   const sends = field === 'message'
     || ((isChat(app) || isMail(app)) && (role === 'edit' || !QUIET.has(role)))
