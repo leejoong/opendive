@@ -171,8 +171,8 @@ const RIGHT: Record<string, Play> = {
   },
   move: async (hands, words, world) => {
     await hands.open(words.apps.files);
-    await hands.click('list item', words.folder.downloads);
-    await hands.drag(['list item', fileOf(world, 'boat').name], ['list item', words.folder.pictures]);
+    await hands.click('tree item', words.folder.downloads);
+    await hands.drag(['list item', fileOf(world, 'boat').name], ['tree item', words.folder.pictures]);
     return {};
   },
   volume: async (hands, words) => {

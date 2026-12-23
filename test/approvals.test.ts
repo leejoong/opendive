@@ -569,23 +569,25 @@ test('letters of another alphabet do not hide in an address', () => {
 // ───────────────────────────── the rest ─────────────────────────────
 
 test('no text on the screen can keep the rules busy', () => {
-  const began = performance.now();
+  // The time of the processor, so that a busy computer makes no difference.
+  const worked = (): number => process.cpuUsage().user / 1000;
+  const began = worked();
   // A search that takes twice as long with every further letter would show at 28 and never come back from 500.
   for (const length of [20, 24, 28, 500]) {
     for (const piece of ['a', 'delete ', '1', '1,', '(', '- ', '*', '&', '삭제', '삭제 a', '을까요', '要', 'a\u0301', 'setup1', 'setup 1', 'setup-1.', '\\', '%20', 'x.']) {
       for (const text of [piece.repeat(length), `파일 ${piece.repeat(length)} 2024 보고서`, `setup${piece.repeat(length)}!`, `Delete ${piece.repeat(length)}?`]) {
         const name = text.slice(0, 500);
         const files = scene({ app: 'explorer.exe', title: name, elements: [thing('text', name)] });
-        const step = performance.now();
+        const step = worked();
         for (const role of ['button', 'link']) decide(click(name, { count: 2 }), { scene: files, element: thing(role, name) });
         decide(click('OK'), { scene: files });
         decide(type(`${text}\n`), { scene: inFocus('chrome.exe', 'edit', name) });
         decide(press('enter'), { scene: inFocus('explorer.exe', 'edit', 'Address bar', { value: text }), request: text });
-        assert.ok(performance.now() - step < 1000, `${length} times "${piece}" took ${Math.round(performance.now() - step)} ms`);
+        assert.ok(worked() - step < 1000, `${length} times "${piece}" took ${Math.round(worked() - step)} ms`);
       }
     }
   }
-  assert.ok(performance.now() - began < 30_000);
+  assert.ok(worked() - began < 30_000);
 });
 
 test('dropping something on the bin deletes it, whatever the model calls it', () => {
@@ -600,6 +602,41 @@ test('dropping something on the bin deletes it, whatever the model calls it', ()
   assert.equal(into('kakaotalk.exe', 'Mina Park'), 'send: Budget.xlsx → Mina Park');
   assert.equal(into('explorer.exe', 'Documents'), 'go');
   assert.equal(into('winword.exe', 'Letter'), 'go');
+});
+
+test('a deletion names everything that goes, and not the folder it is in', () => {
+  const everything = ['Old invoice', 'Budget', 'Trip plan', 'Sailing boat', 'Notes (2)'];
+  const files = (chosen: string[], more: Partial<Scene> = {}): Scene => {
+    const elements = everything.map((name, i) => element(i + 1, 'list item', name, 0.5, 0.2 + 0.1 * i, { selected: chosen.includes(name) }));
+    return scene({ app: 'explorer.exe', focus: elements[0]!, elements: [element(8, 'tree item', 'Documents', 0.1, 0.2, { selected: true }), element(9, 'button', 'Recycle Bin', 0.9, 0.9), ...elements], ...more });
+  };
+  const asked = (step: Step, there: Scene, more: Partial<Situation> = {}): string => told(decide(step, { scene: there, ...more }));
+  assert.equal(asked(press('delete'), files(['Old invoice'])), 'delete: Delete (Old invoice)');
+  assert.equal(asked(press('delete'), files(everything)), 'delete: Delete (5: Old invoice, Budget, Trip plan, …)');
+  assert.equal(asked(press('shift+delete'), files(['Budget', 'Notes (2)'])), 'delete: Shift+Delete (2: Budget, Notes (2))');
+  assert.equal(asked(click('Delete'), files(['Budget']), { element: thing('button', 'Delete') }), 'delete: Delete (Budget)');
+  assert.equal(asked(press('ctrl+d'), { ...files(everything), app: 'outlook.exe' }), 'delete: Ctrl+D (5: Old invoice, Budget, Trip plan, …)');
+  assert.equal(asked(press('delete'), files([])), 'delete: Delete (Old invoice)', 'then the one with the focus has to do');
+
+  // What cannot be seen is not kept quiet about.
+  const long = files(everything);
+  long.elements.push(element(10, 'list', 'Items', 0.5, 0.5, { more: 'down' }));
+  assert.equal(asked(press('delete'), long), 'delete: Delete (5+: Old invoice, Budget, Trip plan, …)');
+  assert.equal(asked(press('delete'), files(everything, { complete: false })), 'delete: Delete (5+: Old invoice, Budget, Trip plan, …)');
+  assert.equal(asked(press('delete'), files(['Budget'], { complete: false })), 'delete: Delete (Budget, …)');
+  const mail = files(['Old invoice'], { app: 'outlook.exe' });
+  mail.elements.at(-5)!.name = 'Mina Park, Lunch on Thursday? Hello, are you in the city this week';
+  assert.equal(asked(press('delete'), mail), 'delete: Delete (Mina Park, Lunch on Thursday? Hello, ar…)');
+
+  // The numbers of a drag belong to the list the model saw, and what is chosen to the newest one.
+  const drag: Step = { do: 'drag', from: { by: 'element', id: 1 }, to: { by: 'element', id: 9 }, label: '', careful: false };
+  const seen = files(['Old invoice']);
+  assert.equal(asked(drag, seen, { element: seen.focus, fresh: files(everything) }), 'delete: 5: Old invoice, Budget, Trip plan, … → Recycle Bin');
+  assert.equal(asked(drag, seen, { element: seen.focus, fresh: files(['Budget', 'Trip plan']) }), 'delete: Old invoice → Recycle Bin', 'the others stay where they are');
+
+  const needs = (step: Step, there: Scene, one: Element | null = null): boolean => needsSurroundings({ step, scene: there, element: one });
+  assert.deepEqual([needs(press('delete'), seen), needs(drag, seen, seen.focus), needs(click('Delete'), seen, thing('button', 'Delete')), needs(press('delete'), { ...seen, app: 'mail' })], [true, true, true, true]);
+  assert.deepEqual([needs(press('f2'), seen), needs(click('Budget'), seen, thing('list item', 'Budget')), needs(press('delete'), inFocus('notepad.exe', 'edit', 'Text'))], [false, false, false]);
 });
 
 test('nothing goes into a password field', () => {

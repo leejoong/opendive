@@ -11,13 +11,26 @@ export interface Done {
   kind: string;
   /** What got the letters, when the step typed some and the program says where they went. */
   field: string | null;
+  /** One of many that were ordered with a number: press down x20. */
+  isCounted?: boolean;
+}
+
+/** Steps that came several times in a row. */
+export interface Round {
+  length: number;
+  times: number;
 }
 
 /** A round of more steps than this is a piece of work. */
 const LONGEST = 8;
 
+/** Whoever wants a key more often than this writes the number behind it. */
+const IN_A_ROW = 12;
+/** Enter says yes to whatever comes up, or adds one empty line more. */
+const ENTERS_IN_A_ROW = 3;
+
 /** The round that begins at a place of the list, and how often it comes in a row there. The one that covers the most wins. */
-export function roundFrom(lines: readonly string[], at: number): { length: number; times: number } {
+export function roundFrom(lines: readonly string[], at: number): Round {
   let best = { length: 1, times: 1 };
   for (let length = 1; length <= LONGEST; length++) {
     let end = at + length;
@@ -37,8 +50,10 @@ export function circleAtEnd(lines: readonly string[]): readonly string[] {
   return [];
 }
 
-/** How many steps the round has that `next` would begin for the third time in a row. 0 when there is none. */
-export function roundBefore(done: readonly Done[], next: string): number {
+/** The round that `next` would begin once more, when it came often enough already. */
+export function roundBefore(done: readonly Done[], next: string): Round | null {
+  const same = done.length - 1 - done.findLastIndex(({ line, isCounted }) => line !== next || isCounted);
+  if (same >= (next === 'press enter' ? ENTERS_IN_A_ROW : IN_A_ROW)) return { length: 1, times: same };
   for (let length = 1; length <= LONGEST && 2 * length <= done.length; length++) {
     const last = done.slice(-length);
     const before = done.slice(-2 * length, -length);
@@ -46,7 +61,7 @@ export function roundBefore(done: readonly Done[], next: string): number {
     // To press + five times is one thing to do, and with the keyboard one goes down a list. The same words
     // in the same field are something else, and so is a click that brings one back to where one was.
     const isClick = last.some(({ kind }) => kind === 'click') && new Set(last.map(({ line }) => line)).size > 1;
-    if (isClick || last.some(({ field }) => field !== null)) return length;
+    if (isClick || last.some(({ field }) => field !== null)) return { length, times: 2 };
   }
-  return 0;
+  return null;
 }

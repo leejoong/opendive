@@ -29,6 +29,8 @@ export function field<T extends HTMLElement>(name: string, input: T): HTMLLabelE
 
 export interface ListOptions<T> {
   name: string;
+  /** Places to go to, like the folders at the side of a window, and not things one can take. */
+  isTree?: boolean;
   /** Tells one item from another, also after the list was drawn again. */
   id(item: T): string;
   /** What a screen reader calls the row. */
@@ -46,7 +48,7 @@ export class List<T> {
 
   constructor(options: ListOptions<T>) {
     this.options = options;
-    this.root = make('div', { class: 'list', role: 'listbox', 'aria-label': options.name });
+    this.root = make('div', { class: 'list', role: options.isTree ? 'tree' : 'listbox', 'aria-label': options.name });
     this.root.addEventListener('click', (event) => {
       const item = this.itemAt(event.target);
       if (item) this.choose(item);
@@ -59,12 +61,12 @@ export class List<T> {
   }
 
   draw(items: readonly T[], chosen: string | null): void {
-    const { id, label, row } = this.options;
+    const { id, label, row, isTree } = this.options;
     const hadFocus = this.root.contains(document.activeElement);
     this.items.clear();
     for (const item of items) this.items.set(id(item), item);
     this.root.replaceChildren(...items.map((item) =>
-      make('div', { role: 'option', 'data-id': id(item), 'aria-label': label(item) }, ...row(item))));
+      make('div', { role: isTree ? 'treeitem' : 'option', 'data-id': id(item), 'aria-label': label(item) }, ...row(item))));
     this.mark(chosen);
     if (hadFocus) this.rows().find((element) => element.tabIndex === 0)?.focus();
   }
@@ -86,7 +88,7 @@ export class List<T> {
   }
 
   itemAt(target: EventTarget | null): T | undefined {
-    const row = target instanceof Element ? target.closest<HTMLElement>('[role=option]') : null;
+    const row = target instanceof Element ? target.closest<HTMLElement>('[data-id]') : null;
     return row?.dataset.id === undefined ? undefined : this.items.get(row.dataset.id);
   }
 
@@ -96,7 +98,7 @@ export class List<T> {
   }
 
   private rows(): HTMLElement[] {
-    return [...this.root.querySelectorAll<HTMLElement>('[role=option]')];
+    return [...this.root.querySelectorAll<HTMLElement>('[data-id]')];
   }
 
   private onKey(event: KeyboardEvent): void {

@@ -179,6 +179,8 @@ export class ScriptReader {
     switch (verb) {
       case 'move':
       case 'hover': {
+        // With two places it is not the pointer that moves: move #3 "photo" -> #8 "Album".
+        if (verb === 'move' && TWO_PLACES.test(tail.replace(QUOTED, '0'))) return this.steps(`drag ${tail}`);
         const { careful, rest } = takeMark(tail);
         const { target, label } = this.place(rest);
         return [{ do: 'move', at: target, label, careful }];
@@ -214,7 +216,7 @@ export class ScriptReader {
         const keys = chord(unquote(times ? rest.slice(0, times.index) : rest));
         if (!keys) throw new Unclear(`"${rest}" is not a key. Write one key or one combination per line, like: press ctrl+s`);
         const count = Math.min(30, Math.max(1, times ? Number(times[1]) : 1));
-        return Array.from({ length: count }, () => ({ do: 'press', keys, careful }));
+        return Array.from({ length: count }, () => ({ do: 'press', keys, careful, ...(count > 1 && { isCounted: true }) }));
       }
       case 'open': {
         const { careful, rest } = takeMark(tail);
@@ -265,7 +267,7 @@ export class ScriptReader {
 
   /** A place with its label, in either order: click #4 "File", or click "File" #4. The label alone will do as well. */
   private place(whole: string): { target: Target; label: string } {
-    const text = whole.replace(/^\s*(?:on|at)\s+/i, '');
+    const text = whole.replace(/^\s*(?:on|at|to)\s+/i, '');
     const early = quoted(text);
     const rest = early?.after.replace(/^\s*at\s+/i, '').trim() ?? '';
     const { target, after } = this.target(/^[#(\[\d]/.test(rest) ? rest : text);
@@ -315,6 +317,10 @@ function uncall(line: string): string {
   const call = CALL.exec(line);
   return call ? `${call[1]} ${call[2]!.trim()}${call[3] ? ' !' : ''}` : line;
 }
+
+const QUOTED = /"(?:[^"\\]|\\.)*"/g;
+/** One place, and another one behind an arrow or a "to". Names in quotes have become a 0. */
+const TWO_PLACES = /\d\s*\)?\s*(?:(?:[-=]>|→|\b(?:on)?to\b)\s*[#(]?\s*\d|,\s*#)/i;
 
 /** Takes the mark for a step with consequences off the end of a line. */
 function takeMark(text: string): { careful: boolean; rest: string } {

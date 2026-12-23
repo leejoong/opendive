@@ -25,6 +25,8 @@ export interface Situation {
   element: Element | null;
   /** The window in which a drag ends. */
   drop?: Pick<Scene, 'app' | 'title'> | null;
+  /** The list as it was just now. The one of the scene belongs to the numbers in a drag. */
+  fresh?: Pick<Scene, 'elements' | 'complete'>;
   /** Everything the person said for this task. */
   request: string;
   /** Programs the person keeps hidden, by the names a scene gives them. */
@@ -45,10 +47,10 @@ export function judge(situation: Situation): Verdict {
   return 'careful' in step && step.careful ? ask('brain', aboutOf(step, element)) : { kind: 'go' };
 }
 
-function byItself({ step, scene, element, drop, request }: Situation): Verdict | null {
+function byItself({ step, scene, element, drop, fresh, request }: Situation): Verdict | null {
   switch (step.do) {
     case 'click': return clicking(step, scene, element);
-    case 'drag': return dragging(step, scene, element, drop ?? null);
+    case 'drag': return dragging(step, scene, element, drop ?? null, fresh);
     case 'press': return pressing(step.keys, scene, request);
     case 'type': return typing(step.text, scene, request);
     // What is not opened anyway needs no question.
@@ -79,6 +81,8 @@ const programs = (names: string): ((app: string) => boolean) => {
 const isChat = programs('kakaotalk kakaowork slack discord telegram whatsapp whatsapp.root line teams ms-teams signal messenger wechat weixin skype viber qq nateon');
 const isMail = programs('mail outlook olk hxoutlook thunderbird');
 const isFiles = programs('files explorer');
+/** What one does there is done to all that is chosen in a list. */
+const hasLists = (app: string): boolean => isFiles(app) || isMail(app);
 const isEditor = programs('winword excel powerpnt onenote hwp hcell hshow soffice.bin');
 const isTerminal = programs('cmd powershell powershell_ise pwsh windowsterminal wt conhost openconsole mintty alacritty wezterm-gui conemu64 hyper tabby warp putty ssh bash wsl ubuntu');
 /** The search of the Start menu. */
@@ -108,6 +112,26 @@ const QUIET = new Set(['edit', 'combo box', 'spinner', 'slider', 'tab', 'tree it
 /** Of the rest, windows and groups for instance, the name says nothing about the spot itself. */
 const isTelling = ({ role }: Element): boolean => BUTTONS.has(role) || SWITCHES.has(role) || CONTENTS.has(role);
 const isField = ({ role }: Element): boolean => FIELDS.has(role);
+
+/** Files and mails. The folder they are in is chosen as well, but it stays where it is. */
+const TAKEN = new Set(['list item', 'row']);
+
+/**
+ * The files or mails that are chosen. "Delete" takes all of them, and after
+ * Ctrl+A that is everything: a yes to one name must not become a yes to the
+ * others.
+ */
+const chosen = (app: string, { elements }: Pick<Scene, 'elements'>): Element[] =>
+  (hasLists(app) ? elements.filter(({ role, selected }) => selected && TAKEN.has(role)) : []);
+
+/** One name, or how many there are and the first few. */
+function all(taken: Element[], { elements, complete }: Pick<Scene, 'elements' | 'complete'>): string {
+  const names = taken.map(({ name }) => (name.trim().length > 40 ? `${name.trim().slice(0, 39).trim()}…` : name.trim()));
+  if (names.length < 2) return names.join('') + (names.length > 0 && !complete ? ', …' : '');
+  // Where the list goes on, the chosen ones may go on too.
+  const isMore = !complete || elements.some(({ more }) => more !== undefined);
+  return `${names.length}${isMore ? '+' : ''}: ${names.slice(0, 3).join(', ')}${names.length > 3 ? ', …' : ''}`;
+}
 
 /** What is pressed is called: first by the program, then by the model. */
 function namesOf(step: Extract<Step, { do: 'click' }>, element: Element | null): string[] {
@@ -152,7 +176,7 @@ function pressed(name: string, role: string, scene: Scene): Verdict | null {
   // "Run" in a menu bar opens a menu, and "보내기" in the file manager a list of places.
   if ((role === 'menu item' && isMenu(name)) || (reason === 'send' && isFiles(scene.app))) return null;
   if (reason === 'delete' && isEditor(scene.app) && isPart(name)) return null;
-  if (reason) return ask(reason, name);
+  if (reason) return ask(reason, reason === 'delete' ? withText(name, all(chosen(scene.app, scene), scene)) : name);
   if (closes(name, scene.title) && showsUnsaved(scene.title)) return ask('close-unsaved', name);
   if (isAnswer(name) && isFilled(scene.focus)) return ask('send', name);
   return BUTTONS.has(role) || opensFiles(scene) ? starting(name, scene) : null;
@@ -170,11 +194,14 @@ function starting(file: string, { app }: Scene): Verdict | null {
 }
 
 /** Dropping something on the bin deletes it, and into the window of a chat it is sent. */
-function dragging(step: Extract<Step, { do: 'drag' }>, scene: Scene, element: Element | null, drop: Situation['drop']): Verdict | null {
+function dragging(step: Extract<Step, { do: 'drag' }>, scene: Scene, element: Element | null, drop: Situation['drop'], now: Situation['fresh'] = scene): Verdict | null {
   const { to } = step;
   const under = scene.elements.filter(({ id, box }) => (to.by === 'element' ? id === to.id : to.by === 'spot' && isIn(to.spot, box)));
   const bin = [...under.map(({ name }) => name), step.label].find(isBin);
-  const moved = (to: string): string => (element?.name ? `${element.name} → ${to}` : to);
+  // One of the chosen ones takes the others along, and one that is not chosen goes by itself.
+  const others = chosen(scene.app, now);
+  const taken = element && others.some(({ name }) => name === element.name) ? all(others, now) : element?.name;
+  const moved = (to: string): string => (taken ? `${taken} → ${to}` : to);
   if (bin !== undefined) return ask('delete', moved(bin));
   return drop && drop.app !== scene.app && isChat(drop.app) ? ask('send', moved(drop.title || drop.app)) : null;
 }
@@ -211,8 +238,10 @@ function pressing(keys: readonly string[], scene: Scene, request: string): Verdi
   if (chord === 'alt+f4' || (CLOSES.has(chord) && showsUnsaved(title))) return ask('close-unsaved', shown);
   if (chord === 'alt+s' && isMail(app)) return ask('send', shown);
   const isItem = focus?.role === 'list item' || focus?.role === 'tree item';
-  const hasFiles = (isFiles(app) || isMail(app)) && !(focus && isField(focus));
-  if ((key === 'delete' && isItem) || (DELETES.has(chord) && hasFiles)) return ask('delete', withText(shown, focus?.name));
+  const hasFiles = hasLists(app) && !(focus && isField(focus));
+  if ((key === 'delete' && isItem) || (DELETES.has(chord) && hasFiles)) {
+    return ask('delete', withText(shown, all(chosen(app, scene), scene) || focus?.name));
+  }
   if (focus && isTelling(focus) && isPress(key, held)) {
     const verdict = activating(focus, scene);
     // Ctrl+Enter sends a mail even while one of its buttons has the focus.
@@ -354,8 +383,15 @@ const mentions = (text: string, word: string): boolean => text.split(word)
 
 // ───────────────────────────── what a yes says yes to ─────────────────────────────
 
-/** Whether only the texts around a target tell what it does. They take a while to read, so not every step waits for them. */
-export const needsSurroundings = (pressing: Pressing): boolean => openEnded(pressing) !== null && hasPlace(pressing);
+/** Whether only what stands around a target tells what the step does. That takes a while to read, so not every step waits for it. */
+export const needsSurroundings = (pressing: Pressing): boolean => (openEnded(pressing) !== null && hasPlace(pressing)) || takesChosen(pressing);
+
+/** What was chosen when the model looked may be less than what is chosen now. */
+function takesChosen(pressing: Pressing): boolean {
+  if (!hasLists(pressing.scene.app)) return false;
+  const verdict = byItself({ ...pressing, request: '', hidden: new Set() });
+  return verdict?.kind === 'ask' && verdict.reason === 'delete';
+}
 
 /** A program that does not say what has the focus says nothing of what stands around it either. Then the title has to do. */
 const hasPlace = ({ step, scene }: Pressing): boolean => step.do === 'click' || scene.focus !== null;

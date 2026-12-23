@@ -184,7 +184,8 @@ export type Step =
   | { do: 'drag'; from: Target; to: Target; label: string; careful: boolean }
   | { do: 'scroll'; at: Target | null; direction: Direction; notches: number; careful: boolean }
   | { do: 'type'; text: string; careful: boolean }
-  | { do: 'press'; keys: string[]; careful: boolean }
+  /** Counted when a number behind it asked for more than one: press down x20. */
+  | { do: 'press'; keys: string[]; careful: boolean; isCounted?: true }
   | { do: 'open'; what: string; careful: boolean }
   | { do: 'wait'; ms: number }
   | { do: 'look' }

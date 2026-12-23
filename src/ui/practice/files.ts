@@ -17,6 +17,7 @@ export const files: App = {
 
     const folders = new List<Folder>({
       name: words.folders,
+      isTree: true,
       id: (name) => name,
       label: (name) => words.folder[name],
       row: (name) => [words.folder[name]],

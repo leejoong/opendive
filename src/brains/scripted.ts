@@ -175,8 +175,8 @@ function writeNote(sight: Sight, note: Lines['note'], desk: Words): string[] {
 function movePicture(sight: Sight, move: Lines['move'], desk: Words): string[] {
   if (sight.app !== 'files') return open(move.begin, desk.apps.files);
   const file = find(sight, 'list item', move.file);
-  const downloads = find(sight, 'list item', desk.folder.downloads);
-  const pictures = find(sight, 'list item', desk.folder.pictures);
+  const downloads = find(sight, 'tree item', desk.folder.downloads);
+  const pictures = find(sight, 'tree item', desk.folder.pictures);
   if (!downloads || !pictures) return [];
   if (sight.title.startsWith(`${pictures.name} –`)) return file ? done(move.end) : [click(downloads), 'look'];
   if (!sight.title.startsWith(`${downloads.name} –`)) return [click(downloads), 'look'];

@@ -14,7 +14,7 @@ import { realClock, type Clock } from './clock.ts';
 import { isQuiet } from './keys.ts';
 import { buildCheck, buildTurn, missingIn, quote, stepLine, type Entry, type TurnInput } from './prompt.ts';
 import { compare, countCells, isExactly, nameOf, plain, prove, sameName } from './proof.ts';
-import { roundBefore, type Done } from './rounds.ts';
+import { roundBefore, type Done, type Round } from './rounds.ts';
 import { ScriptReader, type Line } from './script.ts';
 import { isAmount, slide } from './slider.ts';
 import { findAgain, isSolid, standing, stirAround } from './still.ts';
@@ -538,12 +538,15 @@ export class Session {
       default: {
         const line = stepLine(step);
         const round = roundBefore(answer.done, line);
-        if (round > 0) return this.holdBack(line, round);
+        if (round) return this.holdBack(line, round);
         answer.deeds++;
         const result = await this.perform(step, view, signal);
         if (typeof result === 'string' || 'state' in result) return result;
         const { focus } = this.expected;
-        answer.done.push({ line, kind: step.do, field: step.do === 'type' && focus ? `${nameOf(focus)} ${JSON.stringify(focus.box)}` : null });
+        answer.done.push({
+          line, kind: step.do, isCounted: step.do === 'press' && step.isCounted === true,
+          field: step.do === 'type' && focus ? `${nameOf(focus)} ${JSON.stringify(focus.box)}` : null,
+        });
         if (result.level !== 'shown') answer.unproven++;
         // A hasty one writes on without knowing what is in the menu, and presses something of the page behind it.
         if (this.hasNew) return 'fresh';
@@ -556,12 +559,13 @@ export class Session {
   }
 
   /** The brain looks at what came of its steps before it does the same once more. */
-  private holdBack(line: string, round: number): Next {
-    const times = (this.rounds.get(line) ?? 0) + 1;
-    this.rounds.set(line, times);
-    const text = `${line}: held back, because the ${round === 1 ? 'same step' : `same ${round} steps`} came twice in a row just now. Look what came of them first`;
+  private holdBack(line: string, { length, times }: Round): Next {
+    const held = (this.rounds.get(line) ?? 0) + 1;
+    this.rounds.set(line, held);
+    const often = times === 2 ? 'twice' : `${times} times`;
+    const text = `${line}: held back, because the ${length === 1 ? 'same step' : `same ${length} steps`} came ${often} in a row just now. Look what came of them first`;
     this.entries.push({ kind: 'trouble', text });
-    return times >= SAME_STEP_TRIES ? this.end('stuck', text, 'circles') : 'fresh';
+    return held >= SAME_STEP_TRIES ? this.end('stuck', text, 'circles') : 'fresh';
   }
 
   private trouble(step: Step, text: string): Next {
@@ -621,13 +625,15 @@ export class Session {
 
       // A click also reaches a window that is not in front. Then it is that one which has to be judged.
       const scene: Scene = behind ? { ...front, ...behind, focus: null } : front;
-      if (!around && needsSurroundings({ step: named, scene, element })) {
+      if (!around && needsSurroundings({ step: named, scene: { ...scene, elements: view.scene.elements }, element })) {
         around = await abortable(this.body.read(READ_ALL_BUDGET_MS, true, target?.at ?? (scene.focus ? middle(scene.focus) : undefined)), signal);
         continue; // reading takes a while: check again
       }
-      const { elements } = around?.elements.length ? around : behind && step.do !== 'drag' ? { elements: [] } : view.scene;
+      // The numbers in a drag are those of the list that the brain has seen.
+      const { elements, complete } = step.do === 'drag' ? view.scene
+        : around?.elements.length ? around : { elements: behind ? [] : view.scene.elements, complete: false };
       const judged = judge({
-        step: named, scene: { ...scene, elements }, element, drop: end ? behindEnd ?? front : null,
+        step: named, scene: { ...scene, elements, complete }, element, drop: end ? behindEnd ?? front : null, ...(around && { fresh: around }),
         request: this.persons.join('\n'), hidden: this.options.hidden ?? new Set(),
       });
       // OK can mean anything. When nobody could read the question it answers, or what gets the key, the person has to.

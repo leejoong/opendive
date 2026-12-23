@@ -240,10 +240,10 @@ b { font-weight: 600; }
 .hint { color: var(--quiet); }
 
 .list { flex: 1; overflow-y: auto; margin: 0 -8px; padding: 2px; }
-.list [role=option] { padding: 9px 14px; border-radius: 6px; }
-.list [role=option]:hover { background: var(--soft); }
-.list [role=option].aimed { outline: 2px solid var(--ink); }
-.list [role=option][aria-selected=true] { background: var(--ink); color: #fff; }
+.list > [data-id] { padding: 9px 14px; border-radius: 6px; }
+.list > [data-id]:hover { background: var(--soft); }
+.list > [data-id].aimed { outline: 2px solid var(--ink); }
+.list > [data-id][aria-selected=true] { background: var(--ink); color: #fff; }
 .list [aria-selected=true] small { color: #c3c8cd; }
 
 ul { list-style: none; padding: 0; }
@@ -253,9 +253,9 @@ ul { list-style: none; padding: 0; }
 .notes .side { width: 210px; }
 
 .mail .side { width: 340px; }
-.mail .list [role=option] { display: grid; grid-template-columns: 1fr auto; column-gap: 12px; padding: 10px 14px; }
-.mail .list [role=option] > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mail .list [role=option] > :last-child { grid-column: span 2; }
+.mail .list > [data-id] { display: grid; grid-template-columns: 1fr auto; column-gap: 12px; padding: 10px 14px; }
+.mail .list > [data-id] > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mail .list > [data-id] > :last-child { grid-column: span 2; }
 [role=tablist] { display: flex; gap: 4px; }
 [role=tab] { background: none; color: var(--quiet); }
 [role=tab][aria-selected=true] { background: var(--soft); color: var(--ink); }
@@ -268,7 +268,7 @@ article p { margin-bottom: 24px; line-height: 1.6; white-space: pre-line; }
 .mail li { display: inline-flex; align-items: center; gap: 12px; margin-right: 12px; }
 
 .files .side { width: 190px; }
-.files .main .list [role=option], .heads { display: grid; grid-template-columns: 1fr 130px 130px; align-items: baseline; }
+.files .main .list > [data-id], .heads { display: grid; grid-template-columns: 1fr 130px 130px; align-items: baseline; }
 .heads { padding: 0 8px; }
 .files .main .list { flex: 0 1 auto; }
 .files .hint { padding: 0 8px; }

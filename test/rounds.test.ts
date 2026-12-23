@@ -5,12 +5,12 @@ import { circleAtEnd, roundBefore, roundFrom, type Done } from '../src/core/roun
 const NOTE = 'edit "Note text"';
 
 /** Carries the lines out until one is held back, and says how many it were. */
-function until(lines: string[], fieldOf: (n: number) => string | null = () => NOTE): number {
+function until(lines: string[], fieldOf: (n: number) => string | null = () => NOTE, isCounted = false): number {
   const done: Done[] = [];
   for (const line of lines) {
-    if (roundBefore(done, line) > 0) break;
+    if (roundBefore(done, line)) break;
     const kind = line.split(' ')[0]!;
-    done.push({ line, kind, field: kind === 'type' ? fieldOf(done.length) : null });
+    done.push({ line, kind, field: kind === 'type' ? fieldOf(done.length) : null, isCounted });
   }
   return done.length;
 }
@@ -23,7 +23,7 @@ test('the same few steps are held back when they come for the third time in a ro
   assert.equal(until(times(14, 'type "Mina"')), 2);
   assert.equal(until(times(14, 'click "Desk lamp"', 'click "Add to basket"')), 4);
   assert.equal(until(['open "Notes"', ...times(9, 'click "New"', 'press enter')]), 5);
-  assert.equal(roundBefore([{ line: 'type "a"', kind: 'type', field: NOTE }, { line: 'type "a"', kind: 'type', field: NOTE }], 'type "a"'), 1);
+  assert.deepEqual(roundBefore([{ line: 'type "a"', kind: 'type', field: NOTE }, { line: 'type "a"', kind: 'type', field: NOTE }], 'type "a"'), { length: 1, times: 2 });
 });
 
 test('a round is found where it begins, with its number', () => {
@@ -33,9 +33,19 @@ test('a round is found where it begins, with its number', () => {
   assert.deepEqual([circle('mimnmnm'), circle('abcabc'), circle('aaaa'), circle('ababc'), circle('ab'), circle('')], ['nm', 'abc', '', '', '', '']);
 });
 
+test('one line that is written on and on is held back too, unless a number behind it asked for that many', () => {
+  // Ninety times, by a small model, below a mail that was finished.
+  assert.equal(until([...times(1, 'type "Bye"'), ...times(90, 'press enter')]), 4);
+  assert.equal(until(times(90, 'press down')), 12);
+  assert.equal(until(times(30, 'press enter'), undefined, true), 30);
+  const twenty = times(20, 'press down').map((line) => ({ line, kind: 'press', field: null, isCounted: true }));
+  assert.equal(roundBefore(twenty, 'press down'), null);
+  assert.deepEqual(roundBefore(times(12, 'press down').map((line) => ({ line, kind: 'press', field: null })), 'press down'), { length: 1, times: 12 });
+});
+
 test('what people do many times in a row goes on', () => {
   for (const lines of [
-    times(20, 'click "+"'), times(20, 'press down'), times(12, 'press tab', 'press space'), times(12, 'scroll down 5', 'wait 300'),
+    times(12, 'click "+"'), times(12, 'press down'), times(12, 'press tab', 'press space'), times(12, 'scroll down 5', 'wait 300'),
     ['1', '2', '3', '4', '5', '6'].flatMap((n) => [`click "Row ${n}"`, 'press delete']),
     [...times(2, 'click "Bold"', 'type "x"'), 'click "Save"'],
   ]) assert.equal(until(lines), lines.length, lines.slice(0, 3).join(', '));

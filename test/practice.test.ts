@@ -81,8 +81,8 @@ describe('the practice desk', { skip: cannotOpen }, () => {
 
       test('a drag moves a file onto a folder, and a window by its title', async () => {
         await hands.open('Files');
-        await hands.click('list item', 'Downloads');
-        await hands.drag(['list item', 'Sailing boat'], ['list item', 'Pictures']);
+        await hands.click('tree item', 'Downloads');
+        await hands.drag(['list item', 'Sailing boat'], ['tree item', 'Pictures']);
         assert.equal((await fileNamed('Sailing boat'))?.folder, 'pictures');
 
         const close = await hands.find('button', 'Close Files');
@@ -246,7 +246,7 @@ describe('the practice desk', { skip: cannotOpen }, () => {
   /** Roles as the browser's own accessibility tree calls them. */
   const BROWSER_ROLES: Record<string, string[]> = {
     button: ['button'], edit: ['textbox', 'searchbox'], 'check box': ['switch', 'checkbox'], slider: ['slider'],
-    'combo box': ['combobox'], 'list item': ['option'], tab: ['tab'], 'menu item': ['menuitem'],
+    'combo box': ['combobox'], 'list item': ['option'], 'tree item': ['treeitem'], tab: ['tab'], 'menu item': ['menuitem'],
   };
 
   for (const language of ['en', 'ko'] as Language[]) {
@@ -379,12 +379,12 @@ describe('the practice desk', { skip: cannotOpen }, () => {
     await hands.click('list item', 'Budget');
     await hands.press('delete');
     assert.equal((await fileNamed('Budget'))?.folder, 'trash');
-    await hands.click('list item', 'Trash');
-    await hands.drag(['list item', 'Budget'], ['list item', 'Documents']);
+    await hands.click('tree item', 'Trash');
+    await hands.drag(['list item', 'Budget'], ['tree item', 'Documents']);
     assert.equal((await fileNamed('Budget'))?.folder, 'documents');
 
-    await hands.click('list item', 'Documents');
-    const [from, to] = [middle(await hands.find('list item', 'Budget')), middle(await hands.find('list item', 'Trash'))];
+    await hands.click('tree item', 'Documents');
+    const [from, to] = [middle(await hands.find('list item', 'Budget')), middle(await hands.find('tree item', 'Trash'))];
     const mouse = (type: string, at: { x: number; y: number }) =>
       desk.command('Input.dispatchMouseEvent', { type, x: at.x * 1280, y: at.y * 720, button: 'left', buttons: 1, clickCount: 1 });
     await mouse('mousePressed', from);

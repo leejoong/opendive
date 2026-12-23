@@ -10,12 +10,12 @@ export type Described = Omit<Named, 'id'>;
 
 const PRESSABLE = 'button, input, textarea, select, option, [role]';
 /** These can hold more than they show. */
-const HOLDERS = '[role=listbox], ul, article';
+const HOLDERS = '[role=listbox], [role=tree], ul, article';
 
 /** The kinds of elements in the words that OpenDive uses for Windows programs too. */
 const KINDS: Readonly<Record<string, string>> = {
   button: 'button', textbox: 'edit', checkbox: 'check box', switch: 'check box', slider: 'slider',
-  combobox: 'combo box', option: 'list item', tab: 'tab', menuitem: 'menu item',
+  combobox: 'combo box', option: 'list item', treeitem: 'tree item', tab: 'tab', menuitem: 'menu item',
 };
 const ROLE_OF_TAG: Readonly<Record<string, string>> = { BUTTON: 'button', TEXTAREA: 'textbox', SELECT: 'combobox', OPTION: 'option' };
 const ROLE_OF_INPUT: Readonly<Record<string, string>> = { range: 'slider', checkbox: 'checkbox' };

@@ -448,6 +448,38 @@ describe('asking the person', () => {
     assert.deepEqual(deeds(), []);
   });
 
+  test('after Ctrl+A the question names all that goes, and a yes to one file is no yes to the others', async () => {
+    const all = (): void => {
+      for (const thing of body.things) if (thing.role === 'list item') thing.selected = true;
+      // Somewhere it says how many are chosen.
+      body.paint(0.2, 0.7);
+    };
+    const show = (): void => {
+      body.deeds.length = 0;
+      body.app = 'explorer.exe';
+      body.things = [
+        ...['Old invoice', 'Budget', 'Trip plan', 'Sailing boat'].map((name, i) => ({ role: 'list item', name, x: 0.5, y: 0.2 + 0.1 * i, selected: i === 0 })),
+        { role: 'tree item', name: 'Documents', x: 0.1, y: 0.2, selected: true }, { role: 'button', name: 'Recycle Bin', x: 0.9, y: 0.9 },
+      ];
+      body.focus = body.things[0]!;
+    };
+    const asked: string[] = [];
+    const approve = async ({ about }: ApprovalRequest): Promise<boolean> => { asked.push(about); return true; };
+    body.beforeDeed = (deed) => { if (deed.do === 'press' && deed.keys.includes('a')) all(); };
+    show();
+    await start(['press ctrl+a\npress delete\n', 'done "ok"'], { approve }).run();
+    assert.deepEqual([asked, deeds()], [['Delete (4: Old invoice, Budget, Trip plan, …)'], ['press', 'press']]);
+
+    show();
+    await start(['press ctrl+a\ndrag #1 "Old invoice" -> #6 "Recycle Bin"\n', 'done "ok"'], { approve }).run();
+    assert.deepEqual([asked.at(-1), deeds()], ['4: Old invoice, Budget, Trip plan, … → Recycle Bin', ['press', 'drag']]);
+
+    asked.length = 0;
+    show();
+    await start(['press delete\n', 'done "ok"'], { approve: async ({ about }) => { asked.push(about); all(); return asked.length < 2; } }).run();
+    assert.deepEqual([asked, deeds()], [['Delete (Old invoice)', 'Delete (4: Old invoice, Budget, Trip plan, …)'], []]);
+  });
+
   test('a no is told, and the same thing is not asked twice', async () => {
     body.things = [send];
     let asked = 0;
@@ -911,6 +943,11 @@ describe('limits', () => {
     const outcome = await start([rut, rut, 'done "ok"']).run();
     assert.deepEqual([outcome.state, deeds().filter((deed) => deed === 'type').length], ['done', 4], 'two rounds and then a look');
     assert.match(told(2), /\(click "Subject": held back, because the same 3 steps came twice in a row just now\. Look what came of them first\)/);
+
+    body.deeds.length = 0;
+    const enters = await start([`type "Bye"\n${'press enter\n'.repeat(90)}`, 'press down x20\n', 'done "ok"']).run();
+    assert.deepEqual([enters.state, body.deeds.flatMap((deed) => (deed.do === 'press' ? deed.keys : []))], ['done', [...Array(3).fill('enter'), ...Array(20).fill('down')]]);
+    assert.match(told(2), /\(press enter: held back, because the same step came 3 times in a row just now\. Look what came of them first\)/);
 
     const hopeless = await start(Array.from({ length: 9 }, () => rut)).run();
     assert.deepEqual([hopeless.state, hopeless.why, hopeless.turns], ['stuck', 'circles', 5]);
