@@ -177,8 +177,10 @@ export class Session {
   private ours: Box[] = [];
   /** When the last deed was over, on our clock. */
   private actedAt = -Infinity;
-  /** The names on the last list that was read, for a brain that cannot look. */
+  /** The names on the last list that was read. */
   private listed: ReadonlySet<string> = new Set();
+  /** The last step brought up a window, a menu or a page. */
+  private hasNew = false;
   /** What was said to the person already, so that they do not hear it again. */
   private readonly said = new Set<string>();
 
@@ -542,6 +544,8 @@ export class Session {
         const { focus } = this.expected;
         answer.done.push({ line, kind: step.do, field: step.do === 'type' && focus ? `${nameOf(focus)} ${JSON.stringify(focus.box)}` : null });
         if (result.level !== 'shown') answer.unproven++;
+        // A hasty one writes on without knowing what is in the menu, and presses something of the page behind it.
+        if (this.hasNew) return 'fresh';
         if (step.do === 'press' && isQuiet(step.keys)) return 'next';
         // The record has the name that was found for the step, and the tries are counted by it.
         if (this.tries.get(stepLine(this.steps.at(-1)!.step))! >= SAME_STEP_TRIES) return this.end('stuck', result.detail, 'no-effect');
@@ -824,6 +828,7 @@ export class Session {
   private async effect(
     step: DeedStep, deed: Deed, element: Element | null, { before, told }: { before: { print: Fingerprint; scene: Scene }; told: Proof | null }, signal: AbortSignal,
   ): Promise<Proof> {
+    this.hasNew = false;
     const proof = told ?? await prove(deed, element, { body: this.body, clock: this.clock, signal, before, restless: this.restless });
     // The program calls it something else than the brain did: it should know what it really pressed.
     if (step.do === 'click' && element?.name && !isExactly(step.label, element.name)) {
@@ -835,18 +840,26 @@ export class Session {
     // Nobody waits for this any more, and the next look knows better what is in front.
     signal.throwIfAborted();
     this.expected = front;
-    if (!this.options.brain.sees && proof.level !== 'nothing' && proof.level !== 'failed') proof.detail += await this.news(signal);
+    const { sees, hasty } = this.options.brain;
+    if ((sees && !hasty) || proof.level === 'nothing' || proof.level === 'failed') return proof;
+    const fresh = await this.news(signal);
+    // Letters change a title at most, and words that can only be read are told with the proof.
+    if (hasty && step.do !== 'type') {
+      this.hasNew = front.window !== before.scene.window || front.title !== before.scene.title || fresh.some(({ role }) => role !== 'text');
+    }
+    const names = [...new Set(fresh.map(({ name }) => plain(name)))];
+    // A notice may be gone before the next list.
+    if (!sees && names.length > 0 && names.length <= NEWS_AT_MOST) proof.detail += `; new on the screen: ${names.map((name) => quote(name, 160)).join(', ')}`;
     return proof;
   }
 
-  /** Words that have come up, for a brain that cannot look. A notice may be gone before its next list. */
-  private async news(signal: AbortSignal): Promise<string> {
+  /** What has come up since the last list was read. */
+  private async news(signal: AbortSignal): Promise<Element[]> {
     const before = this.listed;
     const now = await this.body.read(READ_BUDGET_MS, true);
     signal.throwIfAborted();
     this.listed = namesIn(now);
-    const fresh = [...this.listed].filter((name) => !before.has(name));
-    return fresh.length === 0 || fresh.length > NEWS_AT_MOST ? '' : `; new on the screen: ${fresh.map((name) => quote(name, 160)).join(', ')}`;
+    return now.elements.filter(({ name }) => plain(name) !== '' && !before.has(plain(name)));
   }
 
   private begin(step: DeedStep, target = ''): StepRecord {

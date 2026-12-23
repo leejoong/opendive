@@ -81,8 +81,38 @@ test('a line that is written again and again is told once, with its number', () 
   assert.equal(past(tried(1), tried(2), tried(3)), 'press f3  => nothing: x. This was the third try without effect: find another way.');
   assert.equal(past(broken(1), broken(2), broken(3), broken(4)), '("right the file" was not carried out: where?) This was the fourth try without effect: find another way.');
   assert.equal(past(tried(1), step(1), tried(2)).split('\n').length, 3, 'only when they follow each other');
-  const [closing] = buildTurn(input({ entries: [step(1), broken(1), broken(2)] })).text.split('\n\n').slice(-1);
-  assert.equal(closing, '"right the file": no effect. What else can fulfil the request?\nNext steps:');
+  assert.equal(closing({ entries: [step(1), broken(1), broken(2)] }), '"right the file": no effect. What else can fulfil the request?\nNext steps:');
+});
+
+const click = (name: string, detail = 'x'): Entry => ({ kind: 'step', step: { do: 'click', at: { by: 'name', name }, label: name, button: 'left', count: 1, mods: [], careful: false }, proof: { level: 'reacted', detail }, tries: 0 });
+const closing = (more: Partial<TurnInput>): string => buildTurn(input(more)).text.split('\n\n').at(-1)!;
+
+test('a round of steps is told once too, and whoever goes round in circles is asked what else there is', () => {
+  const round = [click('Mail'), click('Notes')];
+  const entries = [click('Inbox'), ...round, ...round, ...round];
+  const { text } = buildTurn(input({ entries }));
+  assert.match(text, /SO FAR\nclick "Inbox" {2}=> reacted: x\.\nclick "Mail" {2}=> reacted: x\.\nclick "Notes" {2}=> reacted: x\.\n\(these 2 lines 3 times in a row\)\n\nSCREEN/);
+  assert.equal(closing({ entries }), 'click "Mail"; click "Notes": the same again and again. What else can fulfil the request?\nNext steps:');
+  // Once back and forth is no circle, new words change everything, and with two keys one goes down a list.
+  assert.equal(closing({ entries: [...round, click('Mail')] }), 'Next steps:');
+  assert.equal(closing({ entries: [...entries, { kind: 'words', text: 'look in the junk mail' }] }), 'Next steps:');
+  assert.equal(closing({ entries: [step(1), step(2), step(1), step(2)] }), 'Next steps:');
+  // However long it lasted, it does not push out what came before.
+  assert.match(buildTurn(input({ entries: [...Array.from({ length: 30 }, (_, i) => step(i)), ...Array.from({ length: 40 }, () => round).flat()] })).text, /press f29 {2}=> shown: ok\.\nclick "Mail"[^\n]+\nclick "Notes"[^\n]+\n\(these 2 lines 40 times in a row\)/);
+});
+
+test('that a list goes on is said right before the answer, with the step that leads there', () => {
+  const list = (more: 'up' | 'down' | 'both' | undefined, name = 'Mails', id = 6) => element(id, 'list', name, 0.3, 0.5, { box: { x: 0.1, y: 0.1, w: 0.3, h: 0.8 - id / 100 }, ...(more && { more }) });
+  const of = (...elements: ReturnType<typeof list>[]) => ({ scene: { ...scene, elements } });
+  const blind = { reader: { measure: null, language: 'en' } } as const;
+  assert.equal(closing({ ...of(list('down')), ...blind }), 'Not on this list: what comes further down in #6 "Mails" (scroll #6 down 5).\nNext steps:');
+  assert.equal(closing({ ...of(list('both', '', 7), list('down')), ...blind }), 'Not on this list: what comes further down in #6 "Mails" (scroll #6 down 5), and what comes further down in #7 list (scroll #7 down 5).\nNext steps:');
+  assert.equal(closing({ ...of(list('up')), ...blind }), 'Next steps:', 'it has been there');
+  // Whoever sees the scroll bar only needs it when nothing else helps.
+  assert.equal(closing(of(list('down'))), 'Next steps:');
+  const lost = [click('Mail'), click('Notes'), click('Mail'), click('Notes')];
+  assert.match(closing({ ...of(list('down')), entries: lost }), /again and again\. What else can fulfil the request\?\nNot on this list: what comes further down in #6 /);
+  assert.match(closing({ ...of(list('up')), entries: lost }), /\nNot on this list: what comes further up in #6 "Mails" \(scroll #6 up 5\)\.\nNext steps:$/);
 });
 
 test('what a check found missing is read out of any form of a no', () => {

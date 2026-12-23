@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { roundBefore, type Done } from '../src/core/rounds.ts';
+import { circleAtEnd, roundBefore, roundFrom, type Done } from '../src/core/rounds.ts';
 
 const NOTE = 'edit "Note text"';
 
@@ -24,6 +24,13 @@ test('the same few steps are held back when they come for the third time in a ro
   assert.equal(until(times(14, 'click "Desk lamp"', 'click "Add to basket"')), 4);
   assert.equal(until(['open "Notes"', ...times(9, 'click "New"', 'press enter')]), 5);
   assert.equal(roundBefore([{ line: 'type "a"', kind: 'type', field: NOTE }, { line: 'type "a"', kind: 'type', field: NOTE }], 'type "a"'), 1);
+});
+
+test('a round is found where it begins, with its number', () => {
+  const found = (text: string, at = 0) => Object.values(roundFrom([...text], at));
+  assert.deepEqual([found('abcd'), found('aaab'), found('ababab'), found('xabcabc', 1), found('abab', 3), found('aabaab')], [[1, 1], [1, 3], [2, 3], [3, 2], [1, 1], [3, 2]]);
+  const circle = (text: string) => circleAtEnd([...text]).join('');
+  assert.deepEqual([circle('mimnmnm'), circle('abcabc'), circle('aaaa'), circle('ababc'), circle('ab'), circle('')], ['nm', 'abc', '', '', '', '']);
 });
 
 test('what people do many times in a row goes on', () => {

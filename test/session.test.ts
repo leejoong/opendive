@@ -183,6 +183,33 @@ describe('a brain that calls things done too early', () => {
     assert.equal((await refused(['click #1 "Send" !\n', 'done "Sent"', 'no "it is still there"', 'stuck "You said no"']).run()).text, 'You said no');
   });
 
+  test('sees what its step has brought up before it goes on', async () => {
+    const menu = { role: 'menu item', name: 'Save as…', x: 0.3, y: 0.5 };
+    const file = { role: 'button', name: 'File', x: 0.3, y: 0.3, onPress: (screen: FakeBody) => { screen.things.push(menu); } };
+    const note = { role: 'list item', name: 'Packing list', x: 0.7, y: 0.5 };
+    const blindly = 'click #1 "File"\nclick #2 "Packing list"\ntype "Winter packing"\n';
+    for (const [isHasty, clicks] of [[true, ['File', 'Save as…']], [false, ['File', 'Packing list', 'Save as…']]] as const) {
+      body = new FakeBody(clock);
+      body.things = [{ ...file }, { ...note }];
+      const session = start([blindly, 'click "Save as…"\n', ...Array.from({ length: 4 }, () => 'done "ok"\n')]);
+      brain.hasty = isHasty;
+      events = [];
+      await session.run();
+      const pressed = events.flatMap((event) => (event.type === 'step' && event.record.proof && event.record.step.do === 'click' ? [event.record.target] : []));
+      assert.deepEqual(pressed, clicks);
+      assert.match(told(2), /menu item "Save as…"/);
+    }
+  });
+
+  test('but goes on when only a word or a value is new', async () => {
+    const clicks = (name: string, onPress: (screen: FakeBody) => void) => { body.things.push({ role: 'button', name, x: 0.1 * (body.things.length + 1), y: 0.3, onPress }); };
+    clicks('7', (screen) => { screen.things.push({ role: 'text', name: '7', x: 0.5, y: 0.1 }); });
+    clicks('On', (screen) => { screen.things[1]!.value = 'on'; });
+    body.things.push(field());
+    const outcome = await hasty(['click #1 "7"\nclick #2 "On"\nclick #3 "Subject"\ntype "Hi"\n', 'done "ok"', 'yes "ok"']).run();
+    assert.deepEqual([outcome.state, deeds()], ['done', ['click', 'click', 'click', 'type']]);
+  });
+
   test('hears the person also during the check', async () => {
     const session = hasty(['done "a"', () => { session.tell('And close it'); return 'yes "it"'; }, 'done "b"', 'yes "it"']);
     const outcome = await session.run();

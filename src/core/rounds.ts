@@ -16,6 +16,27 @@ export interface Done {
 /** A round of more steps than this is a piece of work. */
 const LONGEST = 8;
 
+/** The round that begins at a place of the list, and how often it comes in a row there. The one that covers the most wins. */
+export function roundFrom(lines: readonly string[], at: number): { length: number; times: number } {
+  let best = { length: 1, times: 1 };
+  for (let length = 1; length <= LONGEST; length++) {
+    let end = at + length;
+    while (end < lines.length && lines[end] === lines[end - length]) end++;
+    const times = Math.floor((end - at) / length);
+    if ((times - 1) * length > (best.times - 1) * best.length) best = { length, times };
+  }
+  return best;
+}
+
+/** The different steps that have come at least twice in a row by now. Empty when the last ones were new. */
+export function circleAtEnd(lines: readonly string[]): readonly string[] {
+  for (let length = 2; length <= LONGEST && 2 * length <= lines.length; length++) {
+    const last = lines.slice(-length);
+    if (new Set(last).size > 1 && last.every((line, i) => line === lines.at(i - 2 * length))) return last;
+  }
+  return [];
+}
+
 /** How many steps the round has that `next` would begin for the third time in a row. 0 when there is none. */
 export function roundBefore(done: readonly Done[], next: string): number {
   for (let length = 1; length <= LONGEST && 2 * length <= done.length; length++) {

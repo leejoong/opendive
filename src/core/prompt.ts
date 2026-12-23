@@ -5,6 +5,7 @@
  */
 
 import { isQuiet } from './keys.ts';
+import { circleAtEnd, roundFrom } from './rounds.ts';
 import type { Element, Frame, Language, Measure, Proof, Scene, Spot, Step, Target, Turn } from './types.ts';
 
 const LANGUAGE_NAMES: Record<Language, string> = { en: 'English', ko: 'Korean' };
@@ -90,10 +91,33 @@ export interface TurnInput {
 }
 
 export function buildTurn(input: TurnInput): Turn {
-  const vain = withoutEffect(input.entries);
-  // Small models do the same again and again. Told not to, they do it all the more; asked what else there is, they find something.
-  const hint = vain.length > 0 ? `${vain.join('; ')}: no effect. What else can fulfil the request?\n` : '';
-  return { system: systemText(input.reader), ...situation(input, `${hint}Next steps:`) };
+  return { system: systemText(input.reader), ...situation(input, [...hints(input), 'Next steps:'].join('\n')) };
+}
+
+/**
+ * What small models do not see by themselves. They do the same again and
+ * again: told not to, they do it all the more, and asked what else there is,
+ * they find something. And they look for a mail everywhere but further down
+ * the list, unless the step that leads there stands right before their answer.
+ */
+function hints({ entries, scene, reader }: TurnInput): string[] {
+  const vain = withoutEffect(entries);
+  const circle = vain.length > 0 ? [] : inCircles(entries);
+  const lost = vain.length > 0 ? `${vain.join('; ')}: no effect` : circle.length > 0 ? `${circle.join('; ')}: the same again and again` : '';
+  const rest = lost !== '' || reader.measure === null ? furtherOn(scene, lost !== '') : '';
+  return [lost && `${lost}. What else can fulfil the request?`, rest].filter((hint) => hint !== '');
+}
+
+/** What the list leaves out, with the step that shows it. */
+function furtherOn({ elements }: Scene, isLost: boolean): string {
+  const size = ({ box }: Element): number => box.w * box.h;
+  const parts = elements.filter(({ more }) => more === 'down' || more === 'both' || (isLost && more === 'up'))
+    .sort((a, b) => size(b) - size(a)).slice(0, 2)
+    .map(({ id, role, name, more }) => {
+      const way = more === 'up' ? 'up' : 'down';
+      return `what comes further ${way} in #${id} ${name.trim() === '' ? role : quote(name, 60)} (scroll #${id} ${way} 5)`;
+    });
+  return parts.length === 0 ? '' : `Not on this list: ${parts.join(', and ')}.`;
 }
 
 const CHECK = `You check the work of an assistant that uses a computer for a person. You get the request, what the assistant did with proof, and what is on the screen now. What the assistant says can be wrong; only the proof and the screen count.
@@ -138,33 +162,59 @@ function withoutEffect(entries: ReadonlyArray<Entry>): string[] {
   return [...new Set(vain)].slice(-4);
 }
 
+/** Different steps that keep bringing it back to where it was, since the person last had a say. */
+function inCircles(entries: ReadonlyArray<Entry>): readonly string[] {
+  const last = entries.findLastIndex(({ kind }) => ['words', 'answer', 'no', 'takeover'].includes(kind));
+  const steps = entries.slice(last + 1).flatMap((entry) => (entry.kind === 'step' ? [entry.step] : []));
+  const circle = circleAtEnd(steps.map(stepLine));
+  // Going down a list with two keys is no circle.
+  return steps.slice(-circle.length).some((step) => step.do === 'click') ? circle : [];
+}
+
 // ───────────────────────────── so far ─────────────────────────────
 
 const FIRST_KEPT = 4;
 const LAST_KEPT = 36;
 
 function history(entries: ReadonlyArray<Entry>): string {
-  // The person's words, their answers and the notes stay for good; long stretches of steps are cut in the middle.
-  const lasting = (entry: Entry): boolean => entry.kind !== 'step' && entry.kind !== 'said' && entry.kind !== 'trouble';
-  const cutFrom = FIRST_KEPT;
-  const cutTo = entries.length - LAST_KEPT;
+  const told = folded(entries);
+  const cutTo = told.length - LAST_KEPT;
   const lines: string[] = [];
   let left = 0;
-  let before = '';
-  let times = 1;
-  entries.forEach((entry, i) => {
-    if (i >= cutFrom && i < cutTo && !lasting(entry)) { left++; return; }
-    if (left > 0) { lines.push(`(${left} more steps)`); left = 0; before = ''; }
-    const line = entryLine(entry);
-    // Who reads the same line five times writes it a sixth time.
-    times = line === before ? times + 1 : 1;
-    if (times > 1) lines.pop();
-    before = line;
-    const tries = 'tries' in entry ? entry.tries ?? 0 : 0;
-    const again = tries >= 3 ? ` This was the ${ordinal(tries)} try without effect: find another way.` : times > 1 ? ` (${times === 2 ? 'twice' : `${times} times`} now)` : '';
-    lines.push(line + again);
+  told.forEach(({ line, lasts, count }, i) => {
+    if (i >= FIRST_KEPT && i < cutTo && !lasts) { left += count; return; }
+    if (left > 0) { lines.push(`(${left} more steps)`); left = 0; }
+    lines.push(line);
   });
   return lines.join('\n');
+}
+
+interface Told {
+  line: string;
+  /** The person's words, their answers and the notes stay for good; long stretches of steps are cut in the middle. */
+  lasts: boolean;
+  /** So many entries it stands for. */
+  count: number;
+}
+
+/** Who reads the same lines five times writes them a sixth time. So they are told once, with their number. */
+function folded(entries: ReadonlyArray<Entry>): Told[] {
+  const lines = entries.map(entryLine);
+  const told: Told[] = [];
+  for (let at = 0; at < entries.length;) {
+    const { length, times } = roundFrom(lines, at);
+    const often = times === 2 ? 'twice' : `${times} times`;
+    // The last ones, because their tries have been counted up to there.
+    for (let i = at + length * (times - 1); i < at + length * times; i++) {
+      const entry = entries[i]!;
+      const tries = 'tries' in entry ? entry.tries ?? 0 : 0;
+      const again = tries >= 3 ? ` This was the ${ordinal(tries)} try without effect: find another way.` : length === 1 && times > 1 ? ` (${often} now)` : '';
+      told.push({ line: lines[i]! + again, lasts: entry.kind !== 'step' && entry.kind !== 'said' && entry.kind !== 'trouble', count: length === 1 ? times : 1 });
+    }
+    if (length > 1) told.push({ line: `(these ${length} lines ${often} in a row)`, lasts: false, count: length * (times - 1) });
+    at += length * times;
+  }
+  return told;
 }
 
 function entryLine(entry: Entry): string {
