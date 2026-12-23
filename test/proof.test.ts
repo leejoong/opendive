@@ -295,6 +295,10 @@ describe('what a step showed', () => {
       assert.deepEqual([proof.level, proof.detail], ['reacted', detail]);
       assert.ok(proof.ms <= longest, `it took ${proof.ms} ms`);
     }
+    // One that never says it is not busy, and every step would wait for it.
+    body.front = async () => ({ ...await front(), late: true });
+    const { ms } = await after({ do: 'press', keys: ['f5'] }, () => body.paint(0.5, 0.5, 8));
+    assert.ok(ms < 500, `it took ${ms} ms`);
   });
 
   test('an app that needs three seconds to start is waited for', async () => {

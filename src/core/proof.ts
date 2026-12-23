@@ -181,9 +181,9 @@ function sceneNews(before: Scene, now: Scene): string | null {
   return standingNews(a, b) ?? (a.beforeCaret !== b.beforeCaret ? `the ${nameOf(b)} changed` : null);
 }
 
-/** How a switch, a slider or an entry stands now, when that is different from before. */
 const isNow = (element: Element): string => `the ${nameOf(element)} is now ${element.value ? `"${plain(element.value).slice(0, 120)}"` : 'empty'}`;
 
+/** How a switch, a slider or an entry stands now, when that is different from before. */
 function standingNews(before: Element, now: Element): string | null {
   if (now.value !== before.value) return isNow(now);
   if (now.selected !== before.selected) return `the ${nameOf(now)} is ${now.selected ? 'now' : 'no longer'} selected`;
@@ -216,8 +216,8 @@ async function settle({ body, clock, signal, before, restless }: Watching, first
   };
   while (clock.now() - stillSince < STILL_MS && clock.now() - start < SETTLE_MS) await lookAgain();
   let scene = await body.front();
-  // A program that does not even say what has the focus is still busy, most often with a window it is about to open.
-  while (scene.late && clock.now() - start < REACTION_MS) {
+  // A program that does not say any more what has the focus is still busy, most often with a window it is about to open.
+  while (scene.late && !before.scene.late && clock.now() - start < REACTION_MS) {
     await lookAgain();
     scene = await body.front();
   }

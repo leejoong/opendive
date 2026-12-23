@@ -128,6 +128,12 @@ test('of a list that has dropped down, the way to an entry is told, and at the e
   assert.match(closing({ ...more, entries: [{ ...click('Time zone'), proof: { level: 'nothing', detail: 'x' } } as Entry] }), /What else can fulfil the request\?\nNot on this list: .*\(scroll #5 down 5\)\./);
   assert.match(buildCheck(input(more), 'It is Reykjavik').text, /\nThe list of #4 "Time zone" is still open, and nothing has been chosen from it yet\.\nIs the whole/);
   assert.doesNotMatch(closing({ ...more, scene: { ...scene, elements: [{ ...box, open: false }, list] } }), /open already/);
+  const focused = { ...box, focused: true };
+  assert.match(closing({ ...more, scene: { ...scene, elements: [focused, list], focus: focused } }), /open already/);
+  // What one is to type stands in a search field already when its suggestions come.
+  const field = { ...box, name: 'Search', value: 'weather', focused: true };
+  const suggesting = { ...more, scene: { ...scene, elements: [field, list], focus: { ...field, beforeCaret: 'weather' } } };
+  assert.doesNotMatch(closing(suggesting) + buildCheck(input(suggesting), 'It is sunny').text, /open already|still open/);
 });
 
 test('what the person has allowed is called carried out right after it, so that nobody buys it twice', () => {

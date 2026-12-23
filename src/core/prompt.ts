@@ -123,8 +123,11 @@ function hints({ entries, scene, reader }: TurnInput): string[] {
   ].filter((hint) => hint !== '');
 }
 
-/** The combo box whose list is open. */
-export const openedList = ({ elements }: Scene): Element | undefined => elements.find(({ role, open }) => role === 'combo box' && open);
+/** The combo box whose list is open. A search field with its suggestions tells the same of itself, but has the caret in it. */
+export function openedList({ elements, focus }: Scene): Element | undefined {
+  const box = elements.find(({ role, open }) => role === 'combo box' && open);
+  return box?.focused && focus?.beforeCaret !== undefined ? undefined : box;
+}
 
 /** Right after they have bought something, some believe that the basket is empty because nothing was bought. */
 function carriedOut(entries: ReadonlyArray<Entry>, withProof = false): string {
