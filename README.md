@@ -84,7 +84,7 @@ no telemetry.
 | Model makers | OpenAI, Anthropic, Google Gemini, xAI, Mistral, DeepSeek, Alibaba Qwen, Moonshot Kimi, Z.ai GLM, MiniMax, BytePlus Seed, Tencent Hunyuan, StepFun, Cohere, Upstage Solar, Naver CLOVA Studio, Azure OpenAI, Amazon Bedrock |
 | Hosts of open models | OpenRouter, Groq, Cerebras, DeepInfra, Fireworks, Together, Hugging Face, NVIDIA, Vercel, Novita, Nebius, SiliconFlow, SambaNova, Baseten, FriendliAI, Hyperbolic, Cloudflare |
 | In mainland China | Alibaba, Volcengine, Moonshot, Zhipu, MiniMax, Tencent, StepFun, Baidu |
-| On your PC | Ollama, LM Studio, llama.cpp, Jan, KoboldCpp, LocalAI, text-generation-webui, Lemonade, Docker Model Runner, vLLM, SGLang |
+| On your PC | Ollama, LM Studio, llama.cpp, Jan, KoboldCpp, LocalAI, TextGen (text-generation-webui), Lemonade, Docker Model Runner, vLLM, SGLang |
 | Anything else | the address of any server that offers `/v1/chat/completions` |
 
 Any model of these services can be used, not only the ones in the list. Before a

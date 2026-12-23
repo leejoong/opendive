@@ -84,7 +84,7 @@ npm start
 | 모델을 만드는 회사 | OpenAI, Anthropic, Google Gemini, xAI, Mistral, DeepSeek, Alibaba Qwen, Moonshot Kimi, Z.ai GLM, MiniMax, BytePlus Seed, Tencent Hunyuan, StepFun, Cohere, 업스테이지 Solar, 네이버 CLOVA Studio, Azure OpenAI, Amazon Bedrock |
 | 공개 모델을 제공하는 서비스 | OpenRouter, Groq, Cerebras, DeepInfra, Fireworks, Together, Hugging Face, NVIDIA, Vercel, Novita, Nebius, SiliconFlow, SambaNova, Baseten, FriendliAI, Hyperbolic, Cloudflare |
 | 중국 본토용 서비스 | Alibaba, Volcengine, Moonshot, Zhipu, MiniMax, Tencent, StepFun, Baidu |
-| 내 컴퓨터 | Ollama, LM Studio, llama.cpp, Jan, KoboldCpp, LocalAI, text-generation-webui, Lemonade, Docker Model Runner, vLLM, SGLang |
+| 내 컴퓨터 | Ollama, LM Studio, llama.cpp, Jan, KoboldCpp, LocalAI, TextGen (text-generation-webui), Lemonade, Docker Model Runner, vLLM, SGLang |
 | 그 밖의 서버 | `/v1/chat/completions`를 지원하는 서버의 주소를 넣으면 됩니다 |
 
 목록에 보이는 모델 말고도 그 서비스의 모델은 다 고를 수 있습니다. 모델을 쓰기 전에 몇

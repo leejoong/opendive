@@ -388,7 +388,7 @@ export const SERVICES: readonly ServiceInfo[] = [
   { ...here, id: 'jan', name: 'Jan', baseUrl: 'http://localhost:1337/v1', calm: TEMPLATE },
   { ...here, id: 'koboldcpp', name: 'KoboldCpp', baseUrl: 'http://localhost:5001/v1', calm: EFFORT },
   { ...here, id: 'localai', name: 'LocalAI', baseUrl: 'http://localhost:8080/v1', variables: ['LOCALAI_API_KEY'], calm: EFFORT },
-  { ...here, id: 'textgen', name: 'text-generation-webui', baseUrl: 'http://localhost:5000/v1', calm: SWITCH },
+  { ...here, id: 'textgen', name: 'TextGen (text-generation-webui)', baseUrl: 'http://localhost:5000/v1', calm: SWITCH },
   { ...here, id: 'lemonade', name: 'Lemonade', baseUrl: 'http://localhost:13305/v1', variables: ['LEMONADE_API_KEY'], calm: SWITCH },
   { ...here, id: 'docker', name: 'Docker Model Runner', baseUrl: 'http://localhost:12434/engines/v1', path: '/engines/v1', calm: TEMPLATE },
   { ...here, id: 'vllm', name: 'vLLM', baseUrl: 'http://localhost:8000/v1', variables: ['VLLM_API_KEY'], limit: 'max_completion_tokens', calm: TEMPLATE },
