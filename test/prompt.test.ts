@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { buildCheck, buildTurn, missingIn, quote, stepLine, systemText, type Entry, type TurnInput } from '../src/core/prompt.ts';
 import { ScriptReader } from '../src/core/script.ts';
-import type { Proof, Scene, Step } from '../src/core/types.ts';
+import type { Element, Proof, Scene, Step } from '../src/core/types.ts';
 import { element } from './support/fakes.ts';
 
 const scene: Scene = {
@@ -133,6 +133,23 @@ test('after a no the question is what is left without it, until the person says 
   assert.equal(closing({ entries: [no('Send'), { kind: 'words', text: 'send it to Mina' }] }), 'Next steps:');
   assert.equal(closing({ entries: [no('Send'), { kind: 'answer', question: 'Shall I keep it as a draft?', text: 'yes' }] }), 'Next steps:');
   assert.equal(closing({ entries: [no('Send'), { kind: 'answer', question: 'Why?', text: null }] }), without('"Send"'));
+});
+
+test('a list that would fill the whole model loses its middle, and says so', () => {
+  const cells = (count: number): Element[] => Array.from({ length: count }, (_, i) => element(i + 1, 'row', `${10_000 + i}.5`, (i % 20) / 20, Math.floor(i / 20) / 40, { value: `${i * 31}` }));
+  const shown = (count: number): string[] => buildTurn(input({ scene: { ...scene, elements: cells(count) } })).text.split('ELEMENTS')[1]!.split('\n\n')[0]!.split('\n');
+
+  const [title, ...few] = shown(200);
+  assert.deepEqual([title, few.length], ['', 200]);
+
+  const [cut, ...lines] = shown(500);
+  assert.equal(cut, ' (not all of them)');
+  const gap = lines.findIndex((line) => line.startsWith('('));
+  assert.equal(lines[gap], `(${500 - (lines.length - 1)} more stand between these)`);
+  assert.match(lines[0]!, /^#1 /);
+  assert.match(lines.at(-1)!, /^#500 /);
+  assert.ok(Math.abs(gap - (lines.length - 1 - gap)) <= 1, 'as much before the gap as behind it');
+  assert.ok(lines.length > 250 && lines.length < 450, `${lines.length} lines`);
 });
 
 test('a check hears what was done and not what was said about it', () => {

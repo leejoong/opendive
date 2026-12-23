@@ -179,7 +179,9 @@ function situation({ request, entries, scene, frame, reader: { measure } }: Turn
   if (past !== '') parts.push(`SO FAR\n${past}`);
 
   parts.push(`SCREEN\n${screen(scene, frame, measure)}`);
-  parts.push(`ELEMENTS${scene.complete ? '' : ' (not all of them)'}\n${elementList(scene, frame, measure) || (measure ? '(this window gives no list; use the picture)' : '(this window tells nothing about itself)')}`);
+  const all = elementLines(scene, frame, measure);
+  const lines = whatFits(all);
+  parts.push(`ELEMENTS${scene.complete && lines === all ? '' : ' (not all of them)'}\n${lines.join('\n') || (measure ? '(this window gives no list; use the picture)' : '(this window tells nothing about itself)')}`);
   parts.push(question);
 
   return { text: parts.join('\n\n'), picture: measure ? frame.picture : null };
@@ -320,7 +322,7 @@ function focusText(focus: Element): string {
 /** Names say more than kinds, and kinds without a name say nothing. */
 const FIELDS = new Set(['edit', 'combo box', 'spinner', 'slider', 'document']);
 
-function elementList(scene: Scene, frame: Frame, measure: Measure | null): string {
+function elementLines(scene: Scene, frame: Frame, measure: Measure | null): string[] {
   return scene.elements
     .filter((element) => element.name.trim() !== '' || FIELDS.has(element.role) || element.focused || element.more)
     .map((element) => {
@@ -335,9 +337,25 @@ function elementList(scene: Scene, frame: Frame, measure: Measure | null): strin
         element.more ? `goes on ${{ up: 'above', down: 'below', both: 'above and below' }[element.more]}, scroll to see it` : '',
       ].filter(Boolean);
       return [`#${element.id} ${element.role} ${quote(element.name, element.role === 'text' ? 400 : 80)} ${x},${y}`, ...marks].join(' ');
-    })
-    .join('\n');
+    });
 }
+
+/** For the list, in tokens. A sheet full of numbers takes more, and then neither the rest nor an answer fits into a model with room for 16,000. */
+const LIST_ROOM = 10_000;
+
+/** The list, without its middle when it is too long. What stands first is what the window is about, and what stands last often lies on top. */
+function whatFits(lines: string[]): string[] {
+  const weights = lines.map(weigh);
+  let over = weights.reduce((sum, weight) => sum + weight, 0) - LIST_ROOM;
+  if (over <= 0) return lines;
+  let from = lines.length >> 1;
+  let to = from;
+  while (over > 0) over -= weights[from > 0 && from >= lines.length - to ? --from : to++]!;
+  return [...lines.slice(0, from), `(${to - from} more stand between these)`, ...lines.slice(to)];
+}
+
+/** About how many tokens it takes: one for four letters of ours, and one for each digit, sign and letter of another script. */
+const weigh = (line: string): number => (line.match(/[^a-z\s]/gi)?.length ?? 0) + (line.match(/[a-z]/gi)?.length ?? 0) / 4;
 
 function place(spot: Spot, frame: Frame, measure: Measure | null): { x: number; y: number } {
   const [w, h] = measure === 'pixels' ? [frame.picture.width, frame.picture.height] : [1000, 1000];
