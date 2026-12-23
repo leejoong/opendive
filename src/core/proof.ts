@@ -204,6 +204,9 @@ async function reaction(watching: Watching, limitMs: number): Promise<Seen | nul
   }
 }
 
+/** A program that does not say any more what has the focus has something to do: a window to open, or the words that were just typed. */
+const isBusy = (now: Scene, before: Scene): boolean => now.late === true && !before.late;
+
 async function settle({ body, clock, signal, before, restless }: Watching, first: Fingerprint): Promise<Seen> {
   const start = clock.now();
   let last = first;
@@ -216,8 +219,7 @@ async function settle({ body, clock, signal, before, restless }: Watching, first
   };
   while (clock.now() - stillSince < STILL_MS && clock.now() - start < SETTLE_MS) await lookAgain();
   let scene = await body.front();
-  // A program that does not say any more what has the focus is still busy, most often with a window it is about to open.
-  while (scene.late && !before.scene.late && clock.now() - start < REACTION_MS) {
+  while (isBusy(scene, before.scene) && clock.now() - start < REACTION_MS) {
     await lookAgain();
     scene = await body.front();
   }
@@ -313,7 +315,8 @@ async function proveTyping(text: string, watching: Watching): Promise<Proof> {
   /** When the field looked different from the look before. A heavy editor takes its time with a long text. */
   let grewAt: number | null = null;
   for (;;) {
-    field = (await body.front()).focus;
+    const scene = await body.front();
+    field = scene.focus;
     arrived = holds(field, text);
     // A field that already held these words has got nothing when it is as it was.
     if (arrived && !isAsBefore(field!)) break;
@@ -322,7 +325,7 @@ async function proveTyping(text: string, watching: Watching): Promise<Proof> {
     if (there !== last && last !== '') grewAt = now;
     last = there;
     const isOver = grewAt === null ? now - start >= limit : now - grewAt >= TYPED_MS;
-    if (isOver || now - start >= longest || (arrived === null && now - start >= 150)) break;
+    if (isOver || now - start >= longest || (arrived === null && !isBusy(scene, before.scene) && now - start >= 150)) break;
     if (text.endsWith('\n') && field && isAsBefore(field) && now - start >= SENT_MS && await changed() >= 2) break;
     await clock.sleep(LOOK_EVERY_MS, signal);
   }

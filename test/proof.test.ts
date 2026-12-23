@@ -217,6 +217,24 @@ describe('what a step showed', () => {
     assert.ok((await after({ do: 'type', text: 'ping -t localhost\n' }, () => {})).ms < 1500);
   });
 
+  test('a program that is busy with the words is asked again, but not one that never tells anything', async () => {
+    body.things = [{ role: 'document', name: 'Text Editor', x: 0.5, y: 0.5, value: '', beforeCaret: '' }];
+    body.focus = body.things[0]!;
+    const { focus } = body;
+    const front = body.front.bind(body);
+    let busyUntil = 0;
+    body.front = async () => ({ ...await front(), ...(clock.now() < busyUntil && { focus: null, late: true }) });
+    const type = (text: string, busyFor: number): ReturnType<typeof after> => after({ do: 'type', text }, () => {
+      busyUntil = clock.now() + busyFor;
+      focus!.value = focus!.beforeCaret = text;
+      body.paint(0.5, 0.5);
+    });
+    assert.equal((await type('Hello', 600)).level, 'shown');
+    const [never, silent] = [await type('Good morning', 60_000), await type('Good night', 60_000)];
+    for (const { detail } of [never, silent]) assert.match(detail, /does not let its text be read/);
+    assert.deepEqual([never.ms > 800, never.ms < 1200, silent.ms < 300], [true, true, true], `${never.ms} and ${silent.ms} ms`);
+  });
+
   test('where the text cannot be read, the picture decides and says so', async () => {
     body.things = [{ role: 'custom', name: 'Canvas', x: 0.5, y: 0.5 }];
     body.focus = body.things[0]!;
