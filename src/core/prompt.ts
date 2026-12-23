@@ -318,7 +318,8 @@ function screen(scene: Scene, frame: Frame, measure: Measure | null): string {
 
 function focusText(focus: Element): string {
   const name = `${focus.role} ${quote(focus.name, 80)}`;
-  if (focus.secret) return `${name}, a password field`;
+  // Said here once more, because small models forget the rule by the time they get to it and make up a password.
+  if (focus.secret) return `${name}, a password field for the person to fill in (use ask)`;
   if (focus.beforeCaret) return `${name}, text before the caret: ${quote(focus.beforeCaret, 160, 'end')}`;
   if (focus.value) return `${name}, holding ${quote(focus.value, 160)}`;
   return focus.beforeCaret === '' ? `${name}, nothing before the caret` : name;
@@ -337,7 +338,7 @@ function elementLines(scene: Scene, frame: Frame, measure: Measure | null): stri
         element.selected ? 'selected' : '',
         element.open === undefined ? '' : element.open ? 'open' : 'closed',
         element.enabled ? '' : 'disabled',
-        element.secret ? 'password' : '',
+        element.secret ? 'password, for the person to fill in' : '',
         !element.secret && element.value && element.value !== element.name ? `value ${quote(element.value, 60)}` : '',
         element.more ? `goes on ${{ up: 'above', down: 'below', both: 'above and below' }[element.more]}, scroll to see it` : '',
       ].filter(Boolean);

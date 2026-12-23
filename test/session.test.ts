@@ -216,9 +216,17 @@ describe('a brain that calls things done too early', () => {
     body.things = [button('Pictures', 0.3, { onPress: (screen: FakeBody) => { screen.things.push(page, button('Upload', 0.8)); } })];
     await hasty(['click #1 "Pictures"\nsay "Now I paste it"\npress ctrl+v\npress f5\ndone "Moved"\n', 'press ctrl+v\n', 'done "Moved"', 'yes "it"']).run();
     assert.deepEqual(deeds(), ['click', 'press']);
-    assert.match(told(2), /\nclick "Pictures" {2}=> [^\n]+\n\(press ctrl\+v: not carried out yet, so that you can look first at what has come up\)\n\nSCREEN/);
+    assert.match(told(2), /\nclick "Pictures" {2}=> [^\n]+\n\(press ctrl\+v: not done yet\)\n\nSCREEN/);
     // Only once, and only when something was left.
-    assert.equal(told(3).match(/not carried out yet/g)?.length, 1);
+    assert.equal(told(3).match(/not done yet/g)?.length, 1);
+  });
+
+  test('but not of a text, which would now go into the wrong field', async () => {
+    const page = { role: 'edit', name: 'Note text', x: 0.7, y: 0.5 };
+    body.things = [{ role: 'button', name: 'Notes', x: 0.3, y: 0.3, onPress: (screen: FakeBody) => { screen.things.push(page); } }];
+    await hasty(['click #1 "Notes"\ntype "Trip plan"\npress ctrl+s\n', 'stuck "no"']).run();
+    assert.deepEqual(deeds(), ['click']);
+    assert.doesNotMatch(told(2), /not done yet/);
   });
 
   test('also when a slow program has not told in time what is there now', async () => {

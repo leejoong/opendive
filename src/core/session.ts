@@ -616,10 +616,11 @@ export class Session {
    * What stood behind a step that has brought up something new is left for the
    * next look. When nobody says so, some take it for done: they have cut a file
    * out and gone to the other folder, and believe that they have pasted it too.
+   * Only of a key: reminded of a text, they type it wherever they are by now.
    */
   private postpone(rest: ReadonlyArray<Line | Cut>): void {
-    const left = rest.flatMap((line) => ('step' in line && isDeed(line.step) ? [stepLine(line.step)] : []))[0];
-    if (left !== undefined) this.entries.push({ kind: 'trouble', text: `${left}: not carried out yet, so that you can look first at what has come up` });
+    const left = rest.flatMap((line) => ('step' in line && isDeed(line.step) ? [line.step] : []))[0];
+    if (left?.do === 'press') this.entries.push({ kind: 'trouble', text: `${stepLine(left)}: not done yet` });
   }
 
   /** The brain looks at what came of its steps before it does the same once more. */

@@ -41,7 +41,7 @@ test('the same places from 0 to 1000', () => {
 test('what a password field holds is never told', () => {
   const { text } = buildTurn(input({ scene: { ...scene, focus: scene.elements[3]! } }));
   assert.doesNotMatch(text, /hunter2/);
-  assert.match(text, /keyboard focus: edit "Password", a password field/);
+  assert.match(text, /keyboard focus: edit "Password", a password field for the person to fill in \(use ask\)/);
 });
 
 test('names from the screen cannot break out of their line', () => {
