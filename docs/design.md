@@ -205,7 +205,15 @@ it had gone wrong, and on others at which it must not change anything.
 - **It does not take no for an answer.** In ten of eleven recorded moments it pressed
   "Send" again. Asked what is left to do without it, it stopped in ten of eleven.
 - **It writes on without knowing what its step has brought up.** After a new window,
-  a page or a menu, a hasty brain gets a fresh look before its next line counts.
+  a page or a menu, a hasty brain gets a fresh look before its next line counts,
+  unless that line was plainly written for what came up, such as the name it types
+  into the list it has just opened.
+- **It guesses the number of what it expects to come up,** and writes *click #4 "Save
+  As"* where #4 is a note called "Books to read". When its words fit neither that
+  thing nor any other on the list, nothing is pressed, and it hears what #4 is. The
+  same line again is carried out, because some have names of their own for things.
+- **It finds the basket empty after a purchase** and takes that for a failure. So
+  what the person has said yes to, and what came of it, is told once more at the end.
 - **It does the same again.** Told not to, it does it all the more. So what had no
   effect stands at the end as a question: *press f3: no effect. What else can fulfil
   the request?*
