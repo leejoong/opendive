@@ -6,6 +6,9 @@
 
 import type { Picture, ProofLevel, Spot } from '../core/types.ts';
 
+/** Some people always click twice. For so long the bar still takes the second click, and nothing is done on the screen. */
+export const TWICE_MS = 300;
+
 /** One knot on the line. */
 export interface StepView {
   text: string;
@@ -26,12 +29,13 @@ export type BarView =
   | { show: 'nothing' }
   /** The examples are whole requests, and a click on one sends it. */
   | { show: 'typing'; hint: string; detail: string; examples: readonly string[] }
-  | { show: 'listening'; text: string }
+  /** Nobody should speak before the microphone is open, or after it was unplugged. Then something else stands there. */
+  | { show: 'listening'; text: string; before: string; after: string }
   | { show: 'working'; text: string; steps: StepView[] }
   | { show: 'message'; text: string; detail: string; steps: StepView[]; buttons: ButtonView[] }
-  /** With the piece of the screen it is about, when it is about one. */
-  | { show: 'approval'; text: string; about: string; where: string; piece: { picture: Picture; spot: Spot } | null; buttons: ButtonView[] }
-  | { show: 'question'; text: string; hint: string };
+  /** With the piece of the screen it is about, when it is about one. The note says what became of a spoken answer. */
+  | { show: 'approval'; text: string; about: string; where: string; piece: { picture: Picture; spot: Spot } | null; note: string; buttons: ButtonView[] }
+  | { show: 'question'; text: string; hint: string; note: string };
 
 export type ToBar =
   /** The microphone can be open on top of any view, for a spoken yes or an answer. */

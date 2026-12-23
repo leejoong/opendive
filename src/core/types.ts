@@ -373,6 +373,8 @@ export interface Outcome {
   text: string;
   why: EndReason | null;
   steps: StepRecord[];
+  /** How often the brain tried again what the person had said no to. It was held back each time. */
+  insisted: number;
   milliseconds: number;
   /** From the request to the first deed. */
   firstDeedMs: number | null;

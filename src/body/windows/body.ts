@@ -225,6 +225,6 @@ export class WindowsBody implements Body {
     this.eyes.close();
     // A key that is still held down would stay down for good.
     await Promise.race([this.hands.call('letGo').catch(() => {}), realClock.sleep(500)]);
-    this.hands.end();
+    await Promise.race([this.hands.end(), realClock.sleep(1000)]);
   }
 }

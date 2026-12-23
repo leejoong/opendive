@@ -37,7 +37,12 @@ export class HandsClient {
     });
   }
 
-  end(): void {
-    this.process.kill();
+  /** Resolves when their process is gone, and with it what it had to itself, such as the talk shortcut. */
+  end(): Promise<void> {
+    return new Promise((resolve) => {
+      if (this.over) { resolve(); return; }
+      this.process.once('exit', () => resolve());
+      this.process.kill();
+    });
   }
 }

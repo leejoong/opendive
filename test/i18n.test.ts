@@ -23,7 +23,7 @@ const ENDS = Object.keys({
 const careful = false;
 const click = (label: string, more: Partial<Extract<Step, { do: 'click' }>> = {}): Step => ({ do: 'click', at: HERE, button: 'left', count: 1, mods: [], label, careful, ...more });
 const outcome = (more: Partial<Outcome> = {}): Outcome => ({
-  state: 'done', text: '', why: null, steps: [], milliseconds: 3210, firstDeedMs: null, turns: 1, usage: { inputTokens: 0, outputTokens: 0 }, dollars: null, ...more,
+  state: 'done', text: '', why: null, steps: [], insisted: 0, milliseconds: 3210, firstDeedMs: null, turns: 1, usage: { inputTokens: 0, outputTokens: 0 }, dollars: null, ...more,
 });
 const steps = (n: number): StepRecord[] => Array.from({ length: n }, (_, i) => ({ n: i + 1, step: click('Save'), proof: null, startedAt: 0, endedAt: null }));
 
@@ -153,12 +153,12 @@ test('the words on the buttons also work when they are spoken', () => {
 
 /** Every text there is, under the name of its place. */
 function everything(t: Texts): Map<string, string> {
-  const { talkHint, shortcutTaken, steps: soFar, noMicrophone, notUnderstood, ...plain } = t.bar;
+  const { talkHint, shortcutTaken, steps: soFar, noMicrophone, notUnderstood, unsaved, ...plain } = t.bar;
   return new Map(Object.entries({
     ...plain, ...Object.fromEntries(Object.entries(t.tray).map(([name, text]) => [`tray ${name}`, text])),
     talkHint: talkHint('F2'), shortcutTaken: shortcutTaken('F2'), 'steps 0': soFar(0), 'steps 1': soFar(1), 'steps 2': soFar(2),
     ...Object.fromEntries(['NotAllowedError', 'NotFoundError', 'NotReadableError', 'AbortError'].map((problem) => [problem, noMicrophone(problem)])),
-    notUnderstood: notUnderstood(null),
+    notUnderstood: notUnderstood(null), unsaved: unsaved(28),
     ...Object.fromEntries(REASONS.flatMap((reason) => Object.entries(t.approval(reason)).map(([part, text]) => [`${part} ${reason}`, text]))),
     ...Object.fromEntries(CODES.map((code) => [`retry ${code}`, t.retry(code, 3)])),
     ...Object.fromEntries(LEVELS.map((level) => [`proof ${level}`, t.describeProof({ level, detail: 'english' })])),

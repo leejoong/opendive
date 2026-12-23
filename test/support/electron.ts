@@ -15,9 +15,14 @@ class FakeWindow extends EventEmitter {
   });
   private isGone = false;
   show(): void { this.log.push('show'); }
+  hide(): void { this.log.push('hide'); }
   focus(): void {}
-  close(): void { this.isGone = true; this.emit('closed'); }
-  destroy(): void { this.close(); }
+  close(): void {
+    let isHeld = false;
+    this.emit('close', { preventDefault: () => { isHeld = true; } });
+    if (!isHeld) this.destroy();
+  }
+  destroy(): void { this.isGone = true; this.emit('closed'); }
   isDestroyed(): boolean { return this.isGone; }
   setContentProtection(on: boolean): void { this.log.push(on ? 'left out of pictures' : 'may be in pictures'); }
 }

@@ -27,7 +27,7 @@ export interface RemoteDesk extends Shared {
   shownAt(): Promise<Array<{ x: number; y: number; width: number; height: number }>>;
   /** Lets the next pictures fail, as they do in a window that has only just opened. */
   failToDraw(times: number): Promise<void>;
-  /** Ends the process of the page, now or while the next desk is loading. */
+  /** Ends the process of the page: now, and resolves when it is gone, or while the next desk is loading. */
   crash(when: 'now' | 'loading'): Promise<void>;
   /** Runs the benchmark on a hidden desk of its own, with the scripted brain unless told otherwise. The file it writes is read and removed. */
   bench(options: BenchCall): Promise<BenchResult & { written: string; printed: string }>;

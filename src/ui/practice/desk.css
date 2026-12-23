@@ -271,6 +271,7 @@ article p { margin-bottom: 24px; line-height: 1.6; white-space: pre-line; }
 .files .main .list > [data-id], .heads { display: grid; grid-template-columns: 1fr 130px 130px; align-items: baseline; }
 .heads { padding: 0 8px; }
 .files .main .list { flex: 0 1 auto; }
+.files .taken { opacity: 0.45; }
 .files .hint { padding: 0 8px; }
 
 .settings .body { flex-direction: column; gap: 0; }

@@ -397,6 +397,37 @@ describe('the practice desk', { skip: cannotOpen }, () => {
     assert.equal((await fileNamed('Budget'))?.folder, 'documents');
   });
 
+  test('a file is moved with ctrl+x and ctrl+v as well, once, and never into the trash', async () => {
+    await hands.open('Files');
+    await hands.click('tree item', 'Downloads');
+    await hands.click('list item', 'Sailing boat');
+    const before = await desk.glance();
+    await hands.press('ctrl', 'x');
+    await sleep(100);
+    assert.ok(countCells(compare(before, await desk.glance())) > 0, 'one sees that it is taken');
+    const places = [];
+    for (const folder of ['Trash', 'Pictures', 'Documents']) {
+      await hands.click('tree item', folder);
+      await hands.press('ctrl', 'v');
+      places.push((await fileNamed('Sailing boat'))?.folder);
+    }
+    assert.deepEqual(places, ['downloads', 'pictures', 'pictures']);
+  });
+
+  test('an open list says that it goes on, and finds a city by its letters', async () => {
+    for (const [language, city] of [['en', 'Reykjavik'], ['ko', '레이캬비크']] as const) {
+      const [there, name] = [desks.desk(language), WORDS[language].timeZone];
+      const own = new Hands(there);
+      await there.reset({ open: ['settings'] });
+      await own.click('combo box', name);
+      const { elements } = await there.read(1000);
+      assert.deepEqual(elements.filter(({ role }) => role === 'list').map((list) => [list.name, list.more]), [[name, 'both']], language);
+      await own.type(city);
+      await own.press('enter');
+      assert.equal((await there.state()).settings.timeZone, 'Atlantic/Reykjavik', language);
+    }
+  });
+
   test('the calculator counts like one that fits in a pocket', async () => {
     await hands.open('Calculator');
     const work = async (keys: string): Promise<string | null> => {

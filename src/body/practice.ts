@@ -305,7 +305,7 @@ class Practice implements PracticeBody {
     }
   }
 
-  /** Letters that a keyboard has go in as keys, so that they also reach things that are no text field. Hangul and emoji go in as words. */
+  /** Letters that a keyboard has go in as keys, so that they also reach things that are no text field. In a text field, Hangul and emoji go in as words. */
   private async type(text: string, check: () => void): Promise<void> {
     for (const line of text.replace(/\r\n?/g, '\n').split(/([\n\t])/)) {
       if (/^[\x20-\x7e\n\t]*$/.test(line)) {
@@ -316,9 +316,13 @@ class Practice implements PracticeBody {
       } else {
         // Words and keys reach the page on different ways, and must not overtake each other.
         await this.nextFrame();
+        const page = this.window.webContents;
+        const isField = (await this.front()).focus?.role === 'edit';
         for (const word of line.match(/\S+\s*|\s+/g) ?? []) {
           check();
-          await this.window.webContents.insertText(word);
+          if (isField) await page.insertText(word);
+          // A list hears single letters, and finds the row that begins with them.
+          else for (const text of word) await page.debugger.sendCommand('Input.dispatchKeyEvent', { type: 'char', text });
         }
       }
     }

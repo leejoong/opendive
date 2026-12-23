@@ -12,13 +12,15 @@ export type Part = 'bar' | 'overlay' | 'settings' | 'practice';
 
 export interface AppQuestion {
   id: number;
-  call: 'isShown' | 'page' | 'type' | 'press' | 'closeWindow' | 'menu' | 'hands' | 'endHands' | 'later' | 'spelling' | 'quit';
+  call: 'isShown' | 'page' | 'type' | 'press' | 'closeWindow' | 'menu' | 'hands' | 'endHands' | 'talk' | 'goTo' | 'brought' | 'later' | 'spelling' | 'quit';
   args: unknown[];
 }
 
 const LONGEST_WAIT_MS = 30_000;
 
 export class BoxedApp {
+  /** Where it keeps its files. */
+  readonly folder: string;
   /** What went wrong inside, although nobody asked. */
   readonly troubles: string[] = [];
   /** Settles when the process has ended, with its exit code. */
@@ -28,7 +30,7 @@ export class BoxedApp {
   private asked = 0;
 
   constructor(context: TestContext, settings: Partial<Settings>, ...flags: string[]) {
-    const folder = path.join(import.meta.dirname, '../../.dev/electron', `app-${context.name.replace(/\W+/g, '-')}`);
+    const folder = this.folder = path.join(import.meta.dirname, '../../.dev/electron', `app-${context.name.replace(/\W+/g, '-')}`);
     rmSync(folder, { recursive: true, force: true });
     const { ELECTRON_RUN_AS_NODE: _, ...env } = process.env;
     this.child = spawn(electronPath()!, [path.join(import.meta.dirname, 'app-main.ts'), folder, JSON.stringify(settings), ...flags], {
@@ -70,6 +72,12 @@ export class BoxedApp {
   /** How often it has got hands for the real desktop, which only exists in memory here. */
   hands(): Promise<number> { return this.ask('hands'); }
   endHands(): Promise<void> { return this.ask('endHands'); }
+  /** The talk shortcut on that desktop goes down or up. */
+  talk(down: boolean): Promise<void> { return this.ask('talk', down); }
+  /** The person goes to another window there. */
+  goTo(window: number): Promise<void> { return this.ask('goTo', window); }
+  /** All windows that the app has brought to the front there. */
+  brought(): Promise<number[]> { return this.ask('brought'); }
   /** Lets the clock of the app jump ahead. */
   later(ms: number): Promise<void> { return this.ask('later', ms); }
   /** The languages in which its pages check the spelling. */

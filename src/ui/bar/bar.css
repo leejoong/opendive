@@ -3,6 +3,7 @@ html, body { overflow: hidden; user-select: none; }
 
 .text { max-height: 14.5em; overflow-y: auto; font-size: 17px; line-height: 1.45; letter-spacing: -.005em; overflow-wrap: anywhere; }
 .detail { color: var(--soft); font-size: 14px; }
+.note { font-size: 14px; }
 
 /* One line of knots with the present step in words behind it. */
 .now { display: flex; align-items: center; gap: 14px; min-width: 0; color: var(--soft); font-size: 14px; }

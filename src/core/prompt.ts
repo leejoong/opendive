@@ -11,6 +11,9 @@ import type { Element, Frame, Language, Measure, Proof, Scene, Spot, Step, Targe
 
 const LANGUAGE_NAMES: Record<Language, string> = { en: 'English', ko: 'Korean' };
 
+/** What the proof of a step says that the person did not let happen. */
+export const CUT_SHORT = 'cut short by the person';
+
 /** What happened so far, in order. */
 export type Entry =
   | { kind: 'earlier'; request: string; result: string }

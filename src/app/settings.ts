@@ -1,5 +1,6 @@
 /** The settings window. The page shows and asks; keys, checks and files stay on this side. */
 
+import { once } from 'node:events';
 import { isDeepStrictEqual } from 'node:util';
 import { nativeTheme, shell } from 'electron';
 import {
@@ -55,7 +56,9 @@ export type Problem = { code: ServiceErrorCode; words: string };
 export type ToSettings =
   | { do: 'show'; view: SettingsView }
   | { do: 'models'; service: string; baseUrl: string; models: ModelInfo[]; problem: Problem | null }
-  | { do: 'checked'; about: Draft; result: TryOut | null; problem: Problem | null };
+  | { do: 'checked'; about: Draft; result: TryOut | null; problem: Problem | null }
+  /** What stands in the field that has the focus is to count, although nobody has left the field. */
+  | { do: 'let-go'; andClose: boolean };
 
 export type FromSettings =
   | { do: 'change'; settings: Partial<Omit<Settings, 'brain'>> }
@@ -68,7 +71,9 @@ export type FromSettings =
   | { do: 'use-anyway'; about: Draft }
   /** The fields say something else now, so nobody waits for the result any more. */
   | { do: 'leave-check' }
-  | { do: 'practice' };
+  | { do: 'practice' }
+  /** The page has said everything, and its window can close. */
+  | { do: 'close' };
 
 export interface SettingsHost {
   readonly language: Language;
@@ -76,14 +81,21 @@ export interface SettingsHost {
   /** Something was changed. Resolves with false when the talk shortcut is taken. */
   apply(settings: Settings): Promise<boolean | null>;
   practise(): void;
+  /** What was changed counts, but only until OpenDive ends, because it could not be written to the disk. */
+  unsaved(error: unknown): void;
   /** Something went wrong that the page has no place for. */
   trouble(error: unknown): void;
 }
+
+/** So long a page has to say what stood in its field when the window was closed. On a busy computer that takes a while. */
+const LAST_WORDS_MS = 2500;
 
 export class SettingsWindow {
   private readonly store: Store;
   private readonly host: SettingsHost;
   private page: Page<ToSettings, FromSettings> | null = null;
+  /** Until the page has said its last words. The person sees no window any more by then. */
+  private closing: Promise<unknown> | null = null;
   private talkFree: boolean | null = null;
   /** What the services have said about their models. */
   private readonly lists = new Map<string, ModelInfo[]>();
@@ -98,6 +110,7 @@ export class SettingsWindow {
   }
 
   async open(): Promise<void> {
+    await this.closing;
     if (this.page) {
       this.page.window.show();
       this.page.window.focus();
@@ -109,7 +122,15 @@ export class SettingsWindow {
       webPreferences: { partition: 'settings' },
     });
     this.page = page;
-    page.window.on('closed', () => { this.page = null; this.checking?.abort(); });
+    page.window.on('close', (event) => {
+      if (this.closing) return;
+      this.closing = once(page.window, 'closed');
+      event.preventDefault();
+      page.window.hide();
+      page.send({ do: 'let-go', andClose: true });
+      setTimeout(() => { if (!page.window.isDestroyed()) page.window.destroy(); }, LAST_WORDS_MS);
+    });
+    page.window.on('closed', () => { this.page = this.closing = null; this.checking?.abort(); });
     page.listen((message) => { this.hear(message).catch((error: unknown) => this.host.trouble(error)); });
     page.onForgot(() => void this.show());
     await page.ready;
@@ -125,8 +146,14 @@ export class SettingsWindow {
     this.page?.window.setContentProtection(unseen);
   }
 
-  close(): void {
-    this.page?.window.close();
+  /** Resolves when it is closed. */
+  async close(): Promise<void> {
+    if (!this.closing) this.page?.window.close();
+    await this.closing;
+  }
+
+  letGo(): void {
+    this.page?.send({ do: 'let-go', andClose: false });
   }
 
   private async show(): Promise<void> {
@@ -144,12 +171,12 @@ export class SettingsWindow {
   private async hear(message: FromSettings): Promise<void> {
     switch (message.do) {
       case 'change':
-        this.store.change(message.settings);
+        this.save(() => this.store.change(message.settings));
         this.talkFree = await this.host.apply(this.store.settings);
         return this.show();
       case 'key': {
         const service = [...SERVICES, ...EARS].find(({ id }) => id === message.service);
-        if (service && (this.store.canKeepKeys || message.key === '')) this.store.setKey(keyName(service, message.baseUrl), message.key.trim());
+        if (service && (this.store.canKeepKeys || message.key === '')) this.save(() => this.store.setKey(keyName(service, message.baseUrl), message.key.trim()));
         return this.show();
       }
       case 'key-page': {
@@ -176,6 +203,16 @@ export class SettingsWindow {
         return this.show();
       case 'leave-check': this.checking?.abort(); return;
       case 'practice': return this.host.practise();
+      case 'close': this.page?.window.close(); return;
+    }
+  }
+
+  /** The store knows what is new before it writes it to the disk. */
+  private save(change: () => void): void {
+    try {
+      change();
+    } catch (error) {
+      this.host.unsaved(error);
     }
   }
 
@@ -216,7 +253,7 @@ export class SettingsWindow {
 
   private use(brain: ChosenBrain): void {
     this.doubtful = null;
-    this.store.change({ brain });
+    this.save(() => this.store.change({ brain }));
   }
 }
 

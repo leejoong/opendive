@@ -42,7 +42,9 @@ export const calculator: App = {
         isFresh = false;
       } else {
         // A sign pressed right after another one only replaces it.
-        const number = waiting && !isFresh ? work(waiting.number, waiting.sign, Number(shown)) : Number(shown);
+        const isSum = waiting !== null && !isFresh;
+        const number = waiting && isSum ? work(waiting.number, waiting.sign, Number(shown)) : Number(shown);
+        if (isSum) desk.world.results.push(number);
         shown = Number.isFinite(number) ? String(number) : words.noResult;
         waiting = key === '=' || !Number.isFinite(number) ? null : { number, sign: key };
         isFresh = true;

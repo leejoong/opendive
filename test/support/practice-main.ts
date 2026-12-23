@@ -3,6 +3,7 @@
  * windows that are never shown and does what the test process asks for.
  */
 
+import { once } from 'node:events';
 import { readFile, rm } from 'node:fs/promises';
 import { stripTypeScriptTypes } from 'node:module';
 import path from 'node:path';
@@ -77,7 +78,14 @@ async function answer({ language, visible, call, args }: Question): Promise<unkn
   if (!desks.has(key)) desks.set(key, openPractice({ visible, language }));
   const desk = await desks.get(key)!;
   if (call === 'page') return desk.window.webContents.executeJavaScript(args[0] as string);
-  if (call === 'crash') return desk.window.webContents.forcefullyCrashRenderer();
+  if (call === 'crash') {
+    const page = desk.window.webContents;
+    // On a busy computer it takes a moment until the process is gone, and until then the page still answers.
+    const gone = once(page, 'render-process-gone');
+    page.forcefullyCrashRenderer();
+    await gone;
+    return undefined;
+  }
   if (call === 'command') return desk.window.webContents.debugger.sendCommand(args[0] as string, args[1]);
   if (call === 'shownAt') return [...shown, ...BrowserWindow.getAllWindows().filter((window) => window.isVisible()).map((window) => window.getBounds())];
   if (call === 'failToDraw') {

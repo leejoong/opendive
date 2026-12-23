@@ -21,6 +21,8 @@ const main = path.join(import.meta.dirname, '../../dist/app/main.js');
 mkdirSync(folder, { recursive: true });
 writeFileSync(path.join(folder, 'settings.json'), settings);
 app.setPath('userData', folder);
+// It beeps, and the microphone of this computer stays closed.
+app.commandLine.appendSwitch('use-fake-device-for-media-stream');
 
 // ───────────────────────────── the box ─────────────────────────────
 
@@ -70,13 +72,17 @@ registerHooks({
 
 /** How often the app got hands, and what it does when they end. */
 const hands = { opened: 0, end: (): void => {} };
+/** The window in front, and all that the app has brought there. */
+const front = { window: 1, brought: [] as number[] };
+let onTalk = (_down: boolean): void => {};
 /** The real desktop, but one that only exists in memory. */
 box.madeUpDesk = async () => {
   await realClock.sleep(300);
   hands.opened++;
   return {
-    real: true, body: new FakeBody(realClock), wake: () => {}, apps: () => [], openApps: async () => [], front: async () => 1, bringForward: async () => {},
-    onArea: (listener) => listener({ x: 0, y: 0, width: 1280, height: 720 }), apply: async () => true, onTalk: () => {},
+    real: true, body: new FakeBody(realClock), wake: () => {}, apps: () => [], openApps: async () => ['editor.exe'],
+    front: async () => front.window, bringForward: async (window) => { front.brought.push(window); },
+    onArea: (listener) => listener({ x: 0, y: 0, width: 1280, height: 720 }), apply: async () => true, onTalk: (listener) => { onTalk = listener; },
     onClosed: (listener) => { hands.end = listener; }, close: async () => {},
   };
 };
@@ -124,6 +130,9 @@ const answers = {
   menu: (index: number) => box.trayMenu.items[index]!.click(),
   hands: () => hands.opened,
   endHands: () => hands.end(),
+  talk: (down: boolean) => onTalk(down),
+  goTo: (window: number) => { front.window = window; },
+  brought: () => front.brought,
   later: (ms: number) => { ahead += ms; },
   spelling: () => BrowserWindow.getAllWindows().flatMap(({ webContents }) => webContents.session.getSpellCheckerLanguages()),
   /** As often as an impatient person clicks. */

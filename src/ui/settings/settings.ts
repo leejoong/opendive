@@ -91,9 +91,11 @@ function whoSees(service: ServiceView): string {
   const address = draft.baseUrl || service.baseUrl;
   // Whatever answers here as "another server" may pass everything on, and nobody can tell.
   if (staysHere(address, '') && service.group !== 'other') return staysHere(address, draft.model) && !isAway(service) ? w.stays : w.passesOn(nameOf(service));
-  const leaves = w.leaves(receiver(service, address));
-  return /^http:/i.test(address) && !isNear(address) ? `${leaves} ${w.open}` : leaves;
+  return w.leaves(receiver(service, address)) + warning(address);
 }
+
+/** Everybody on the way can read along. */
+const warning = (address: string): string => (/^http:/i.test(address) && !isNear(address) ? ` ${w.open}` : '');
 
 /** The fields say something else now, and what the last test has shown was not about that. */
 function setDraft(next: Partial<Draft>): void {
@@ -127,17 +129,22 @@ function keyRow(service: ServiceView, address: () => string): DocumentFragment {
   });
   const keep = (key: string): void => {
     bridge.send({ do: 'key', service: service.id, baseUrl: address(), key });
+    // The app will say so in a moment. Until then somebody may have pressed the next button already.
+    if (key !== '') service.keptFor = [...service.keptFor, originOf(address() || service.baseUrl)];
     if (service.id !== draft.service) return;
     setDraft({});
     // What it said with the other key is no longer true. Without any it says nothing.
     lists.delete(placeOf(draft));
     if (key !== '') sendForModels();
   };
-  field.addEventListener('change', () => {
+  const take = (): void => {
     const key = field.value.trim();
     field.value = '';
     if (key !== '') keep(key);
-  });
+  };
+  field.addEventListener('change', take);
+  // Whoever pastes a key is done with it.
+  field.addEventListener('input', (event) => { if (event instanceof InputEvent && event.inputType === 'insertFromPaste') take(); });
   const at = keyAt(service, address());
   const noLock = view.canKeepKeys ? '' : service.variable ? w.noLockBut(service.variable) : w.noLock;
   const state = at === 'kept' ? w.keptKey : typeof at === 'object' ? w.foundKey(at.variable) : noLock;
@@ -278,7 +285,7 @@ function talkingSection(): HTMLElement {
     return row(name, field);
   };
   return section(w.talking,
-    row(w.hearing, ears, ear ? hint(w.recordings(receiver(ear, address))) : null),
+    row(w.hearing, ears, ear ? hint(w.recordings(receiver(ear, address)) + warning(address)) : null),
     own('baseUrl', w.address), own('model', w.name),
     ear && ear.id !== draft.service && (ear.key !== 'not needed' || ear.ownAddress) ? keyRow(ear, () => view.settings.ears?.baseUrl ?? '') : null,
     row(w.shortcut, shortcutButton(), talkFree === false ? hint(w.taken) : null),
@@ -413,6 +420,10 @@ bridge.listen((message) => {
       if (placeOf(message.about) !== placeOf(draft) || message.about.model !== draft.model) return;
       check = message;
       break;
+    case 'let-go':
+      (document.activeElement as HTMLElement | null)?.blur();
+      if (message.andClose) bridge.send({ do: 'close' });
+      return;
   }
   draw();
 });

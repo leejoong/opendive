@@ -98,8 +98,8 @@ function contents(view: BarView, cutOut: HTMLElement | null): HTMLElement[] {
       ...(view.examples.length > 0 ? [examples(view.examples)] : []),
       ...(view.detail ? [make('p', 'detail', view.detail)] : []),
     ];
-    case 'question': return [make('p', 'text', view.text), field(view.hint)];
-    case 'listening': return [make('p', 'text', view.text)];
+    case 'question': return [make('p', 'text', view.text), field(view.hint), ...(view.note ? [make('p', 'detail', view.note)] : [])];
+    case 'listening': return [make('p', 'text', { 'not yet': view.before, now: '', 'no more': view.after }[recorder.hears] || view.text)];
     case 'working': {
       const text = make('p', 'text', view.text);
       if (view.steps.length === 0) return [text];
@@ -117,6 +117,7 @@ function contents(view: BarView, cutOut: HTMLElement | null): HTMLElement[] {
       ...(cutOut ? [cutOut] : []),
       make('p', 'about', view.about),
       make('p', 'detail', view.where),
+      ...(view.note ? [make('p', 'note', view.note)] : []),
       buttons(view.buttons),
     ];
   }
@@ -126,26 +127,65 @@ function tellHeight(): void {
   bridge.send({ do: 'height', pixels: Math.ceil(bar.getBoundingClientRect().height) });
 }
 
-let views = 0;
+/** Most microphones are open sooner, and then nobody has to read that they are not. */
+const EARLY_MS = 250;
 
-async function draw(view: BarView, microphone: boolean): Promise<void> {
+let views = 0;
+/** What the app wants to be on the bar, and what is on it. */
+let wanted: BarView = { show: 'nothing' };
+let drawn: BarView = wanted;
+let microphone = false;
+
+async function draw(view: BarView): Promise<void> {
   const mine = ++views;
   // Nobody should be asked about an empty frame, so the question waits for its picture.
   const cutOut = view.show === 'approval' && view.piece ? await piece(view.piece) : null;
+  if (view.show === 'listening' && view.before !== '' && recorder.hears === 'not yet') await new Promise((resolve) => { setTimeout(resolve, EARLY_MS); });
   if (mine !== views) return; // the next view came first
-  bar.className = microphone ? 'microphone' : '';
-  bar.replaceChildren(...contents(view, cutOut));
-  (bar.querySelector<HTMLElement>('input') ?? bar.querySelector<HTMLElement>('button'))?.focus();
+  showDot();
+  const isSame = fieldOf(drawn) !== null && fieldOf(drawn) === fieldOf(view);
+  drawn = view;
+  replace(contents(view, cutOut), isSame);
   tellHeight();
 }
 
+/** What one is to type into this view, and null when there is no field. */
+const fieldOf = (view: BarView): string | null => (view.show === 'typing' ? `typing ${view.hint}` : view.show === 'question' ? `question ${view.text}` : null);
+
+/** A field that stays is not touched: there may be half a sentence in it, and half a syllable. */
+function replace(next: HTMLElement[], keepsField: boolean): void {
+  const kept = keepsField ? bar.querySelector('input') : null;
+  const at = next.findIndex((element) => element instanceof HTMLInputElement);
+  if (kept && at >= 0) {
+    for (const child of [...bar.children]) if (child !== kept) child.remove();
+    kept.before(...next.slice(0, at));
+    kept.after(...next.slice(at + 1));
+    return;
+  }
+  bar.replaceChildren(...next);
+  (bar.querySelector<HTMLElement>('input') ?? bar.querySelector<HTMLElement>('button'))?.focus();
+}
+
+/** The dot is there exactly as long as the microphone hears. */
+const showDot = (): void => void bar.classList.toggle('microphone', microphone && recorder.hears === 'now');
+
 // ───────────────────────────── talking to the app ─────────────────────────────
 
-const recorder = new Recorder((loudness) => bar.style.setProperty('--loudness', String(0.4 + loudness * 0.6)));
+let hears: Recorder['hears'] = 'not yet';
+
+const recorder = new Recorder((loudness) => {
+  bar.style.setProperty('--loudness', String(0.4 + loudness * 0.6));
+  if (recorder.hears === hears) return;
+  ({ hears } = recorder);
+  showDot();
+  if (wanted.show === 'listening') void draw(wanted);
+});
 
 bridge.listen(async (message) => {
   switch (message.do) {
-    case 'show': return draw(message.view, message.microphone);
+    case 'show':
+      ({ microphone, view: wanted } = message);
+      return draw(wanted);
     case 'record':
       try {
         await recorder.start();

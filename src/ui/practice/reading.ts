@@ -26,7 +26,7 @@ const LONGEST_VALUE = 2000;
 /** What can be pressed or scrolled, and with texts also what can only be read, in the order of the page. */
 export function readElements(layers: readonly HTMLElement[], withTexts: boolean): Described[] {
   return layers.flatMap((layer) => [...layer.querySelectorAll<HTMLElement>(withTexts ? '*' : `${PRESSABLE}, ${HOLDERS}`)]
-    .flatMap((element) => describe(element) ?? (withTexts ? readText(element) : null) ?? []));
+    .flatMap((element) => [describe(element) ?? (withTexts ? readText(element) : null) ?? [], openList(element) ?? []].flat()));
 }
 
 export function readUnder(x: number, y: number): Described | null {
@@ -77,6 +77,18 @@ function describe(element: HTMLElement): Described | null {
     focused,
     secret,
   };
+}
+
+/** The list a combo box has opened, when it goes on out of sight. Its frame is no element of the page, so its rows have to tell. */
+function openList(element: HTMLElement): Described | null {
+  if (!(element instanceof HTMLSelectElement) || !element.matches(':open')) return null;
+  const boxes = [...element.options].filter((option) => !option.hidden).map(visibleBox);
+  const seen = boxes.filter((box) => box !== null);
+  const [first, last] = [seen[0], seen.at(-1)];
+  const [above, below] = [boxes[0] === null, boxes.at(-1) === null];
+  if (!first || !last || !(above || below)) return null;
+  const box = { ...first, h: last.y + last.h - first.y };
+  return { role: 'list', name: nameOf(element), box, more: above && below ? 'both' : below ? 'down' : 'up', enabled: true, focused: false, secret: false };
 }
 
 /** Where it goes on out of sight. */

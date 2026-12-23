@@ -551,7 +551,7 @@ describe('asking the person', () => {
     const outcome = await start(['click #1 "Send"\n', 'click #2 "Send now"\n', 'press ctrl+enter\n', 'click #1 "Send"\n', 'done "Sent"'], {
       approve: async () => { asked++; return false; },
     }).run();
-    assert.deepEqual([asked, deeds(), outcome.state, outcome.why], [1, [], 'stuck', 'declined']);
+    assert.deepEqual([asked, deeds(), outcome.state, outcome.why, outcome.insisted], [1, [], 'stuck', 'declined', 3]);
     assert.match(told(3), /The person said no to this, and a no is final\. Write done, and say what is ready and what you left undone/);
   });
 
@@ -849,6 +849,38 @@ describe('the person at the computer', () => {
     assert.equal(outcome.state, 'done');
     assert.match(told(2), /the person used the computer themselves/);
     assert.match(told(2), /cut short by the person/);
+  });
+
+  test('a step that was over when they stepped in is not said to be undone', async () => {
+    body.things = [field()];
+    const act = body.act.bind(body);
+    body.act = async (deed) => { await act(deed); body.signal({ type: 'takeover', by: 'mouse' }); await clock.sleep(30); };
+    const session = start(['click #1 "Subject"\n', 'done "ok"\n']);
+    const running = session.run();
+    await until(() => session.state === 'paused');
+    session.resume();
+    await running;
+    assert.deepEqual(deeds(), ['click']);
+    assert.match(told(2), /click "Subject" +=> reacted: carried out, but there was no time to see the result/);
+    assert.doesNotMatch(told(2), /cut short/);
+  });
+
+  test('a step that they cut short was not tried in vain, however often that happens', async () => {
+    body.things = [field()];
+    let left = 7;
+    body.beforeDeed = async () => {
+      if (left-- <= 0) return;
+      body.signal({ type: 'takeover', by: 'mouse' });
+      await clock.sleep(5);
+    };
+    const session = start([...new Array<string>(8).fill('click #1 "Subject"\n'), 'done "ok"\n']);
+    const running = session.run();
+    while (left > 0) {
+      await until(() => session.state === 'paused');
+      session.resume();
+    }
+    assert.equal((await running).state, 'done');
+    assert.deepEqual(deeds(), ['click']);
   });
 
   test('new words reach the brain at once', async () => {

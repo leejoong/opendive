@@ -2,6 +2,7 @@
 
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { mkdirSync, rmdirSync } from 'node:fs';
 import path from 'node:path';
 import { after, before, describe, test, type TestContext } from 'node:test';
 import type { Settings } from '../src/app/store.ts';
@@ -17,8 +18,8 @@ const onTheDesk = (app: BoxedApp): Promise<DeskState> => app.page('practice', 'd
 const start = (context: TestContext, settings: Partial<Settings> = {}, ...flags: string[]): BoxedApp =>
   new BoxedApp(context, { language: 'en', ...settings }, '--practice', ...flags);
 /** Not on the practice desk, but on a desktop that only exists in memory. */
-const startForReal = (context: TestContext, brain: Partial<Settings['brain']> = {}): BoxedApp =>
-  new BoxedApp(context, { language: 'en', brain: { service: 'custom', model: 'little-reader', baseUrl: 'http://127.0.0.1:9', sees: false, measure: 'pixels', quirks: {}, ...brain } });
+const startForReal = (context: TestContext, brain: Partial<Settings['brain']> = {}, more: Partial<Settings> = {}): BoxedApp =>
+  new BoxedApp(context, { language: 'en', brain: { service: 'custom', model: 'little-reader', baseUrl: 'http://127.0.0.1:9', sees: false, measure: 'pixels', quirks: {}, ...brain }, ...more });
 
 /** Quits, and makes sure that nothing went wrong on the way there. */
 async function endWell(app: BoxedApp): Promise<void> {
@@ -127,8 +128,83 @@ describe('the whole app', { skip: cannotOpen, concurrency: false }, () => {
       await app.until('bar', 'input');
       await app.endHands();
       assert.equal(await app.ended, 1);
-      assert.deepEqual(app.troubles, ['The part that moves the mouse keeps ending.']);
+      assert.deepEqual(app.troubles, ['The part of OpenDive that moves the mouse keeps ending. Without it, OpenDive cannot do anything here.']);
     });
+
+    test('says that it listens once it does, and does what it heard', async (context) => {
+      const service = new FakeService();
+      await service.start();
+      context.after(() => service.stop());
+      service.rule = ({ path: address }) => (address.endsWith('/transcriptions') ? complaint(200, { text: 'Write to Kim' }) : { parts: [HOLD] });
+      const app = startForReal(context, { baseUrl: service.url }, { ears: { service: 'custom-ears', baseUrl: service.url } });
+      await app.untilTrue(async () => await app.hands() === 1);
+      // Such as a microphone without a wire, which goes to sleep.
+      await app.page('bar', `(() => {
+        const { mediaDevices } = navigator;
+        const open = mediaDevices.getUserMedia.bind(mediaDevices);
+        mediaDevices.getUserMedia = async (wish) => { await new Promise((ready) => { window.wakeUp = ready; }); window.stream = await open(wish); return window.stream; };
+      })()`);
+      await app.talk(true);
+      await app.until('bar', '#bar:not(.microphone) .text', /^Opening the microphone$/);
+      await app.page('bar', 'window.wakeUp()');
+      await app.until('bar', '#bar.microphone .text', /^Listening$/);
+      // The made-up microphone beeps twice a second.
+      await app.page('bar', 'new Promise((later) => { setTimeout(later, 1500); })');
+      await app.page('bar', 'window.stream.getTracks()[0].stop()');
+      await app.until('bar', '#bar:not(.microphone) .text', /^The microphone is off/);
+      await app.talk(false);
+      await app.until('bar', '.text', /^Write to Kim$/);
+      assert.match(service.asked.at(-1)!.body.toString(), /Write to Kim/);
+      await endWell(app);
+    });
+
+    test('the keyboard goes back to the program where the person is now', async (context) => {
+      const app = startForReal(context);
+      await app.untilTrue(async () => await app.hands() === 1);
+      await app.menu('ask');
+      await app.until('bar', 'input');
+      await app.goTo(2);
+      await app.write('bar', 'scroll down');
+      await app.until('bar', 'details');
+      const [bar, ...then] = await app.brought();
+      assert.ok(bar !== undefined && bar > 2);
+      assert.deepEqual(then, [2]);
+      await endWell(app);
+    });
+
+    test('what cannot be written to the disk counts all the same, and leaves the text in the bar alone', async (context) => {
+      const app = startForReal(context);
+      await app.untilTrue(async () => await app.hands() === 1);
+      await app.menu('settings');
+      await app.until('settings', '#hide');
+      await app.menu('ask');
+      await app.until('bar', 'input');
+      await app.type('bar', 'Write to K');
+      mkdirSync(path.join(app.folder, 'settings.json.new'));
+      await pick(app, '#hide', 'editor.exe');
+      await app.until('settings', '[id="show-editor.exe"]');
+      await app.until('bar', '.detail', /could not be saved.+settings\.json/);
+      rmdirSync(path.join(app.folder, 'settings.json.new'));
+      await app.type('bar', 'im');
+      assert.equal(await app.page('bar', 'document.querySelector("input").value'), 'Write to Kim');
+      await endWell(app);
+    });
+  });
+
+  test('a key that still stands in its field is not lost when the settings are closed', async (context) => {
+    const app = start(context, {}, '--settings');
+    await app.until('settings', '#service');
+    await pick(app, '#service', 'openai');
+    await app.until('settings', '#key-openai:enabled');
+    await app.press('settings', '#key-openai');
+    await app.type('settings', 'made-up-key');
+    await app.closeWindow('settings');
+    await app.untilTrue(async () => await app.page('settings', '1').catch(() => null) !== 1, 'the settings are still open');
+    await app.menu('settings');
+    await app.until('settings', '#service');
+    await pick(app, '#service', 'openai');
+    await app.until('settings', '#forget-openai');
+    await endWell(app);
   });
 
   describe('with a server of its own', () => {
@@ -142,7 +218,7 @@ describe('the whole app', { skip: cannotOpen, concurrency: false }, () => {
       await app.until('settings', '#service');
       await pick(app, '#service', 'custom');
       await pick(app, '#address', service.url);
-      await app.until('settings', '#who-sees', /stay on this computer/);
+      await app.until('settings', '#who-sees', /go to 127\.0\.0\.1/);
       await pick(app, '#model', 'little-reader', 'input');
       await app.click('settings', 'button.strong');
       await app.until('settings', '.line.under li:nth-child(4)');
@@ -177,7 +253,7 @@ describe('the whole app', { skip: cannotOpen, concurrency: false }, () => {
       await app.press('settings', '#address');
       await app.type('settings', service.url);
       await app.press('settings', '#model');
-      await app.until('settings', '#who-sees', /stay on this computer/);
+      await app.until('settings', '#who-sees', /go to 127\.0\.0\.1/);
       await app.type('settings', 'little-');
       await app.page('settings', 'document.querySelector("#model").dataset.isOld = "yes"');
       await app.click('settings', '#speak');

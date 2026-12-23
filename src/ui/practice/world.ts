@@ -63,6 +63,8 @@ export interface World {
   cart: CartLine[];
   orders: Array<{ lines: CartLine[]; total: number }>;
   settings: Settings;
+  /** What the calculator has worked out. It stays when the calculator is cleared or closed. */
+  results: number[];
 }
 
 /** The true state, as desk.state() gives it: the world and what is open but not kept yet. */
@@ -282,6 +284,7 @@ export function newWorld(language: Language): World {
     sent: [],
     cart: [],
     orders: [],
+    results: [],
     settings: { wifi: true, network: 'Home', bluetooth: false, quiet: false, volume: 60, timeZone: NOW[language].home },
   };
 }

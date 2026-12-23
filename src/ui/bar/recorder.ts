@@ -1,4 +1,4 @@
-/** The microphone. It is open between start() and stop() and at no other time. */
+/** The microphone. It is only open between start() and stop(). */
 
 import { toWav } from '../../ears/wav.ts';
 
@@ -8,6 +8,13 @@ declare const MediaStreamTrackProcessor: new (init: { track: MediaStreamTrack })
 const LONGEST_SECONDS = 120;
 
 export class Recorder {
+  /**
+   * Whether what is said now gets into the recording. A microphone without a
+   * wire takes a second or two until it does, and one that was unplugged does
+   * not any more.
+   */
+  hears: 'not yet' | 'now' | 'no more' = 'not yet';
+  /** Called with every piece of sound, and when there are no more of them. */
   private readonly onLoudness: (loudness: number) => void;
   private track: MediaStreamTrack | null = null;
   private wanted = false;
@@ -24,6 +31,7 @@ export class Recorder {
   async start(): Promise<void> {
     if (this.wanted) return;
     this.wanted = true;
+    this.hears = 'not yet';
     this.parts = [];
     const mine = ++this.turn;
     try {
@@ -44,13 +52,18 @@ export class Recorder {
     let seconds = 0;
     for (;;) {
       const { done, value } = await reader.read();
-      if (done) return;
+      if (done) {
+        if (this.track === track) this.hears = 'no more';
+        this.onLoudness(0);
+        return;
+      }
       const samples = new Float32Array(value.numberOfFrames);
       value.copyTo(samples, { planeIndex: 0, format: 'f32-planar' });
       this.rate = value.sampleRate;
       seconds += value.numberOfFrames / value.sampleRate;
       value.close();
       this.parts.push(samples);
+      if (this.track === track) this.hears = 'now';
       let sum = 0;
       for (const sample of samples) sum += sample * sample;
       this.onLoudness(Math.min(1, Math.sqrt(sum / samples.length) * 8));
@@ -65,8 +78,8 @@ export class Recorder {
     if (!this.track) return null;
     this.track.stop();
     this.track = null;
+    this.hears = 'not yet';
     await this.finished;
-    this.onLoudness(0);
     const samples = new Float32Array(this.parts.reduce((sum, part) => sum + part.length, 0));
     let at = 0;
     for (const part of this.parts) { samples.set(part, at); at += part.length; }

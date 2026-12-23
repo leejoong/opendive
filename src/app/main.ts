@@ -16,7 +16,7 @@ import { practiceDesk, windowsDesk, type Desk } from './desks.ts';
 import { keyFor } from './keys.ts';
 import { Overlay } from './overlay.ts';
 import { SettingsWindow } from './settings.ts';
-import { Store, type Settings } from './store.ts';
+import { Store, type ChosenBrain, type Settings } from './store.ts';
 
 /** On other systems there is only the practice desk so far. */
 const HAS_HANDS = process.platform === 'win32';
@@ -48,21 +48,27 @@ async function start(): Promise<void> {
   let desk: Desk;
   let conversation: Conversation;
   let satDownAt = 0;
-  /** The window that had the keyboard before the bar took it. */
-  let before = 0;
   let quitting = false;
+  /** What was in use when somebody asked for a demo without a model. A model they have picked since then is meant to be seen. */
+  let demoInsteadOf: ChosenBrain | null = null;
 
   const brain = (): Brain | null => {
     const chosen = store.settings.brain;
     // A newer or an older OpenDive may have known other services.
     const service = SERVICES.find(({ id }) => id === chosen?.service);
-    if (!chosen || !service) return desk.real ? null : makeScriptedBrain(language);
+    if (!desk.real && (!service || chosen === demoInsteadOf)) return makeScriptedBrain(language);
+    if (!chosen || !service) return null;
     return makeBrain({ ...chosen, key: keyFor(store, service, chosen.baseUrl) }, {
       learned(quirks, isGuess) {
         const now = store.settings.brain;
         // The person may have chosen another model while this one was at work.
         const isSame = now?.service === chosen.service && now.model === chosen.model && now.baseUrl === chosen.baseUrl;
-        if (isSame && !isGuess) store.change({ brain: { ...now, quirks } });
+        if (!isSame || isGuess) return;
+        try {
+          store.change({ brain: { ...now, quirks } });
+        } catch {
+          // What could not be written down is simply learned again the next time.
+        }
       },
     });
   };
@@ -73,26 +79,34 @@ async function start(): Promise<void> {
     return chosen && service && desk.real ? makeEars({ ...chosen, key: keyFor(store, service, chosen.baseUrl) }) : null;
   };
 
-  const settings = new SettingsWindow(store, { language, openApps: () => desk.openApps(), apply: () => apply(), practise: () => void practise(), trouble: (error) => trouble(error) });
+  const settings = new SettingsWindow(store, {
+    language, openApps: () => desk.openApps(), apply: () => apply(),
+    practise: () => void practise(store.settings.brain),
+    unsaved: (error) => conversation.tell(t.bar.unsaved(error), { isLasting: true }),
+    trouble: (error) => trouble(error),
+  });
 
   const stage: Stage = {
     show: (view, microphone) => bar.show(view, microphone),
     async keyboard(on) {
-      if (on) before = await desk.front();
+      // Asked only now: with the text field open, the person may have gone to another program.
+      const next = on ? bar.handle : await desk.front().catch(() => 0);
       await bar.setKeyboard(on);
-      await desk.bringForward(on ? bar.handle : before);
+      await desk.bringForward(next);
     },
     record: () => bar.send({ do: 'record' }),
     stopRecording: (isWanted) => bar.send({ do: 'stop-recording', isWanted }),
     speak: (text) => bar.send({ do: 'speak', text, language }),
     hush: () => bar.send({ do: 'hush' }),
     draw: (message) => overlay.send(message),
-    wake: () => desk.wake(),
+    wake() {
+      desk.wake();
+      // What stands in a field of the settings is to count for what is said now.
+      settings.letGo();
+    },
     openSettings: () => void settings.open(),
     putAway: () => settings.close(),
   };
-  // Somebody who goes elsewhere with the text field open wants to get back there, and not to where they began.
-  bar.onLeft(async () => { before = await desk.front(); });
 
   const apply = async (): Promise<boolean> => {
     if (store.settings.language !== language) {
@@ -118,7 +132,7 @@ async function start(): Promise<void> {
       if (desk !== next || quitting) return;
       if (!HAS_HANDS) app.quit();
       // Hands that end as soon as they are there will not do better the next time.
-      else if (next.real && performance.now() - satDownAt < 10_000) giveUp(new Error('The part that moves the mouse keeps ending.'));
+      else if (next.real && performance.now() - satDownAt < 10_000) giveUp(new Error(t.bar.handsLost));
       // Whoever has closed the practice desk knows what has ended.
       else void move(newHands, next.real ? t.bar.handsEnded : '');
     });
@@ -150,7 +164,8 @@ async function start(): Promise<void> {
   };
   /** Whoever clicks while one desk takes the place of another means the new one. */
   const ask = (): void => void moved.then(() => conversation.askForKeyboard());
-  const practise = async (): Promise<void> => {
+  const practise = async (insteadOf: ChosenBrain | null = null): Promise<void> => {
+    demoInsteadOf = insteadOf;
     if (desk.real) await move(() => practiceDesk(language));
     else await desk.bringForward(0);
     ask();
@@ -182,7 +197,7 @@ async function start(): Promise<void> {
     if (quitting) return;
     quitting = true;
     // Keys that are held down have to be let go first, or they would stay down for good. But whatever hangs, "Quit" quits.
-    const tidyUp = conversation.leave().then(() => desk.close());
+    const tidyUp = Promise.all([settings.close(), conversation.leave().then(() => desk.close())]);
     void Promise.race([tidyUp, sleep(LONGEST_TIDYING_MS)]).catch(console.error).finally(() => app.exit());
   });
 

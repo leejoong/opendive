@@ -1,4 +1,4 @@
-/** Files: folders on the left, their files on the right. A file is moved by dragging it onto a folder. */
+/** Files: folders on the left, their files on the right. A file is moved by dragging it onto a folder, or with ctrl+x and ctrl+v. */
 
 import { List, ask, make, showMenu } from './parts.ts';
 import type { App } from './windows.ts';
@@ -14,6 +14,8 @@ export const files: App = {
     const { words } = desk;
     let folder: Folder = 'documents';
     let chosen: DeskFile | null = null;
+    /** Taken with ctrl+x, and paler until ctrl+v puts it down in another folder. */
+    let taken: DeskFile | null = null;
 
     const folders = new List<Folder>({
       name: words.folders,
@@ -27,7 +29,7 @@ export const files: App = {
       name: words.fileList,
       id: (file) => file.id,
       label: (file) => file.name,
-      row: (file) => [make('span', {}, file.name), make('small', {}, words.kind[file.kind]), make('small', {}, file.changed)],
+      row: (file) => [make('span', file === taken ? { class: 'taken' } : {}, file.name), make('small', {}, words.kind[file.kind]), make('small', {}, file.changed)],
       choose: (file) => { chosen = file; window.tell(''); },
       open: (file) => open(file),
     });
@@ -82,6 +84,14 @@ export const files: App = {
     window.shortcuts = {
       f2: () => { if (chosen && folder !== 'trash') rename(chosen); },
       delete: () => { if (chosen) move(chosen, 'trash'); },
+      'ctrl+x': () => { if (chosen) { taken = chosen; window.draw(); } },
+      'ctrl+v': () => {
+        if (!taken || folder === 'trash') return;
+        const file = taken;
+        taken = null;
+        move(file, folder);
+        window.draw();
+      },
     };
     const empty = make('p', { class: 'hint' }, words.emptyFolder);
     window.draw = () => {

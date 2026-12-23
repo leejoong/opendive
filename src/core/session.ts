@@ -12,7 +12,7 @@ import { aim, hitInside, type Aim } from './aim.ts';
 import { aboutOf, judge, keepsTabs, needsSurroundings } from './approvals.ts';
 import { realClock, type Clock } from './clock.ts';
 import { isQuiet } from './keys.ts';
-import { buildCheck, buildTurn, missingIn, quote, stepLine, type Entry, type TurnInput } from './prompt.ts';
+import { buildCheck, buildTurn, CUT_SHORT, missingIn, quote, stepLine, type Entry, type TurnInput } from './prompt.ts';
 import { calm, compare, isExactly, nameOf, plain, prove, sameName } from './proof.ts';
 import { roundBefore, type Done, type Round } from './rounds.ts';
 import { ScriptReader, type Line } from './script.ts';
@@ -137,6 +137,8 @@ const DEEDS_PER_ANSWER = 40;
 const LONGEST_WAIT_MS = 30_000;
 /** After this long, the person hears that the next step waits for their hands. */
 const HANDS_MS = 1500;
+/** So long hands that were called off have to say whether they were done. */
+const LAST_WORD_MS = 500;
 /** While the brain thinks, the screen is watched for what moves by itself. */
 const WATCH_EVERY_MS = 250;
 /** So often a brain may be sent back because what it reports cannot be seen. */
@@ -866,17 +868,23 @@ export class Session {
     const record = this.begin(step, step.do === 'click' || step.do === 'move' ? element?.name : '');
     const at = 'at' in deed ? deed.at : 'from' in deed ? deed.from : null;
     if (at) this.emit({ type: 'aim', at });
+    const unseen = (): Proof => ({ level: 'reacted', detail: 'carried out, but there was no time to see the result', code: 'paused' });
+    const acting = isForSlider(step, before.scene) ? slide(step.text, { body: this.body, clock: this.clock, signal }) : this.body.act(deed);
+    this.acting = acting.then(() => {}, () => {});
     /** What a slider said about itself. */
     let told: Proof | void;
     try {
-      const acting = isForSlider(step, before.scene) ? slide(step.text, { body: this.body, clock: this.clock, signal }) : this.body.act(deed);
-      this.acting = acting.then(() => {}, () => {});
       told = await abortable<Proof | void>(acting, signal);
     } catch (error) {
-      const code = error instanceof BodyError ? error.code : undefined;
       // The flag of the guard can reach the hands before its message reaches us.
-      if (code === 'paused') this.pause('takeover');
-      const detail = signal.aborted ? 'cut short by the person' : error instanceof Error ? error.message : String(error);
+      if (error instanceof BodyError && error.code === 'paused') this.pause('takeover');
+      // The hands stop at once, but they may have been done already. Nobody should think then that it is still to be done.
+      if (signal.aborted && await Promise.race([acting.then(() => true, () => false), this.clock.sleep(LAST_WORD_MS).then(() => false)])) {
+        this.conclude(record, unseen(), deed);
+        throw error;
+      }
+      const code = signal.aborted ? 'paused' : error instanceof BodyError ? error.code : undefined;
+      const detail = signal.aborted ? CUT_SHORT : error instanceof Error ? error.message : String(error);
       const { proof } = this.conclude(record, { level: 'failed', detail, ...(code ? { code } : {}) }, deed);
       if (signal.aborted || code === 'no-guard') throw error;
       return proof;
@@ -886,7 +894,7 @@ export class Session {
     if (isSolid(touched)) this.ours.push(touched.box);
 
     const proof = await abortable(this.effect(step, deed, element, { before, told: told ?? null }, signal), signal)
-      .catch((error: unknown) => { this.conclude(record, { level: 'reacted', detail: 'carried out, but there was no time to see the result' }, deed); throw error; });
+      .catch((error: unknown) => { this.conclude(record, unseen(), deed); throw error; });
     return this.conclude(record, proof, deed).proof;
   }
 
@@ -958,8 +966,8 @@ export class Session {
       this.tries.delete(line);
       for (const other of this.passing) this.tries.delete(other);
       this.passing.clear();
-    } else if (proof.level === 'failed' || !(step.do === 'press' && isQuiet(step.keys))) {
-      // The end of a list is no trouble when the next list goes on. A dead button stays dead.
+    } else if (proof.code !== 'paused' && (proof.level === 'failed' || !(step.do === 'press' && isQuiet(step.keys)))) {
+      // The end of a list is no trouble when the next list goes on. A dead button stays dead. What was cut short was not tried.
       tries = this.inVain(line, step.do === 'scroll' || step.do === 'press');
     }
     this.entries.push({ kind: 'step', step, proof, tries, where: deed?.do === 'click' ? cellOf(deed.at) : null });
@@ -1016,7 +1024,7 @@ export class Session {
 
   private end(state: Outcome['state'], text: string, why: EndReason | null = null): Outcome {
     return {
-      state, text, why, steps: this.steps, milliseconds: Math.round(this.clock.now() - this.startedAt),
+      state, text, why, steps: this.steps, insisted: this.insists, milliseconds: Math.round(this.clock.now() - this.startedAt),
       firstDeedMs: this.firstDeedMs, turns: this.turns, usage: this.usage, dollars: this.dollars,
     };
   }

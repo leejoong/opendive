@@ -1,7 +1,7 @@
 /** The app's side of the settings: which key goes where, and what gets into use. */
 
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, afterEach, before, beforeEach, describe, test } from 'node:test';
@@ -24,6 +24,9 @@ let store: Store;
 let window: InstanceType<typeof SettingsWindow>;
 let page: FakePage;
 let troubles: unknown[];
+let unsaved: unknown[];
+/** What the desk was told to hide, each time that something was changed. */
+let hidden: string[][];
 
 before(() => Promise.all([service.start(), other.start()]));
 after(() => { service.stop(); other.stop(); });
@@ -32,8 +35,10 @@ beforeEach(async () => {
   for (const one of [service, other]) Object.assign(one, { asked: [], replies: [], rule: null });
   canLock = true;
   troubles = [];
+  unsaved = [];
+  hidden = [];
   store = new Store(folder, { isEncryptionAvailable: () => canLock, encryptString: (text) => Buffer.from(text), decryptString: String }, defaults);
-  window = new SettingsWindow(store, { language: 'en', openApps: async () => ['editor.exe'], apply: async () => true, practise: () => {}, trouble: (error) => troubles.push(error) });
+  window = new SettingsWindow(store, { language: 'en', openApps: async () => ['editor.exe'], apply: async (settings) => { hidden.push(settings.hidden); return true; }, practise: () => {}, unsaved: (error) => unsaved.push(error), trouble: (error) => troubles.push(error) });
   await window.open();
   page = pages.at(-1)!;
 });
@@ -158,10 +163,44 @@ describe('a model', () => {
   });
 });
 
+describe('what stands in a field', () => {
+  test('counts when the window is closed, and before the work begins', async () => {
+    page.onSent = (message: ToSettings) => {
+      if (message.do !== 'let-go') return;
+      page.say({ do: 'key', service: 'openai', baseUrl: '', key: 'made-up' });
+      if (message.andClose) page.say({ do: 'close' });
+    };
+    window.letGo();
+    await settle();
+    assert.deepEqual([store.kept, page.window.isDestroyed()], [['openai'], false]);
+    store.setKey('openai', '');
+    await window.close();
+    assert.deepEqual([store.kept, page.window.isDestroyed()], [['openai'], true]);
+    await window.close();
+  });
+
+  test('is lost with a page that hangs, but the window is out of sight at once and can be opened again', async () => {
+    page.window.close();
+    assert.deepEqual([page.window.log.at(-1), page.window.isDestroyed()], ['hide', false]);
+    await window.open();
+    assert.deepEqual([page.window.isDestroyed(), pages.at(-1) === page, pages.at(-1)!.window.log[0]], [true, false, 'show']);
+  });
+});
+
+test('what cannot be written to the disk counts all the same, and the person hears of it', async () => {
+  const obstacle = path.join(folder, 'settings.json.new');
+  mkdirSync(obstacle);
+  const { view } = await ask({ do: 'change', settings: { hidden: ['editor.exe'] } }, 'show');
+  rmdirSync(obstacle);
+  await settle();
+  assert.deepEqual([view.settings.hidden, hidden], [['editor.exe'], [['editor.exe']]]);
+  assert.match(String(unsaved), /settings\.json/);
+});
+
 test('pictures of the screen are to be without the settings, but the practice desk shows everything', async () => {
   window.unseen = true;
   assert.equal(page.window.log.at(-1), 'left out of pictures');
-  page.window.close();
+  await window.close();
   await window.open();
   assert.deepEqual(pages.at(-1)!.window.log, ['show', 'left out of pictures']);
   window.unseen = false;

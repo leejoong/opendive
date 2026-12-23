@@ -17,7 +17,7 @@ import type {
   ApprovalRequest, Body, Brain, Ears, Language, Outcome, SessionEvent, StepRecord,
 } from '../core/types.ts';
 import { fixedBrain } from './fixed.ts';
-import type { BarView, FromBar, StepView, ToOverlay } from './views.ts';
+import { TWICE_MS, type BarView, type FromBar, type StepView, type ToOverlay } from './views.ts';
 
 /** A press shorter than this asks for the keyboard and not for the microphone. */
 const TAP_MS = 300;
@@ -44,7 +44,7 @@ export interface Stage {
   wake(): void;
   openSettings(): void;
   /** Closes the settings, which would only lie over what is to be done. */
-  putAway(): void;
+  putAway(): Promise<void>;
 }
 
 /** The functions are asked anew each time, so a change in the settings counts at once. */
@@ -87,6 +87,10 @@ export class Conversation {
   private hearing: AbortController | null = null;
 
   private session: Session | null = null;
+  /** The work is a short command, and nobody is behind it who could listen. */
+  private isShort = false;
+  /** What was said meanwhile. It is done after that. */
+  private next = '';
   private working: Promise<void> = Promise.resolve();
   private request = '';
   private said = '';
@@ -120,6 +124,12 @@ export class Conversation {
     this.stage = options.stage;
     this.clock = options.clock ?? realClock;
     this.texts = texts(options.language);
+    // Esc twice also calls off what is still being said or written down. Nobody is at work then who would hear of it.
+    options.body.onSignal(({ type }) => {
+      if (type !== 'stop') return;
+      this.next = '';
+      if (this.input === 'recording' || this.input === 'hearing') void this.close();
+    });
   }
 
   // ───────────────────────────── what the bar shows ─────────────────────────────
@@ -133,24 +143,26 @@ export class Conversation {
         examples: this.session ? [] : this.options.examples(),
       };
     }
+    // A question stays where it is while it is answered aloud.
+    const note = this.input === 'hearing' ? t.bar.understanding : this.notice;
     if (this.asking?.kind === 'approval') {
       const { request } = this.asking;
       const buttons = t.approval(request.reason);
       return {
-        show: 'approval', text: buttons.question, about: request.about, where: request.title || request.app,
+        show: 'approval', text: buttons.question, about: request.about, where: request.title || request.app, note,
         piece: request.picture && request.spot ? { picture: request.picture, spot: request.spot } : null,
         buttons: [{ text: buttons.no, sends: { do: 'no' } }, { text: buttons.yes, sends: { do: 'yes' }, strong: true }],
       };
     }
     if (this.asking?.kind === 'question') {
-      if (!this.asking.isSecret) return { show: 'question', text: this.asking.question, hint: t.bar.answer };
+      if (!this.asking.isSecret) return { show: 'question', text: this.asking.question, hint: t.bar.answer, note };
       return {
-        show: 'message', text: this.asking.question, detail: t.bar.typeThere, steps: [],
+        show: 'message', text: this.asking.question, detail: note || t.bar.typeThere, steps: [],
         buttons: [{ text: t.bar.stop, sends: { do: 'stop' } }, { text: t.bar.goOn, sends: { do: 'go-on' }, strong: true }],
       };
     }
-    if (this.input === 'recording') return { show: 'listening', text: t.bar.listening };
-    if (this.input === 'hearing') return { show: 'listening', text: t.bar.understanding };
+    if (this.input === 'recording') return { show: 'listening', text: t.bar.listening, before: t.bar.opening, after: t.bar.closed };
+    if (this.input === 'hearing') return { show: 'listening', text: t.bar.understanding, before: '', after: '' };
     if (this.session?.state === 'paused' && !this.resuming) {
       return {
         show: 'message', text: this.notice || (this.tookOver ? t.bar.tookOver : t.bar.paused), detail: t.bar.steps(this.steps.length), steps: this.steps,
@@ -197,9 +209,10 @@ export class Conversation {
     this.wake();
     this.hearing?.abort();
     this.keepOpen();
+    this.ending = null;
     this.notice = '';
-    this.session?.pause('talking');
     this.turnTo(this.options.ears() ? 'recording' : 'none');
+    this.session?.pause('talking');
     if (this.input === 'recording') this.stage.record();
     this.render();
   }
@@ -237,13 +250,16 @@ export class Conversation {
   }
 
   private openField(): void {
+    // Whoever types would rather not wait for what they have said.
+    this.hearing?.abort();
     this.wake();
     this.keepOpen();
-    this.session?.pause('typing');
+    this.ending = null;
     this.turnTo(this.asking ? 'none' : 'typing');
     this.answersByKeyboard = this.asking !== null;
     // The field may be open already, but the person has been in another program since.
     this.hasKeyboard = false;
+    this.session?.pause('typing');
     this.render();
   }
 
@@ -254,13 +270,14 @@ export class Conversation {
       case 'words': return this.words(message.words);
       case 'sound': return this.sound(message.wav, message.problem);
       case 'yes':
-      case 'no': return this.asking?.kind === 'approval' ? this.answer(this.asking, message.do === 'yes') : undefined;
+      case 'no': return this.asking?.kind === 'approval' ? this.answer(this.asking, message.do === 'yes', TWICE_MS) : undefined;
       case 'go-on':
         if (this.asking?.kind === 'question') return this.answer(this.asking, 'go on');
         this.notice = '';
+        await this.stage.putAway();
         this.session?.resume();
         return;
-      case 'stop': this.session?.stop(); return;
+      case 'stop': return this.stop();
       case 'close': return this.close();
       case 'hover': if (message.on) this.keepOpen(); else if (this.ending) this.closeAfter(SHORT_STAYS_MS); return;
       case 'settings': this.dismiss(); this.stage.openSettings(); return;
@@ -270,7 +287,11 @@ export class Conversation {
 
   private async sound(wav: Uint8Array | null, problem?: string): Promise<void> {
     if (problem !== undefined) {
-      if (this.input === 'recording' || this.input === 'hearing') this.turnTo('none');
+      // Whoever is typing by now needs no microphone.
+      if (this.input !== 'recording' && this.input !== 'hearing') return;
+      this.turnTo('none');
+      // Letting go of the shortcut would open the text field over the message.
+      this.pressedAt = null;
       this.tell(this.texts.bar.noMicrophone(problem));
       return;
     }
@@ -314,7 +335,7 @@ export class Conversation {
       asking: asking?.kind === 'approval' ? asking.request.reason : null, paused: session?.state === 'paused', apps: this.options.apps(),
     });
     if (meant?.kind === 'stop' || (meant?.kind === 'wait' && !session)) {
-      session?.stop();
+      this.stop();
       if (!session) this.dismiss();
       return;
     }
@@ -333,34 +354,50 @@ export class Conversation {
     }
     if (asking?.kind === 'approval') {
       // Anything but a plain yes is a no, and may say what to do instead.
-      if (meant?.kind !== 'yes' && meant?.kind !== 'no') session?.tell(words);
+      if (meant?.kind !== 'yes' && meant?.kind !== 'no') this.passOn(words);
       return this.answer(asking, meant?.kind === 'yes');
     }
     if (session) {
       const reply = (meant ?? instant(words, { asking: 'brain', paused: true, apps: [] }))?.kind;
       if (reply === 'no') {
         // A no to "Should I go on?" ends the work. Said to work that was going on, it makes it rest, and then comes that question.
-        if (this.wasAsked) return session.stop();
+        if (this.wasAsked) return this.stop();
         this.tookOver = false;
         return this.render();
       }
+      const goesOn = reply === 'continue' || (reply === 'yes' && this.wasAsked);
       this.resuming = true;
+      if (!goesOn && this.isShort) this.said = words;
       this.render();
-      await this.handover;
+      await Promise.all([this.handover, this.stage.putAway()]);
       this.resuming = false;
-      if (reply !== 'continue' && !(reply === 'yes' && this.wasAsked)) session.tell(words);
+      if (!goesOn) this.passOn(words);
+      // Whoever took the mouse and then says something else does not want the rest of a short command.
+      if (!goesOn && this.isShort && this.tookOver) return session.stop();
       // Whoever has begun to speak again goes on when that is said.
       if (this.input === 'none') session.resume();
       return;
     }
-    this.working = this.begin(words, meant?.kind === 'steps' ? fixedBrain(meant.steps) : this.options.brain());
-    await this.working;
+    await this.undertake(words);
+  }
+
+  /** Hands words on to the work. Behind a short command there is nobody who could listen, so they are done after it. */
+  private passOn(words: string): void {
+    if (this.isShort) this.next = this.next === '' ? words : `${this.next}\n${words}`;
+    else this.session?.tell(words);
+  }
+
+  /** Ends the work, and with it what was to come after it. */
+  private stop(): void {
+    this.next = '';
+    this.session?.stop();
   }
 
   /** The program in front has the keyboard back before the work goes on. */
-  private async answer<T extends Asking>(asking: T, answer: Parameters<T['answer']>[0]): Promise<void> {
+  private async answer<T extends Asking>(asking: T, answer: Parameters<T['answer']>[0], restMs = 0): Promise<void> {
     if (this.asking !== asking) return;
     this.asking = null;
+    this.notice = '';
     this.answersByKeyboard = false;
     // Words that are still being written down were meant for this question, not for the next one.
     this.hearing?.abort();
@@ -368,7 +405,7 @@ export class Conversation {
     this.turnTo('none');
     this.stage.hush();
     this.render();
-    await this.handover;
+    await Promise.all([this.handover, this.stage.putAway(), restMs > 0 && this.clock.sleep(restMs)]);
     (asking.answer as (answer: unknown) => void)(answer);
   }
 
@@ -382,7 +419,7 @@ export class Conversation {
     } else if (this.asking) {
       await this.answer(this.asking, (this.asking.kind === 'approval' ? false : null) as never);
     } else if (this.session) {
-      this.session.stop();
+      this.stop();
     } else {
       this.dismiss();
     }
@@ -390,13 +427,21 @@ export class Conversation {
 
   // ───────────────────────────── the work ─────────────────────────────
 
-  private async begin(request: string, brain: Brain | null): Promise<void> {
+  private async undertake(request: string): Promise<void> {
+    const meant = instant(request, { asking: null, paused: false, apps: this.options.apps() });
+    const isShort = meant?.kind === 'steps';
+    this.working = this.begin(request, isShort ? fixedBrain(meant.steps) : this.options.brain(), isShort);
+    await this.working;
+  }
+
+  private async begin(request: string, brain: Brain | null, isShort: boolean): Promise<void> {
     if (!brain) {
       this.tell(this.texts.bar.noModel, { inSettings: true });
       return;
     }
-    this.stage.putAway();
+    const cleared = this.stage.putAway();
     this.ending = null;
+    this.isShort = isShort;
     this.request = request;
     this.said = this.waiting = '';
     this.steps = [];
@@ -410,11 +455,15 @@ export class Conversation {
       ...(clock ? { clock } : {}),
     });
     this.render();
-    await this.handover;
+    await Promise.all([this.handover, cleared]);
     const outcome = await this.session.run();
     this.session = null;
     this.asking = null;
-    this.last = { request, result: outcome.text || outcome.state, at: this.clock.now() };
+    const { next } = this;
+    this.next = '';
+    // "Now send it" does not mean the scrolling in between.
+    if (!isShort || next !== '') this.last = { request, result: outcome.text || this.setback(outcome.steps.at(-1)) || outcome.state, at: this.clock.now() };
+    if (next !== '') return this.undertake(next);
     this.end(outcome);
   }
 
@@ -448,7 +497,16 @@ export class Conversation {
       case 'say': this.said = event.text; break;
       case 'aim': this.stage.draw({ do: 'aim', ...event.at }); return;
       case 'point': this.stage.draw({ do: 'point', ...event.at, text: event.text }); return;
-      case 'retry': this.waiting = this.texts.retry(event.code, event.seconds); break;
+      case 'retry': {
+        const waiting = this.texts.retry(event.code, event.seconds);
+        this.waiting = waiting;
+        void this.clock.sleep(event.seconds * 1000).then(() => {
+          if (this.waiting !== waiting) return;
+          this.waiting = '';
+          this.render();
+        });
+        break;
+      }
       case 'hands': this.waiting = this.texts.bar.handsOff; break;
       case 'usage': return;
     }
@@ -518,7 +576,7 @@ export class Conversation {
     this.stage.hush();
     this.hearing?.abort();
     this.turnTo('none');
-    this.session?.stop();
+    this.stop();
     await this.working;
     this.dismiss();
     await this.handover;

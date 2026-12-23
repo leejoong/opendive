@@ -4,7 +4,7 @@ import { once } from 'node:events';
 import { nativeTheme, screen, session, type Rectangle } from 'electron';
 import type { Language } from '../core/types.ts';
 import { openPage, type Page } from './page.ts';
-import type { BarView, FromBar, ToBar } from './views.ts';
+import { TWICE_MS, type BarView, type FromBar, type ToBar } from './views.ts';
 
 const WIDTH = 520;
 const TOP = 12;
@@ -17,6 +17,9 @@ export class Bar {
   private showing = false;
   private keyboard = false;
   private shown: Extract<ToBar, { do: 'show' }> | null = null;
+  /** Clicks go through it to what lies under it, or soon will. */
+  private isThrough = false;
+  private opening: ReturnType<typeof setTimeout> | undefined;
   /** Whether pictures of the screen are to be without it. On the practice desk nobody takes any, and a person may want to film it. */
   unseen = true;
 
@@ -62,8 +65,17 @@ export class Bar {
     this.shown = { do: 'show', view, microphone };
     this.page.send(this.shown);
     if (!this.showing) this.page.window.hide();
-    // While OpenDive works, what lies under the bar can be clicked through it.
-    this.page.window.setIgnoreMouseEvents(view.show === 'working');
+    this.letThrough(view.show === 'working');
+  }
+
+  /** While OpenDive works, what lies under the bar can be clicked through it. But the second click of somebody who always clicks twice was meant for the bar. */
+  private letThrough(on: boolean): void {
+    if (on === this.isThrough) return;
+    this.isThrough = on;
+    clearTimeout(this.opening);
+    const { window } = this.page;
+    if (on) this.opening = setTimeout(() => { if (!window.isDestroyed()) window.setIgnoreMouseEvents(true); }, TWICE_MS);
+    else window.setIgnoreMouseEvents(false);
   }
 
   private fit(height: number): void {
@@ -102,11 +114,5 @@ export class Bar {
     // A window takes no keyboard before it is there, and this one waits for its page to know how high it is.
     if (!window.isVisible()) await once(window, 'show', { signal: AbortSignal.timeout(2000) }).catch(() => {});
     window.focus();
-  }
-
-  /** Another window took the keyboard while the bar had it. */
-  onLeft(listener: () => void): void {
-    // The other one is in front a moment after this one is told.
-    this.page.window.on('blur', () => setTimeout(() => { if (this.keyboard && !this.page.window.isFocused()) listener(); }, 50));
   }
 }
