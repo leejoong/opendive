@@ -99,14 +99,18 @@ export interface Scene {
 
 // ───────────────────────────── acting ─────────────────────────────
 
-/** What the hands can do, with every place already worked out. */
+/**
+ * What the hands can do, with every place already worked out. `window` is the
+ * one that the rules have looked at, and `goal` the one a drag ends in. When
+ * another one is there by now, nothing is done.
+ */
 export type Deed =
   | { do: 'move'; at: Spot }
-  | { do: 'click'; at: Spot; button: Button; count: 1 | 2 | 3; mods: string[] }
-  | { do: 'drag'; from: Spot; to: Spot }
+  | { do: 'click'; at: Spot; button: Button; count: 1 | 2 | 3; mods: string[]; window?: number }
+  | { do: 'drag'; from: Spot; to: Spot; window?: number; goal?: number }
   | { do: 'scroll'; at: Spot | null; direction: Direction; notches: number }
-  | { do: 'type'; text: string }
-  | { do: 'press'; keys: string[] }
+  | { do: 'type'; text: string; window?: number }
+  | { do: 'press'; keys: string[]; window?: number }
   | { do: 'open'; what: string };
 
 export type BodyErrorCode =

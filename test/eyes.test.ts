@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, mock, test } from 'node:test';
 import type { Display } from 'electron';
 import type { EyesCall, EyesReply } from '../src/body/windows/eyes/eyes.ts';
-import { pages, screen, takeItsPlace, type FakePage } from './support/electron.ts';
+import { pages, screen, screens, takeItsPlace, type FakePage } from './support/electron.ts';
 
 takeItsPlace();
 const { Eyes } = await import('../src/body/windows/eyes/eyes.ts');
@@ -21,6 +21,7 @@ let asked: string[];
 let instead: (call: EyesCall) => string | null | undefined;
 
 beforeEach(() => {
+  screens.splice(0, Infinity, { display_id: '1' }, { display_id: '2' });
   eyes = new Eyes();
   page = pages.at(-1)!;
   asked = [];
@@ -98,6 +99,37 @@ describe('the capture of a display', () => {
     }
   });
 
+  test('of a new page is not ended because somebody had begun to wait for the old one', async () => {
+    await eyes.glance(left);
+    mock.timers.enable({ apis: ['setTimeout'] });
+    try {
+      let mute = 2;
+      instead = ({ do: what }) => (what === 'glance' && mute-- > 0 ? null : undefined);
+      const first = eyes.glance(left);
+      await settle();
+      mock.timers.tick(8000);
+      const second = eyes.glance(left);
+      await settle();
+      mock.timers.tick(7000);
+      assert.deepEqual([await first, await second], [PRINT, PRINT]);
+      assert.deepEqual(page.window.log.splice(0), ['ended']);
+      mock.timers.tick(60_000);
+      assert.deepEqual(page.window.log, []);
+    } finally {
+      mock.timers.reset();
+    }
+  });
+
+  test('is not begun when nobody can say which screen it would show', async () => {
+    screens.splice(0, Infinity, { display_id: '' }, { display_id: '' });
+    screen.emit('display-added');
+    await assert.rejects(eyes.glance(left), /which screen belongs to which display/);
+    assert.deepEqual(asked, []);
+    screens.pop();
+    screen.emit('display-removed');
+    assert.deepEqual(await eyes.glance(left), PRINT, 'there is only one it can be');
+  });
+
   test('is not left running when nobody looks any more', async () => {
     await eyes.glance(left);
     await eyes.rest();
@@ -125,6 +157,22 @@ describe('a change of the displays', () => {
     };
     await eyes.watch(left);
     assert.deepEqual(await eyes.glance(left), PRINT);
+  });
+
+  test('and then another one, and one more, are none either, as long as they come to an end', async (t) => {
+    let changes = 6;
+    let now = 0;
+    t.mock.method(performance, 'now', () => now);
+    instead = ({ do: what }) => {
+      if (what !== 'open' || changes-- <= 0) return undefined;
+      now += 1500;
+      screen.emit('display-metrics-changed');
+      return 'the capture was closed before it began';
+    };
+    assert.deepEqual(await eyes.glance(left), PRINT);
+    await eyes.rest();
+    changes = Infinity;
+    await assert.rejects(eyes.glance(left), /closed before it began/);
   });
 
   test('is of no interest to eyes that are closed for good', async () => {

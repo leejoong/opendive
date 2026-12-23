@@ -50,9 +50,21 @@ export const nativeTheme = { shouldUseDarkColors: false };
 /** Addresses that were handed to the person's own browser. */
 export const visited: string[] = [];
 export const shell = { openExternal: async (url: string): Promise<void> => { visited.push(url); } };
-export const screen = new EventEmitter();
+
+interface Rect { x: number; y: number; width: number; height: number }
+/** The displays of the computer, the main one first. One unit is one pixel. */
+export const displays: Array<{ id: number; bounds: Rect; scaleFactor: number }> = [];
+export const screen = Object.assign(new EventEmitter(), {
+  getPrimaryDisplay: () => displays[0]!,
+  getAllDisplays: () => displays,
+  getDisplayMatching: ({ x }: Rect) => displays.find(({ bounds }) => x >= bounds.x && x < bounds.x + bounds.width)!,
+  dipToScreenRect: (_window: null, rect: Rect) => rect,
+  screenToDipRect: (_window: null, rect: Rect) => rect,
+});
 export const session = { fromPartition: () => ({ setPermissionRequestHandler(): void {}, setDisplayMediaRequestHandler(): void {} }) };
-export const desktopCapturer = { getSources: async () => [{ display_id: '1' }, { display_id: '2' }] };
+/** What Electron says of the screens. Their numbers are empty when it does not know which display they belong to. */
+export const screens = [{ display_id: '1' }, { display_id: '2' }];
+export const desktopCapturer = { getSources: async () => [...screens] };
 export const BrowserWindow = null;
 
 /** From here on, whoever imports Electron or opens a page gets this file. */

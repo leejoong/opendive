@@ -84,6 +84,7 @@ const isFiles = programs('files explorer');
 /** What one does there is done to all that is chosen in a list. */
 const hasLists = (app: string): boolean => isFiles(app) || isMail(app);
 const isEditor = programs('winword excel powerpnt onenote hwp hcell hshow soffice.bin');
+const isPlainEditor = programs('notepad notepad++ code cursor windsurf sublime_text devenv idea64 pycharm64 webstorm64 rider64 clion64 studio64 zed emeditor editplus akelpad gvim');
 const isTerminal = programs(`cmd powershell powershell_ise pwsh windowsterminal wt conhost openconsole mintty alacritty wezterm-gui conemu64 hyper tabby warp ghostty rio kitty putty ssh bash wsl ubuntu
   mobaxterm xshell securecrt termius ttermpro finalshell electerm`);
 /** The search of the Start menu. */
@@ -93,11 +94,17 @@ const isStore = programs('winstore.app');
 /** They show one picture after the other, and the Delete key takes the one that is seen. */
 const showsPictures = programs('photos microsoft.photos honeyview bandiview i_view64 i_view32 xnview xnviewmp imageglass');
 
+/** Whether the work is in a table or a text document, in a program or in the browser. */
+const inDocument = ({ app, title }: Scene): boolean => isEditor(app) || (isBrowser(app) && isOnlineEditor(title));
+
 /** The box behind Win+R belongs to the file manager and starts whatever is written in it. */
 const isRunBox = ({ app, title }: Scene): boolean => app === 'explorer.exe' && /^(?:run|실행|ファイル名を指定して実行|运行|ejecutar|exécuter|ausführen)$/i.test(title.trim());
 
 const takesCommands = (scene: Scene): boolean => isTerminal(scene.app) || isRunBox(scene)
   || (scene.focus !== null && isField(scene.focus) && fieldOf(scene.focus.name) === 'command');
+
+/** In a table, a document and a program text, a Tab stays in the text. Elsewhere it goes on to the next field. */
+export const keepsTabs = (scene: Scene): boolean => inDocument(scene) || isPlainEditor(scene.app) || takesCommands(scene);
 
 /** Attachments and downloads open with a single click. */
 const opensFiles = ({ app, title }: Scene): boolean => isChat(app) || isMail(app) || (isBrowser(app) && isDownloads(title));
@@ -179,7 +186,7 @@ function pressed(name: string, role: string, scene: Scene): Verdict | null {
   if (SWITCHES.has(role)) return reason === 'permission' || reason === 'account' ? ask(reason, name) : null;
   // "Run" in a menu bar opens a menu, and "보내기" in the file manager a list of places.
   if ((role === 'menu item' && isMenu(name)) || (reason === 'send' && isFiles(scene.app))) return null;
-  if (reason === 'delete' && (isEditor(scene.app) || (isBrowser(scene.app) && isOnlineEditor(scene.title))) && isPart(name)) return null;
+  if (reason === 'delete' && inDocument(scene) && isPart(name)) return null;
   if (reason) return ask(reason, reason === 'delete' ? withText(name, all(chosen(scene.app, scene), scene)) : name);
   if (closes(name, scene.title) && showsUnsaved(scene.title)) return ask('close-unsaved', name);
   if (isAnswer(name) && isFilled(scene.focus)) return ask('send', name);

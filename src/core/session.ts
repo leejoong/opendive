@@ -9,7 +9,7 @@
  */
 
 import { aim, hitInside, type Aim } from './aim.ts';
-import { aboutOf, judge, needsSurroundings } from './approvals.ts';
+import { aboutOf, judge, keepsTabs, needsSurroundings } from './approvals.ts';
 import { realClock, type Clock } from './clock.ts';
 import { isQuiet } from './keys.ts';
 import { buildCheck, buildTurn, missingIn, quote, stepLine, type Entry, type TurnInput } from './prompt.ts';
@@ -179,7 +179,7 @@ export class Session {
   private insists = 0;
   private doubts = 0;
   /** The window our last step left in front. Typing goes there and nowhere else. */
-  private expected: Pick<Scene, 'app' | 'window'> & Partial<Pick<Scene, 'focus'>> = { app: '' };
+  private expected: Scene = { app: '', title: '', elevated: false, focus: null, elements: [], complete: false };
   /** What moves although nobody does anything, and how that is found out while the brain thinks. */
   private restless: Uint8Array | null = null;
   private unrest: Unrest | null = null;
@@ -567,6 +567,14 @@ export class Session {
         return this.end('stuck', step.text);
 
       default: {
+        // What stands behind a Tab is judged by the field that gets it. With a mark, the person is asked once, about all of it.
+        if (step.do === 'type' && step.text.includes('\t') && !step.careful && !keepsTabs(this.expected)) {
+          for (const part of step.text.split(/(\t)/).filter(Boolean)) {
+            const next = await this.take(part === '\t' ? { do: 'press', keys: ['tab'], careful: false } : { ...step, text: part }, view, answer, signal);
+            if (next !== 'next') return next;
+          }
+          return 'next';
+        }
         const line = stepLine(step);
         const deed: Done = { line, kind: step.do, where: spotOf(step, view.scene), isCounted: step.do === 'press' && step.isCounted === true };
         const round = roundBefore(answer.done, deed);
@@ -647,6 +655,11 @@ export class Session {
         this.unrest = null;
       }
 
+      // The program names its buttons also where another window lies over them, and a click would press what is on top.
+      if (target?.fromList && behind && behind.window !== view.scene.window) {
+        return this.trouble(named, `not carried out, another window lies over it: ${quote(behind.title, 80)} (${behind.app})`);
+      }
+
       const check = target
         ? await abortable(this.stillThere(aims, before, print), signal)
         : this.stillInFront(step, front);
@@ -697,7 +710,7 @@ export class Session {
 
       signal.throwIfAborted();
       this.drops.delete(line);
-      return this.act(named, places.deed, element, { print, scene: front }, signal);
+      return this.act(named, meantFor(places.deed, (behind ?? front).window, (behindEnd ?? front).window), element, { print, scene: front }, signal);
     }
   }
 
@@ -1040,6 +1053,13 @@ function hasBrought(step: DeedStep, element: Element | null, proof: Proof, { app
 }
 
 const namesIn = (scene: Scene): ReadonlySet<string> => new Set(scene.elements.map(({ name }) => plain(name)).filter(Boolean));
+
+/** By the time the hands begin, another window may be there than the one that was judged. */
+function meantFor(deed: Deed, window: number | undefined, goal: number | undefined): Deed {
+  if (window === undefined) return deed;
+  if (deed.do === 'drag') return { ...deed, window, ...(goal !== undefined && { goal }) };
+  return deed.do === 'click' || deed.do === 'type' || deed.do === 'press' ? { ...deed, window } : deed;
+}
 
 function withFound(step: DeedStep, [first, second]: Aim[]): DeedStep {
   if (!first || !('label' in step)) return step;

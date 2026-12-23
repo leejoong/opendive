@@ -41,8 +41,9 @@ export class WindowsBody implements Body {
   private readonly curtain = new Curtain({ windows: () => this.hands.call<SeenWindow[]>('windows'), area: () => this.area });
   private apps: Promise<InstalledApp[]> = installedApps();
   private frames = 0;
-  /** Every look starts it again. */
-  private readonly rest = setTimeout(() => { this.curtain.down(); void this.eyes.rest(); }, EYES_REST_MS);
+  /** Runs while nobody looks. */
+  private rest: NodeJS.Timeout | undefined;
+  private looks = 0;
   /** Goes up whenever the work has to stop. What was begun before must not come to an end afterwards. */
   private stops = 0;
   /** The display we look at: the one with the window in front. */
@@ -109,14 +110,24 @@ export class WindowsBody implements Body {
     return screen.getAllDisplays().find(({ id }) => id === this.display.id) ?? screen.getPrimaryDisplay();
   }
 
-  /** The eyes stay open while somebody looks. They close by themselves a while after the last look. */
-  private stayAwake(): void {
-    this.rest.refresh();
+  /** The eyes stay open while somebody looks. They close by themselves a while after the last look is over. */
+  private async awake<T>(seeing: () => Promise<T>): Promise<T> {
+    this.looks++;
+    clearTimeout(this.rest);
     this.curtain.up();
+    try {
+      return await seeing();
+    } finally {
+      if (--this.looks === 0) this.rest = setTimeout(() => { this.curtain.down(); void this.eyes.rest(); }, EYES_REST_MS);
+    }
   }
 
-  async wake(): Promise<void> {
-    this.stayAwake();
+  wake(): Promise<void> {
+    return this.awake(() => this.turnToFront());
+  }
+
+  /** The eyes go to the display with the window in front. */
+  private async turnToFront(): Promise<void> {
     const place = await this.hands.call<{ left: number; top: number; right: number; bottom: number } | null>('place');
     await this.face(place
       ? screen.getDisplayMatching(screen.screenToDipRect(null, { x: place.left, y: place.top, width: place.right - place.left, height: place.bottom - place.top }))
@@ -126,21 +137,23 @@ export class WindowsBody implements Body {
 
   // ───────────── seeing ─────────────
 
-  async look(): Promise<Frame> {
-    this.stayAwake();
-    for (let attempt = 0; attempt < 4; attempt++) {
-      await this.face(this.current);
-      const { taken, covered } = await this.curtain.take((cover) => this.eyes.take(this.display, cover));
-      // When the displays have changed meanwhile, hidden windows were painted over at the wrong places.
-      if (arrangement(this.display) === arrangement(this.current)) return { id: ++this.frames, at: performance.now(), ...taken, covered };
-    }
-    throw new BodyError('blocked', 'the displays keep changing');
+  look(): Promise<Frame> {
+    return this.awake(async () => {
+      for (let attempt = 0; attempt < 4; attempt++) {
+        await this.face(this.current);
+        const { taken, covered } = await this.curtain.take((cover) => this.eyes.take(this.display, cover));
+        // When the displays have changed meanwhile, hidden windows were painted over at the wrong places.
+        if (arrangement(this.display) === arrangement(this.current)) return { id: ++this.frames, at: performance.now(), ...taken, covered };
+      }
+      throw new BodyError('blocked', 'the displays keep changing');
+    });
   }
 
-  async glance(): Promise<Fingerprint> {
-    this.stayAwake();
-    await this.face(this.current);
-    return this.eyes.glance(this.display);
+  glance(): Promise<Fingerprint> {
+    return this.awake(async () => {
+      await this.face(this.current);
+      return this.eyes.glance(this.display);
+    });
   }
 
   async read(budgetMs: number, withTexts = false, near: Spot | null = null): Promise<Scene> {

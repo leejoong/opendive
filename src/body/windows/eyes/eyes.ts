@@ -2,7 +2,7 @@
 
 import { desktopCapturer, screen, session, type DesktopCapturerSource, type Display } from 'electron';
 import { openPage, type Page } from '../../../app/page.ts';
-import type { Box, Fingerprint, Picture } from '../../../core/types.ts';
+import { BodyError, type Box, type Fingerprint, type Picture } from '../../../core/types.ts';
 
 export type EyesCall = { id: number } & (
   | { do: 'open' }
@@ -25,6 +25,8 @@ export interface EyesReply {
 
 /** Longer than the page waits for its first picture. Whoever has not answered by then hangs. */
 const LATE_MS = 15_000;
+/** A computer that is put on its dock tells of its displays one after the other. */
+const SETTLED_MS = 10_000;
 
 type Ask = EyesCall extends infer C ? (C extends { id: number } ? Omit<C, 'id'> : never) : never;
 
@@ -39,14 +41,15 @@ export class Eyes {
   private opening: Promise<void> | null = null;
   /** Listing the displays takes Chromium longer than anything else here, so the list is kept until it changes. */
   private sources: Promise<DesktopCapturerSource[]> | null = null;
+  /** How often the displays have changed. */
+  private changes = 0;
 
   constructor() {
     // A session of its own: no other page of ours can ask for the screen.
     const own = session.fromPartition('eyes');
     own.setPermissionRequestHandler((_page, permission, decide) => decide(permission === 'display-capture'));
     own.setDisplayMediaRequestHandler(async (_request, decide) => {
-      const sources = await this.list();
-      const wanted = sources.find((source) => source.display_id === String(this.display?.id)) ?? sources[0];
+      const wanted = await this.source();
       decide(wanted ? { video: wanted } : {});
     });
     this.page = openPage(new URL('./page.html', import.meta.url), {
@@ -69,8 +72,15 @@ export class Eyes {
     return this.sources;
   }
 
+  /** The screen that belongs to the display. Windows does not always say which one that is, and with several of them a guess could show the wrong one. */
+  private async source(): Promise<DesktopCapturerSource | undefined> {
+    const sources = await this.list();
+    return sources.find((source) => source.display_id === String(this.display?.id)) ?? (sources.length === 1 ? sources[0] : undefined);
+  }
+
   /** The displays changed: neither the list nor a running capture can be trusted. */
   private readonly forget = (): void => {
+    this.changes++;
     this.sources = null;
     void this.rest();
   };
@@ -89,25 +99,34 @@ export class Eyes {
     return this.inTime(answer).finally(() => this.calls.delete(id));
   }
 
-  /** A page that hangs is ended, which everybody who waits hears of. It is loaded afresh, and what it hung on is gone. */
+  /**
+   * A page that hangs is ended, which everybody who waits hears of. It is loaded
+   * afresh, and what it hung on is gone. With it go the time limits of all who
+   * have waited, or the next one of them would end the new page.
+   */
   private inTime<T>(answer: Promise<T>): Promise<T> {
     const { window } = this.page;
+    let settled = (): void => {};
     return new Promise<T>((resolve, reject) => {
       const late = setTimeout(() => { if (!window.isDestroyed()) window.webContents.forcefullyCrashRenderer(); }, LATE_MS);
       this.waiting.add(reject);
-      const settled = (): void => { clearTimeout(late); this.waiting.delete(reject); };
-      answer.then(resolve, reject).finally(settled);
-    });
+      settled = () => { clearTimeout(late); this.waiting.delete(reject); };
+      answer.then(resolve, reject);
+    }).finally(() => settled());
   }
 
-  /** Points the eyes at a display. Does nothing when they are there already. */
+  /** Points the eyes at a display. Does nothing when they are there already. What fails is tried twice. */
   async watch(display: Display): Promise<void> {
-    try {
-      await this.open(display);
-    } catch (error) {
-      if (this.page.window.isDestroyed()) throw error;
-      // A change of the displays calls it off in the middle.
-      await this.open(display);
+    const began = performance.now();
+    for (let failures = 0; ;) {
+      const { changes } = this;
+      try {
+        return await this.open(display);
+      } catch (error) {
+        // A change of the displays calls it off in the middle, and is no failure of its own.
+        if (changes === this.changes || performance.now() - began > SETTLED_MS) failures++;
+        if (failures > 1 || this.page.window.isDestroyed()) throw error;
+      }
     }
   }
 
@@ -127,6 +146,7 @@ export class Eyes {
     // Chromium only lets a page ask for the screen after a click; this stands in for it.
     await this.inTime(this.page.window.webContents.executeJavaScript('0', true));
     if (!isWanted()) throw new Error('the displays have changed');
+    if (!await this.source()) throw new BodyError('blocked', 'Windows does not say which screen belongs to which display. With a single display connected it works');
     await this.ask({ do: 'open' });
   }
 

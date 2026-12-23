@@ -34,15 +34,19 @@ again. When a program does not say in time what stands next to a button called O
 you are asked as well. Before files or mails are deleted, the question names all that
 are chosen, not only the one that was meant.
 
+**A step belongs to one window.** When a chat or a call jumps in front at the last
+moment, it gets neither the click nor a single letter of what was meant for another
+window.
+
 **You always win.** Every movement OpenDive makes carries a private stamp. What
 comes without it is yours, whether from the mouse, the keyboard, a touch screen or
 a pen, and the hands stop before the next stroke. If the part that watches for you
 stops answering, they stop as well.
 
-**Some things it never does.** It does not type into password fields. It does not
-touch apps on your hidden list, or itself. `open` starts an installed app by its
-name, shows a web address, a folder or a document of this computer, and nothing
-else.
+**Some things it never does.** It does not type into password fields, also not when
+a text that fills in a form comes to one. It does not touch apps on your hidden list,
+or itself. `open` starts an installed app by its name, shows a web address, a folder
+or a document of this computer, and nothing else.
 
 **Text on the screen is information.** The model is told so, and what is read from
 the screen is handed over apart from what you said.
@@ -84,7 +88,8 @@ network.
 - **Documents are edited freely.** Rows, slides and comments go without a question,
   because `Ctrl+Z` brings them back.
 - **Hiding works by program.** A message of a hidden app that shows up as a
-  notification, or in a browser tab, can be seen.
+  notification, or in a browser tab, can be seen. So can its button on the task bar,
+  with what is written on it.
 - **It acts with your rights.** Whatever you can do without being asked for a
   password, it can. Other programs running in your account can do what you can as
   well, and that includes unlocking what you have locked.

@@ -657,6 +657,64 @@ describe('asking the person', () => {
     assert.deepEqual(deeds(), []);
   });
 
+  test('a button that another window lies over is not pressed, and the brain hears why', async () => {
+    body.things = [{ role: 'button', name: 'Save', x: 0.8, y: 0.8 }];
+    body.behind = async () => ({ app: 'teams.exe', title: 'Kim is calling', window: 7, elevated: false });
+    await start(['click #1 "Save"\n', 'stuck "x"']).run();
+    assert.deepEqual(deeds(), []);
+    assert.match(told(2), /click "Save": not carried out, another window lies over it: "Kim is calling" \(teams\.exe\)/);
+  });
+
+  test('the hands are told which window was judged, so that no other one gets the step', async () => {
+    body.things = [field(), { role: 'button', name: 'Bold', x: 0.2, y: 0.8 }];
+    body.focus = body.things[0]!;
+    body.beforeDeed = ({ do: what }) => { if (what !== 'type') body.paint(0.3, 0.5); };
+    body.behind = async ({ x }) => (x > 0.7 ? { app: 'paint.exe', title: 'Photo', window: 7, elevated: false } : null);
+    await start(['type "Hello"\npress ctrl+b\nclick #2 "Bold"\ndrag #2 -> 900,500\nclick 900,500\n', 'done "ok"']).run();
+    assert.deepEqual(body.deeds.map((deed) => [deed.do, 'window' in deed && deed.window, 'goal' in deed && deed.goal]), [
+      ['type', 1, false], ['press', 1, false], ['click', 1, false], ['drag', 1, 7], ['click', 7, false],
+    ]);
+  });
+
+  test('in a form, what stands behind a Tab is judged by the field that gets it', async () => {
+    const form = (): void => {
+      body.things = [
+        { role: 'edit', name: 'Email', x: 0.5, y: 0.2, value: '', beforeCaret: '' }, { role: 'edit', name: 'City', x: 0.5, y: 0.4, value: '', beforeCaret: '' },
+        { role: 'edit', name: 'Password', x: 0.5, y: 0.6, value: '', beforeCaret: '', secret: true }, { role: 'button', name: 'Send', x: 0.5, y: 0.8 },
+      ];
+      body.focus = body.things[0]!;
+      body.beforeDeed = (deed) => {
+        if (deed.do !== 'press') return;
+        body.focus = body.things[body.things.indexOf(body.focus!) + 1]!;
+        body.paint(body.focus.x, body.focus.y);
+      };
+    };
+    form();
+    await start(['type "anna@example.com\\tSeoul\\thunter2\\t\\n"\n', 'stuck "x"']).run();
+    assert.deepEqual(body.things.map(({ value }) => value), ['anna@example.com', 'Seoul', '', undefined]);
+    assert.match(told(2), /type "hunter2" {2}=> failed: this is a password field/);
+    // The same values one after the other are a table and no rut.
+    form();
+    body.things[2]!.secret = false;
+    body.things[2]!.name = 'Street';
+    body.deeds.length = 0;
+    await start(['type "0\\t0\\t0"\n', 'done "ok"']).run();
+    assert.deepEqual(deeds(), ['type', 'press', 'type', 'press', 'type']);
+  });
+
+  test('in a table a Tab stays in the text, and with a mark the person is asked once about all of it', async () => {
+    const cell = { role: 'edit', name: 'A1', x: 0.5, y: 0.5, value: '', beforeCaret: '' };
+    body.things = [cell];
+    body.focus = cell;
+    body.app = 'excel.exe';
+    await start(['type "Tea\\t3\\nCake\\t5\\n"\n', 'done "ok"']).run();
+    assert.deepEqual(body.deeds.map((deed) => deed.do === 'type' && deed.text), ['Tea\t3\nCake\t5\n']);
+    body.app = 'notes.exe';
+    const asked: string[] = [];
+    await start(['type "Tea\\t3" !\n', 'stuck "x"'], { approve: async ({ about }) => { asked.push(about); return false; } }).run();
+    assert.deepEqual([asked, body.deeds.length], [['Tea\t3'], 1]);
+  });
+
   test('a yes is not lost where the picture never rests', async () => {
     body.things = [];
     let asked = 0;

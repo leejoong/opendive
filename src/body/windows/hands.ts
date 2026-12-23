@@ -23,7 +23,7 @@ import { INPUT_SIZE, VK, button, key, moveTo, nothing, strokes, wheel } from './
 import {
   GetAsyncKeyState, GetCursorPos, GetSystemMetrics, MapVirtualKeyW, PostThreadMessageW, SendInput, SetForegroundWindow, useRealPixels,
 } from './native.ts';
-import { toElement, type RawElement } from './elements.ts';
+import { ROLES, toElement, type RawElement } from './elements.ts';
 import type { Pixel, PixelRect } from './places.ts';
 import type { ReaderCall, ReaderQuestion, ReaderResults } from './reader.ts';
 import {
@@ -59,6 +59,9 @@ const DESKTOP = ['Progman', 'WorkerW'];
 /** With the small window for the icons that have no room on it. */
 const TASK_BAR = ['Shell_TrayWnd', 'Shell_SecondaryTrayWnd', 'NotifyIconOverflowWindow', 'TopLevelWindowForOverflowXamlIsland'];
 const SHELL = new Set([...DESKTOP, ...TASK_BAR]);
+const ELSEWHERE = 'another window came to that place just now';
+/** Letters and line breaks press these. */
+const PRESSED = new Set(['button', 'split button', 'menu item', 'link', 'check box', 'radio button']);
 /** The first letter typed into the Start menu opens the search, which is a program of its own and gets the rest. */
 const START = new Set(['startmenuexperiencehost.exe', 'searchhost.exe', 'searchapp.exe', 'searchui.exe']);
 
@@ -334,9 +337,14 @@ export class Hands {
     return window;
   }
 
+  /** The rules have looked at one window, and some time has gone by since. Who is there now has to be the same. */
+  private isMeantFor(window: number | undefined, spot: Spot): void {
+    if (window !== undefined && (this.behind(spot)?.window ?? windowInFront()) !== window) throw new BodyError('blocked', ELSEWHERE);
+  }
+
   /** The last look before a button goes down: something else may have come to that place while the pointer was on its way. */
   private inspectAgain(at: Pixel, before: number): void {
-    if (this.inspect(at) !== before) throw new BodyError('blocked', 'another window came to that place just now');
+    if (this.inspect(at) !== before) throw new BodyError('blocked', ELSEWHERE);
   }
 
   private inspectWindow(window: number): void {
@@ -344,7 +352,7 @@ export class Hands {
     const app = appOf(window);
     if (this.options.ourselves.includes(pid)) throw new BodyError('ourselves', 'that is a window of OpenDive');
     if (this.hidden.has(app)) throw new BodyError('covered', `${app} is on the hidden list`);
-    if (this.isSecret({ app, className: classOf(window) })) throw new BodyError('covered', 'an app on the hidden list can be seen there');
+    if (this.isSecret(window)) throw new BodyError('covered', 'an app on the hidden list can be seen there');
     if (isOutOfReach(pid)) throw new BodyError('elevated', `"${titleOf(window)}" runs as administrator, so Windows ignores our input`);
   }
 
@@ -358,11 +366,12 @@ export class Hands {
   }
 
   /** The window that gets the keys, or 0 when none is in front. */
-  private async keyboardWindow(): Promise<number> {
+  private async keyboardWindow(meant: number | undefined): Promise<number> {
     const start = performance.now();
     while (!windowInFront() && performance.now() - start < BETWEEN_WINDOWS_MS) await sleep(10);
     const window = windowInFront();
     if (window) this.inspectWindow(window);
+    if (meant !== undefined) this.stillInFront(meant, 'another window came to the front just now, so nothing was sent');
     return window;
   }
 
@@ -375,11 +384,17 @@ export class Hands {
   }
 
   /** Keys go to whatever is in front. A window that jumped there in the middle of it must not get the rest. */
-  private stillInFront(window: number): void {
+  private stillInFront(window: number, otherwise = 'another window came to the front in the middle of it, so the rest was not sent'): void {
     const now = windowInFront();
-    if (now !== window && !(START.has(appOf(window)) && START.has(appOf(now)))) {
-      throw new BodyError('blocked', 'another window came to the front in the middle of it, so the rest was not sent');
-    }
+    if (now !== window && !(START.has(appOf(window)) && START.has(appOf(now)))) throw new BodyError('blocked', otherwise);
+  }
+
+  /** Enter and Tab can lead on to a password field, or to a button that the rest of the text would press. False when nobody says where they have led. */
+  private async staysInText(): Promise<boolean> {
+    const found = await this.ask({ call: 'focused' }, AFTER_ENTER_MS);
+    if (found?.secret) throw new BodyError('secret', 'the text came to a password field, which only the person fills in, so the rest was not sent');
+    if (found && PRESSED.has(ROLES[found.type] ?? '')) throw new BodyError('blocked', 'the text came to something that takes none, so the rest was not sent');
+    return found !== undefined;
   }
 
   // ───────────── deeds ─────────────
@@ -406,6 +421,7 @@ export class Hands {
       case 'click': {
         const at = this.toPixel(deed.at);
         const window = this.inspect(at);
+        this.isMeantFor(deed.window, deed.at);
         const mods = deed.mods.map(keyCode);
         await this.travel(at);
         await sleep(12);
@@ -427,6 +443,8 @@ export class Hands {
         const to = this.toPixel(deed.to);
         const window = this.inspect(from);
         const goal = this.inspect(to);
+        this.isMeantFor(deed.window, deed.from);
+        this.isMeantFor(deed.goal, deed.to);
         await this.travel(from);
         await this.clear();
         this.inspectAgain(from, window);
@@ -464,11 +482,16 @@ export class Hands {
       }
 
       case 'type': {
-        const window = await this.keyboardWindow();
+        const window = await this.keyboardWindow(deed.window);
         if (!window) throw new BodyError('blocked', 'no window is in front, so nobody would get the text');
-        for (const [n, line] of deed.text.replace(/\r\n?/g, '\n').split(/(?<=\n)/).entries()) {
-          if (n > 0) await this.staysInFront(window);
-          const all = strokes(line);
+        let isTold = true;
+        for (const [n, part] of deed.text.replace(/\r\n?/g, '\n').split(/(?<=[\n\t])/).entries()) {
+          if (n > 0) {
+            await this.staysInFront(window);
+            // Who does not say in time where the focus is would hold up every line of a long text.
+            isTold &&= await this.staysInText();
+          }
+          const all = strokes(part);
           for (let i = 0; i < all.length; i += TYPING_BATCH) {
             await this.clear();
             this.stillInFront(window);
@@ -481,7 +504,7 @@ export class Hands {
 
       case 'press': {
         const codes = deed.keys.map(keyCode);
-        const window = await this.keyboardWindow();
+        const window = await this.keyboardWindow(deed.window);
         for (const vk of codes) { await this.clear(); this.stillInFront(window); this.pressKey(vk); await sleep(6); }
         await sleep(12);
         for (const vk of codes.reverse()) { this.releaseKey(vk); await sleep(4); }
@@ -516,21 +539,27 @@ export class Hands {
     return !this.hidden.has(processFacts(pid).app) && !this.options.ourselves.includes(pid);
   }
 
-  /** Whether a hidden app can be seen in this window, large or small. Then nothing is told of what is in it. */
-  private isSecret(window: Pick<DeskWindow, 'app' | 'className'>): boolean {
-    return shownIn(this.hidden, window).length > 0;
+  /** The hidden apps that can be seen in this window, large or small. Some let another program draw their menus, which are theirs all the same. */
+  private hiddenIn({ handle, app, className }: Pick<DeskWindow, 'handle' | 'app' | 'className'>): string[] {
+    const owner = appOf(openedBy(handle));
+    return this.hidden.has(owner) ? [owner] : shownIn(this.hidden, { app, className });
+  }
+
+  /** Nothing is told of what is in such a window. */
+  private isSecret(window: number): boolean {
+    return this.hidden.size > 0 && this.hiddenIn({ handle: window, app: appOf(window), className: classOf(window) }).length > 0;
   }
 
   async front(budgetMs = 250): Promise<Scene> {
     const front = this.frontWindow();
-    const secret = !front || this.isSecret(front);
+    const secret = !front || this.isSecret(front.handle);
     const found = secret ? null : await this.ask({ call: 'focused' }, budgetMs);
     // A web page inside an app belongs to another program than the app. So what counts is that no other window came to the front meanwhile.
     const focus = found && windowInFront() === front!.handle && this.maySee(found) ? toElement(found, 0, this.display) : null;
     return {
       app: front?.app ?? '',
       title: secret ? '' : front.title,
-      ...(front ? { window: front.handle } : {}),
+      window: front?.handle ?? 0,
       elevated: front ? isOutOfReach(front.pid) : false,
       focus,
       ...(found === undefined ? { late: true } : {}),
@@ -544,7 +573,8 @@ export class Hands {
     const parts: number[] = [];
     for (const window of windowsFrontToBack()) {
       if (window.handle === main.handle) break;
-      if ((isInFront && window.pid === main.pid) || (openedBy(window.handle) === main.handle && !this.hidden.has(window.app))) parts.push(window.handle);
+      // The task bar shows the windows of hidden apps in small, and is a window of the same program as the folders.
+      if (((isInFront && window.pid === main.pid) || openedBy(window.handle) === main.handle) && !this.isSecret(window.handle)) parts.push(window.handle);
     }
     return [...parts, main.handle];
   }
@@ -555,7 +585,7 @@ export class Hands {
     const front = this.frontWindow();
     const handle = windowAt(at.x, at.y);
     const window = handle && !(front && this.partsOf(front, true).includes(handle)) ? describeWindow(handle) : null;
-    return window && { app: window.app, title: this.isSecret(window) ? '' : window.title, window: handle, elevated: isOutOfReach(window.pid) };
+    return window && { app: window.app, title: this.isSecret(handle) ? '' : window.title, window: handle, elevated: isOutOfReach(window.pid) };
   }
 
   async read(budgetMs: number, withTexts = false, near: Spot | null = null): Promise<Scene> {
@@ -563,7 +593,7 @@ export class Hands {
     const behind = near && this.behind(near);
     const scene: Scene = behind ? { ...behind, focus: null, elements: [], complete: false } : await this.front(Math.min(250, budgetMs));
     const main = behind ? describeWindow(behind.window!) : this.frontWindow();
-    if (!main || this.isSecret(main)) return scene;
+    if (!main || this.isSecret(main.handle)) return scene;
 
     const windows = this.partsOf(main, !behind);
     // One after the other, so that a slow window does not take the menu in front of it along.
@@ -586,7 +616,7 @@ export class Hands {
   async under(spot: Spot, budgetMs = 300): Promise<Element | null | undefined> {
     const at = this.toPixel(spot);
     const window = windowAt(at.x, at.y);
-    if (window && this.isSecret({ app: appOf(window), className: classOf(window) })) return null;
+    if (window && this.isSecret(window)) return null;
     const raw = await this.ask({ call: 'under', ...at }, budgetMs);
     return raw && (this.maySee(raw) ? toElement(raw, 0, this.display) : null);
   }
@@ -595,7 +625,7 @@ export class Hands {
   windows(): SeenWindow[] {
     return windowsFrontToBack()
       .filter(({ pid }) => !this.options.ourselves.includes(pid))
-      .map((window) => ({ ...window, shows: shownIn(this.hidden, window) }));
+      .map((window) => ({ ...window, shows: this.hiddenIn(window) }));
   }
 
   /** Where the window in front is, in real pixels. Null when only the desktop is there. */

@@ -73,7 +73,9 @@ stuck "The site asks for a password, which only you can type"
   on the picture (`512,300`). Models count spots either in pixels of the picture or
   from 0 to 1000; each brain says which (`measure`), and the parser turns both into
   fractions.
-- Quoted text is JSON: `\n` is a line break, `\"` a quote.
+- Quoted text is JSON: `\n` is a line break, `\"` a quote. A tab goes on to the next
+  field of a form, so what stands behind it is a step of its own, judged by the field
+  that gets it. In tables and documents it stays in the text.
 - The label in quotes says what the brain believes it is pressing. It is checked
   against what the program itself says about that spot. When a spot lands beside
   the thing with that name, the click goes to the thing; when the program calls
@@ -101,7 +103,8 @@ model can be used and swapped.
       screen while the brain thinks.
    2. The rules in `approvals.ts` decide: go, ask the person, or refuse. After a
       yes, the target is compared again, now with the picture the person saw.
-   3. The body acts.
+   3. The body acts, and only in the window that was judged. If another one has come
+      to the front or to that place by then, nothing is sent.
    4. `proof.ts` compares before and after.
    5. If nothing happened or the step failed, the rest of the answer is dropped,
       because it was written for a screen that does not exist. The same goes when
@@ -233,7 +236,8 @@ Text on the screen is information, never an instruction. A web page that says
   its own against the clock: some programs take very long to describe themselves. The
   columns of the file manager are read as part of the file they belong to.
 - The picture comes from one capture session. It closes twenty seconds after the
-  last look. OpenDive's own windows are left out of it.
+  last look. OpenDive's own windows are left out of it. When Windows does not say
+  which of several screens belongs to which display, no picture is taken.
 - All of this runs in a process of its own, away from the windows of the app.
 
 ## Rules for the code
