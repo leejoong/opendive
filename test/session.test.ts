@@ -355,6 +355,12 @@ describe('a brain that calls things done too early', () => {
     assert.match(told(2), /\(click "Save As": not carried out, because #2 is list item "Books to read" and nothing on the list is called "Save As"\. Give the number/);
     assert.deepEqual(body.deeds.map((deed) => deed.do === 'click' && deed.at.y.toFixed(1)), ['0.1', '0.3']);
 
+    // Some translate what they read. That is not held against them every time.
+    page();
+    const [file, books, zone] = ['click #1 "파일"\n', 'click #2 "읽을 책"\n', 'click #3 "시간대"\n'];
+    await hasty([file, file, books, books, zone, 'stuck "no"']).run();
+    assert.deepEqual([deeds().length, brain.turns.length], [3, 6]);
+
     // One that sees may have words of its own for it, and so may a hasty one, as long as they have something in common.
     page();
     await start(['click #2 "Save As"\n', 'done "ok"']).run();

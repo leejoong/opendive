@@ -148,6 +148,8 @@ const HANDS_MS = 1500;
 const LAST_WORD_MS = 500;
 /** While the brain thinks, the screen is watched for what moves by itself. */
 const WATCH_EVERY_MS = 250;
+/** After this many it is clear that the brain has names of its own for things, perhaps in another language. */
+const OWN_NAMES = 2;
 /** So often a brain may be sent back because what it reports cannot be seen. */
 const DOUBTS = 2;
 /** One line was asked for. */
@@ -189,6 +191,8 @@ export class Session {
   private readonly unanswered = new Map<string, number>();
   /** What is most likely a mistake is held back once. Whoever writes the same line again means it. */
   private readonly warned = new Set<string>();
+  /** How often it has stood by a name that is not on the list. */
+  private ownNames = 0;
   private insists = 0;
   private doubts = 0;
   /** The window our last step left in front. Typing goes there and nowhere else. */
@@ -629,8 +633,9 @@ export class Session {
             const next = this.trouble(step, 'left out, because this list is open already. Type the name of the entry you want in it, and press enter');
             return next === 'fresh' ? 'next' : next;
           }
-          const wrong = misnamed(step, view.scene);
+          const wrong = this.ownNames < OWN_NAMES ? misnamed(step, view.scene) : null;
           if (wrong && this.isFirst(`${wrong}: ${line}`)) return this.trouble(step, `not carried out, ${wrong}. Give the number of what you mean, or write this line again when it is that`);
+          if (wrong) this.ownNames++;
         }
         const deed: Done = { line, kind: step.do, where: spotOf(step, view.scene), isCounted: step.do === 'press' && step.isCounted === true };
         const round = roundBefore(answer.done, deed);
