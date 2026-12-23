@@ -43,7 +43,8 @@ const NOTCH = 100;
 /** Turns of the wheel within this time are one gesture to the browser. One that began at the end of a list moves nothing any more. */
 const GESTURE_MS = 550;
 const FRAME_MS = 60;
-const PICTURE_MS = 5000;
+/** A computer with a lot to do may need a while until it draws a window that has just been opened. */
+const PICTURE_MS = 20_000;
 
 export async function openPractice(options: { visible: boolean; language: Language }): Promise<PracticeBody> {
   const { visible, language } = options;
