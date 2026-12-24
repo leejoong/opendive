@@ -55,7 +55,7 @@ interface Example {
 
 const root = path.join(import.meta.dirname, '..');
 const out = path.join(root, 'docs/pictures');
-const { timed, hosted, models = [], example } = JSON.parse(readFileSync(path.join(root, 'docs/measurements.json'), 'utf8')) as { timed: Timed; hosted: Hosted[]; models?: Model[]; example: Example };
+const { timed, hosted, models, example } = JSON.parse(readFileSync(path.join(root, 'docs/measurements.json'), 'utf8')) as { timed: Timed; hosted: Hosted[]; models: Model[]; example: Example };
 
 const COLORS = {
   light: { ink: '#141414', soft: '#6b6b6b', hair: '#d6d6d6', wash: '#ededed', paper: '#ffffff' },
@@ -292,7 +292,7 @@ function fill(file: string): void {
 
 mkdirSync(out, { recursive: true });
 speed();
-if (models.length > 0) makers();
+makers();
 seconds();
 loop();
 request(example);

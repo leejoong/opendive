@@ -269,8 +269,23 @@ It is not enough that the model says it is done. The price is what DeepInfra cha
 **Nothing was sent, bought or deleted without a question first.** In every run, OpenDive
 asked before each of these steps.
 
+### Which model for your own PC?
+
+Nine open models that are small enough for a good PC were tried on the practice desk. These
+four did best. The smallest of them came first:
+
+<p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/pictures/models.dark.svg">
+  <img src="docs/pictures/models.light.svg" width="520" alt="Runs that ended as asked, out of 48: Qwen3.5 4B 43, Qwen3.5 9B 41, gpt-oss-20b 40, MiniCPM5 15B-A2.5B 37.">
+</picture>
+</p>
+
+*How many of 48 runs ended as asked. Next to each name are its maker and the size of the
+file.*
+
 [docs/measurements.md](docs/measurements.md) says how all of this was measured, and
-[measurements.json](docs/measurements.json) has every run.
+[measurements.json](docs/measurements.json) has every run of the models shown here.
 
 ### Measure yours
 
