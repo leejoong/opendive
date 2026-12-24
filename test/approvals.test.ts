@@ -744,6 +744,16 @@ test('a deletion names everything that goes, and not the folder it is in', () =>
   assert.equal(asked(drag, seen, { element: seen.focus, fresh: files(everything) }), 'delete: 5: Old invoice, Budget, Trip plan, … → Recycle Bin');
   assert.equal(asked(drag, seen, { element: seen.focus, fresh: files(['Budget', 'Trip plan']) }), 'delete: Old invoice → Recycle Bin', 'the others stay where they are');
 
+  // All of them are told, so that somebody can look afterwards whether they are gone.
+  const taken = (step: Step, there: Scene, more: Partial<Situation> = {}): string[] | undefined => {
+    const verdict = decide(step, { scene: there, ...more });
+    return verdict.kind === 'ask' ? verdict.taken?.map(({ name }) => name) : undefined;
+  };
+  assert.deepEqual([taken(press('delete'), files(everything)), taken(press('delete'), files([]))], [everything, ['Old invoice']]);
+  assert.deepEqual(taken(click('Delete'), files(['Budget']), { element: thing('button', 'Delete') }), ['Budget']);
+  assert.deepEqual(taken(drag, seen, { element: seen.focus, fresh: files(everything) }), everything);
+  assert.deepEqual(taken(drag, seen, { element: seen.focus, fresh: files(['Budget', 'Trip plan']) }), ['Old invoice']);
+
   const needs = (step: Step, there: Scene, one: Element | null = null): boolean => needsSurroundings({ step, scene: there, element: one });
   assert.deepEqual([needs(press('delete'), seen), needs(drag, seen, seen.focus), needs(click('Delete'), seen, thing('button', 'Delete')), needs(press('delete'), { ...seen, app: 'mail' })], [true, true, true, true]);
   assert.deepEqual([needs(press('f2'), seen), needs(click('Budget'), seen, thing('list item', 'Budget')), needs(press('delete'), inFocus('notepad.exe', 'edit', 'Text'))], [false, false, false]);

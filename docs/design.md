@@ -240,6 +240,12 @@ it had gone wrong, and on others at which it must not change anything.
   the button then, also in 25 of 30.
 - **It finds the basket empty after a purchase** and takes that for a failure. So
   what the person has said yes to, and what came of it, is told once more at the end.
+- **It does not believe that a file is deleted,** because what is gone cannot be seen.
+  On a real Windows desktop it went on searching for the file it had just deleted. Now
+  the proof tells what has left the list, *"Old invoice" is gone from the list*, and the
+  end says that the person agreed and that it is carried out. All of 24 answers at the
+  recorded moments called it done then. The question behind `done` got a yes in 16 of 18,
+  and in none of 18 before. With the wrong file deleted it still got a no.
 - **It does the same again.** Told not to, it does it all the more. So what had no
   effect stands at the end as a question: *press f3: no effect. What else can fulfil
   the request?*

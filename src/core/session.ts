@@ -14,7 +14,7 @@ import { realClock, type Clock } from './clock.ts';
 import { isQuiet } from './keys.ts';
 import { buildCheck, buildTurn, CUT_SHORT, missingIn, openedList, quote, stepLine, type Entry, type TurnInput } from './prompt.ts';
 import {
-  addedTo, calm, compare, countCells, isExactly, joinedInField, joinedOnScreen, leftIn, lightsUp, nameOf, numberAfterKey, plain, prove, sameName, searchedBefore,
+  addedTo, calm, compare, countCells, goneFrom, isExactly, joinedInField, joinedOnScreen, leftIn, lightsUp, nameOf, numberAfterKey, plain, prove, sameName, searchedBefore,
 } from './proof.ts';
 import { roundBefore, type Done, type Round } from './rounds.ts';
 import { ScriptReader, type Line } from './script.ts';
@@ -74,6 +74,15 @@ interface Before {
   print: Fingerprint;
   /** The person saw it and said yes. Then the names have to agree, whatever the picture says. */
   isApproved: boolean;
+}
+
+/** How things stood right before a step. */
+interface Moment {
+  print: Fingerprint;
+  scene: Scene;
+  /** What was in the window, and which of its entries the person has given away. */
+  list: readonly Element[];
+  taken: readonly Element[];
 }
 
 /** What to do after a line: go on with the next one, look again, or end. */
@@ -867,7 +876,8 @@ export class Session {
       const times = this.carriedOut.get(same) ?? 0;
       // It counts from here on, because what is cut short may have been done all the same.
       this.carriedOut.set(same, times + 1);
-      const proof = await this.act(named, meantFor(places.deed, (behind ?? front).window, (behindEnd ?? front).window), element, { print, scene: front }, signal);
+      const taken = (verdict.kind === 'ask' && verdict.taken) || [];
+      const proof = await this.act(named, meantFor(places.deed, (behind ?? front).window, (behindEnd ?? front).window), element, { print, scene: front, list: before.elements, taken }, signal);
       const entry = this.entries.at(-1);
       if (proof.level === 'failed') this.carriedOut.set(same, times);
       else if (same !== '' && entry?.kind === 'step') entry.isAllowed = true;
@@ -1035,7 +1045,7 @@ export class Session {
     return 'fresh';
   }
 
-  private async act(step: DeedStep, deed: Deed, element: Element | null, before: { print: Fingerprint; scene: Scene }, signal: AbortSignal): Promise<Proof> {
+  private async act(step: DeedStep, deed: Deed, element: Element | null, before: Moment, signal: AbortSignal): Promise<Proof> {
     this.hasNew = false;
     // A step that was cut short may still be letting go of the mouse.
     await abortable(this.acting, signal);
@@ -1079,7 +1089,7 @@ export class Session {
 
   private async effect(
     step: DeedStep, deed: Deed, element: Element | null,
-    { before, told, left, entered }: { before: { print: Fingerprint; scene: Scene }; told: Proof | null; left: Box | null; entered: string }, signal: AbortSignal,
+    { before, told, left, entered }: { before: Moment; told: Proof | null; left: Box | null; entered: string }, signal: AbortSignal,
   ): Promise<Proof> {
     const proof = told ?? await prove(deed, element, { body: this.body, clock: this.clock, signal, before, restless: this.restless, left });
     // The program calls it something else than the brain did: it should know what it really pressed.
@@ -1110,9 +1120,13 @@ export class Session {
     if (wrong) return wrong;
     const isButton = step.do === 'click' && element?.role === 'button';
     if (isButton) this.entered = numberAfterKey(element.name, [], []);
-    if (sees && !hasty) return proof;
+    if (sees && !hasty && before.taken.length === 0) return proof;
     const [listed, hadTexts] = [[...this.listed], this.hasTexts];
-    const { fresh, first, isWhole } = await this.news(signal);
+    const { now, fresh, first } = await this.news(signal);
+    const isSameWindow = front.app === before.scene.app && front.window === before.scene.window;
+    const gone = now.complete && isSameWindow ? goneFrom(before.list, before.taken, now.elements) : null;
+    if (gone) Object.assign(proof, { level: 'shown', detail: `${gone}; ${proof.detail}`, gone: true });
+    if (sees && !hasty) return proof;
     const shown = fresh.map(({ name }) => name);
     // A field that tells its text knows better. And where the last list was without texts, they may have stood there all the time.
     const onScreen = proof.level === 'shown' || !hadTexts ? null : joinedOnScreen(number, listed, shown);
@@ -1122,7 +1136,7 @@ export class Session {
     // Letters change a title at most, and words that can only be read are told with the proof.
     if (hasty && step.do !== 'type') {
       const hasMore = fresh.some(({ role, name }) => role !== 'text' && !this.shown.has(plain(name)));
-      this.hasNew ||= hasMore || !isWhole || front.window !== before.scene.window || calm(front.title) !== calm(before.scene.title);
+      this.hasNew ||= hasMore || !now.complete || front.window !== before.scene.window || calm(front.title) !== calm(before.scene.title);
     }
     // A notice may be gone before the next list. Where a whole page has come back, it is what nobody has seen before.
     const names = [fresh, first].map((some) => [...new Set(some.map(({ name }) => plain(name)))]).find(({ length }) => length <= NEWS_AT_MOST) ?? [];
@@ -1149,7 +1163,7 @@ export class Session {
   }
 
   /** What has come up since the last list was read, and what of it has never been on any. */
-  private async news(signal: AbortSignal): Promise<{ fresh: Element[]; first: Element[]; isWhole: boolean }> {
+  private async news(signal: AbortSignal): Promise<{ now: Scene; fresh: Element[]; first: Element[] }> {
     const [before, known] = [this.listed, new Set(this.known)];
     const now = await this.body.read(READ_BUDGET_MS, true);
     signal.throwIfAborted();
@@ -1157,7 +1171,7 @@ export class Session {
     // What a slow program has not told in time is not gone, and would be news the next time.
     if (!now.complete) this.listed = new Set([...before, ...this.listed]);
     const fresh = now.elements.filter(({ name }) => plain(name) !== '' && !before.has(plain(name)));
-    return { fresh, first: fresh.filter(({ name }) => !known.has(plain(name))), isWhole: now.complete };
+    return { now, fresh, first: fresh.filter(({ name }) => !known.has(plain(name))) };
   }
 
   private keepNames(scene: Scene, hasTexts: boolean): void {
