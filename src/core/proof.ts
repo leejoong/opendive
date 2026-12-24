@@ -215,6 +215,23 @@ export function searchedBefore(field: Element, began: Fingerprint, now: Fingerpr
   return { level: 'nothing', detail: `nothing more to see; the list had changed when ${words === '' ? 'the words were' : `"${words.slice(0, 80)}" was`} typed`, idle: true };
 }
 
+// ───────────────────────────── deleting ─────────────────────────────
+
+/**
+ * What a deletion has taken out of a list. That says more than a picture that
+ * has changed. Null when it cannot be told: where nothing of the rest is there
+ * either, it is another list.
+ */
+export function goneFrom(before: ReadonlyArray<Element>, taken: ReadonlyArray<Element>, now: ReadonlyArray<Element>): string | null {
+  const roles = new Set(taken.map(({ role }) => role));
+  const names = (elements: ReadonlyArray<Element>): Set<string> => new Set(elements.filter(({ role }) => roles.has(role)).map(({ name }) => plain(name)));
+  const [gone, left] = [names(taken), names(now)];
+  const rest = [...names(before)].filter((name) => !gone.has(name));
+  if (gone.size === 0 || gone.has('') || [...gone].some((name) => left.has(name)) || (rest.length > 0 && !rest.some((name) => left.has(name)))) return null;
+  const first = [...gone].slice(0, 3).map((name) => `"${name.slice(0, 80)}"`).join(', ');
+  return `${first}${gone.size > 3 ? ` and ${gone.size - 3} more` : ''} ${gone.size > 1 ? 'are' : 'is'} gone from the list`;
+}
+
 // ───────────────────────────── watching ─────────────────────────────
 
 export interface Watching {

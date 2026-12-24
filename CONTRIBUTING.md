@@ -47,6 +47,11 @@ Only write down what differs from the others. Then put your key into the environ
 variable you have named there, and `npm run bench -- --service=yours` tries the service
 on the practice desk. Please put the table it prints into the pull request.
 
+The runs behind the README and [docs/measurements.md](docs/measurements.md) are in
+`docs/measurements.json`. After a change there, `node scripts/measurements.ts` draws the
+charts and fills in the tables of the requests again. The numbers in the text, such as 42
+of 48, are written by hand.
+
 ## Adding a language
 
 Add it to `Language` in `src/core/types.ts`, and TypeScript tells what is missing:
@@ -66,9 +71,10 @@ has its own.
 
 - It does one thing, with a test that fails without it.
 - It needs no new dependency.
-- It keeps the three promises of the README. A change that lets a step pass
-  unseen, takes the mouse back from a person, or sends something somewhere new
-  will not be merged, however useful it is.
+- It keeps what the README promises under [What you see](README.md#what-you-see). A change
+  that lets a step pass unseen, leaves out a question before something that counts, takes
+  the mouse back from a person, or sends something somewhere new will not be merged,
+  however useful it is.
 - It reads like the code around it. The rules are at the end of the design
   document.
 

@@ -1111,6 +1111,31 @@ describe('asking the person', () => {
     assert.deepEqual([asked, deeds()], [['Delete (Old invoice)', 'Delete (4: Old invoice, Budget, Trip plan, …)'], []]);
   });
 
+  test('after a deletion the brain hears what is gone, and nothing of the kind when it is still there', async () => {
+    const files = ['Old invoice', 'Budget', 'Trip plan'].map((name, i) => ({ role: 'list item', name, x: 0.5, y: 0.2 + 0.1 * i, selected: i === 0 }));
+    const after = async (left: readonly Thing[], { sees = false, app = 'explorer.exe', window = 1 } = {}): Promise<string> => {
+      Object.assign(body, { app: 'explorer.exe', window: 1, things: files, focus: files[0]! });
+      body.beforeDeed = () => { Object.assign(body, { app, window, things: left, focus: left[0] ?? null }); body.paint(0.5, 0.2); };
+      const session = start(['press delete\n', 'done "ok"'], { approve: async () => true });
+      brain.sees = sees;
+      await session.run();
+      const proof = /press delete {2}=> (.*)/.exec(told(2))?.[1] ?? told(2);
+      assert.equal(told(2).includes('The person said yes to press delete, and it is carried out.'), proof.includes('gone'));
+      return proof;
+    };
+    const [, budget, plan] = files;
+    const gone = 'shown: "Old invoice" is gone from the list; the keyboard focus is now on: list item "Budget"';
+    assert.equal(await after([budget!, plan!]), `${gone}.`);
+    assert.equal(await after([budget!, plan!], { sees: true }), `${gone}.`);
+    assert.equal(await after([budget!, plan!, { role: 'text', name: '2 items', x: 0.2, y: 0.9 }]), `${gone}; new on the screen: "2 items".`);
+    // Some programs ask once more, and some list is another one.
+    const question = { role: 'button', name: 'Yes', x: 0.5, y: 0.8 };
+    assert.doesNotMatch(await after([question, ...files]), /gone/);
+    assert.doesNotMatch(await after([budget!, plan!], { window: 2 }), /gone/);
+    assert.doesNotMatch(await after([budget!, plan!], { app: 'notes.exe' }), /gone/);
+    assert.doesNotMatch(await after([{ ...plan!, name: 'Holiday' }]), /gone/);
+  });
+
   test('a no is told, and the same thing is not asked twice', async () => {
     body.things = [send];
     let asked = 0;

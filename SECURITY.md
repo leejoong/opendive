@@ -27,7 +27,8 @@ pressed or typed, and in which program. It asks you before it
 - opens an address that carries data and that you did not name.
 
 It waits as long as it takes, and anything but a plain yes is a no. The model can
-add a question. It cannot remove one, and neither can a web page.
+add a question. It cannot take away one that the name of a button calls for, and
+neither can a web page.
 
 **A yes counts for what you saw.** When something else stands at that place by the
 time you have answered, or the keyboard has gone to another field, you are asked

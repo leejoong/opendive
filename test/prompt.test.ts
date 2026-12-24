@@ -149,6 +149,11 @@ test('what the person has allowed is called carried out right after it, so that 
   const check = (...entries: Entry[]): string => buildCheck(input({ entries }), 'I have bought it').text.split('\n\n').at(-1)!;
   assert.match(check(step(1), bought), /^The person said yes to click "Buy", and it is carried out\. Then came: x\. What was done before that stands in SO FAR\.\nThe assistant says: "I have bought it"\n/);
   assert.match(check(bought, step(1)), /^The assistant says/);
+  // What is deleted cannot be seen any more. So the same goes for it, once it is gone.
+  const deleted = (gone?: true): Entry => ({ kind: 'step', step: { do: 'press', keys: ['delete'], careful: false }, tries: 0, proof: { level: 'shown', detail: '"Plan" is gone from the list', ...(gone && { gone }) } });
+  assert.match(check(deleted(true)), /^The person said yes to press delete, and it is carried out\. Then came: "Plan" is gone from the list\. /);
+  assert.equal(closing({ entries: [deleted(true)] }), `The person said yes to press delete, and it is carried out.\n${END}`);
+  assert.equal(closing({ entries: [deleted()] }), END);
 });
 
 test('whether the request is fulfilled is asked as soon as something was done for it, and anew after new words', () => {
