@@ -345,8 +345,8 @@ export function stepLine(step: Step): string {
     case 'move': return `move${label(step.label, step.at)}`;
     case 'drag': return `drag${label(step.label, step.from)}`;
     case 'scroll': return `scroll ${step.direction} ${step.notches}`;
-    // Whether there was an Enter behind it makes all the difference in a chat.
-    case 'type': return `type ${quote(step.text, 200).slice(0, -1)}${/\n\s*$/.test(step.text) ? '\\n' : ''}"`;
+    // An Enter behind it sends in a chat, and one before it presses OK in a dialog.
+    case 'type': return `type "${/^\s*\n\s*\S/.test(step.text) ? '\\n' : ''}${quote(step.text, 200).slice(1, -1)}${/\n\s*$/.test(step.text) ? '\\n' : ''}"`;
     case 'press': return `press ${step.keys.join('+')}`;
     case 'open': return `open ${quote(step.what, 300)}`;
     case 'wait': return `wait ${step.ms}`;
