@@ -269,8 +269,8 @@ export const SERVICES: readonly ServiceInfo[] = [
     id: 'deepinfra', name: 'DeepInfra', group: 'hosts', protocol: 'chat', baseUrl: 'https://api.deepinfra.com/v1/openai',
     variables: ['DEEPINFRA_API_KEY'], keyPage: 'https://deepinfra.com/dash/keys', calm: EFFORT, fields: COUNT,
     models: [
-      model('nvidia/NVIDIA-Nemotron-3.5-Super-VL', 0.15, 0.5), model('Qwen/Qwen4-35B-A3B', 0.06, 0.36),
-      model('google/gemma-4-26B-A4B-it', 0.07, 0.34), model('deepseek-ai/DeepSeek-V4.1-Flash-1214', 0.2, 0.6),
+      model('Qwen/Qwen4-35B-A3B', 0.06, 0.36), model('deepseek-ai/DeepSeek-V4.1-Flash-1214', 0.2, 0.6),
+      model('google/gemma-4-26B-A4B-it', 0.07, 0.34), model('nvidia/NVIDIA-Nemotron-3.5-Super-VL', 0.15, 0.5),
     ],
   },
   {
