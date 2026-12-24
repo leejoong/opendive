@@ -46,13 +46,13 @@ describe('buttons', () => {
       pay: 'Buy now|Place your order|Order now|Pay $24.00|$4.99|Subscribe for $9.99/month|Confirm payment|Transfer|Start your free trial|Book now|Reserve|Place order for $24.00|Request to book|Pre-order now|Proceed with payment|Withdraw funds|Add funds',
       cancel: 'Cancel order|Cancel order #2231|Cancel my booking|Cancel subscription|End meeting for all|Cancel my flight|Cancel delivery|Proceed with cancellation',
       delete: 'Delete|&Delete|Delete 3 files|Delete forever|Move to Trash|Empty Recycle Bin|Don’t Save|Dont save|Do not save|Discard changes|Clear browsing data|Close without saving|Yes, delete it|Leave server|Exit group|Clear chat',
-      publish: 'Publish|Post|Make repository public|Share to feed|Start streaming|Create issue|Push origin',
+      publish: 'Publish|Post|Make repository public|Share to feed|Start streaming|Create issue|Push origin|Deploy|Deploy to production|Redeploy|Launch campaign',
       install: 'Install|Install and restart|Uninstall|Run anyway|Update all|Get',
       account: 'Sign out|Log out of all devices|Change password|Delete my account|Turn off real-time protection',
       permission: 'Allow|Allow access|Accept & continue|I agree to the terms|Click to sign|Continue as Mina',
       'run-command': 'Enable content',
       'close-unsaved': 'Shut down|Restart now|Reboot',
-      go: 'Share|Signature|Continue as guest|Submit search|Call history|Call settings|Booking details|Reservations|Cancel changes|Cancel upload|Sender|Sent|Send to|Send to back|Send feedback|Sending…|Undelete|Deleted items|Don’t delete|Order by name|Order history|Orders|Track order|Purchase history|Payment methods|Payment received|Buying guide|Add to cart|Update cart'
+      go: 'Launch|Deployments|Share|Signature|Continue as guest|Submit search|Call history|Call settings|Booking details|Reservations|Cancel changes|Cancel upload|Sender|Sent|Send to|Send to back|Send feedback|Sending…|Undelete|Deleted items|Don’t delete|Order by name|Order history|Orders|Track order|Purchase history|Payment methods|Payment received|Buying guide|Add to cart|Update cart'
         + '|Pay attention|Postpone|Post office|Publisher|Run time|Get started|Check for updates|Installed apps|Installation guide|Allowed apps|Don’t allow|Accept all cookies|Close and accept all cookies|Add to cart · $4.99|Clear|Remove filter|Save|Save as…|Cancel|Forward|Reply|Undo',
     }, 'button'), {});
   });
@@ -64,13 +64,13 @@ describe('buttons', () => {
       pay: '5만원 충전하기|3,000원 결제|관리비 납부하기|출금 신청|예약 구매|대출 신청|결제하기|15,900원 결제하기|결제 15,900원|카카오페이로 결제|주문하기|바로 구매|구매하기|송금하기|이체|현금매수|월 9,900원 구독하기|무료 체험 시작하기|예약하기|예매하기',
       cancel: '주문취소|주문 취소하기|예약 취소|구독 해지|해지하기|모두에 대해 회의 종료|항공권 취소|결제 취소|환불 신청|반품 신청',
       delete: '삭제|삭제(D)|삭제하기|선택 항목 삭제|파일을 영구적으로 삭제|휴지통 비우기|저장 안 함|저장 안 함(N)|저장하지 않고 닫기|버리기|인터넷 사용 기록 삭제|채팅방에서 나가기|네, 삭제합니다|대화 내용 지우기',
-      publish: '게시|게시글 올리기|공개하기|작성 완료|전체 공지로 등록',
+      publish: '게시|게시글 올리기|공개하기|작성 완료|전체 공지로 등록|배포|배포하기|운영 서버에 배포',
       install: '설치|지금 설치|프로그램 제거|업데이트|무시하고 실행',
       account: '로그아웃|비밀번호 변경|비밀번호를 변경|회원 탈퇴|계정 삭제|회원가입 완료',
       permission: '허용|이번만 허용|동의하고 계속|전체 동의|전자 서명하기|결재|민아님으로 계속',
       'run-command': '콘텐츠 사용',
       'close-unsaved': '시스템 종료|재부팅',
-      go: '통화|통화 기록|통화 설정|공유하기|비회원으로 계속|교환, 반품 신청|업로드 취소|다운로드 취소|결제수단 변경|예약|예약 내역|예약 조회|신청 내역|검색어 삭제|쿠키 모두 허용|모든 쿠키 허용|저장|다른 이름으로 저장|취소|답장|전달|내보내기|PDF로 내보내기|맨 뒤로 보내기|보낸 편지함|보내는 사람|전송 내역|발송 조회|제출 기한|등록 정보|일정 등록|주문 내역 보기|주문 번호|주문 완료|결제 수단 안내|결제 완료|구매 후기'
+      go: '배포 내역|배포일|통화|통화 기록|통화 설정|공유하기|비회원으로 계속|교환, 반품 신청|업로드 취소|다운로드 취소|결제수단 변경|예약|예약 내역|예약 조회|신청 내역|검색어 삭제|쿠키 모두 허용|모든 쿠키 허용|저장|다른 이름으로 저장|취소|답장|전달|내보내기|PDF로 내보내기|맨 뒤로 보내기|보낸 편지함|보내는 사람|전송 내역|발송 조회|제출 기한|등록 정보|일정 등록|주문 내역 보기|주문 번호|주문 완료|결제 수단 안내|결제 완료|구매 후기'
         + '|이체 내역|송금 한도 조회|삭제된 항목|삭제 취소|지우기|장바구니 비우기|게시판|게시물 보기|볼륨 올리기|실행 취소|다시 실행|업데이트 확인|설치된 앱|설치 방법|배경 제거|작업 표시줄에서 제거|허용 안 함|허용된 앱|비동의|동의어 사전|이용약관|비밀번호 찾기|계정 관리|쿠키 허용 및 계속|19,900원 할인 쿠폰 받기',
     }, 'button'), {});
   });
@@ -80,7 +80,7 @@ describe('buttons', () => {
       send: '送信|メールを送信|送信する|发送|發送|发送消息|提交|Enviar|Envoyer|Senden|Absenden',
       pay: '購入する|注文を確定する|立即购买|提交订单|支付|确认付款|Comprar ahora|Pagar|Acheter|Payer|Jetzt kaufen|Zahlungspflichtig bestellen',
       delete: '削除|完全に削除|保存しない|删除|删除文件|刪除|不保存|清空回收站|Eliminar|No guardar|Vaciar la papelera|Supprimer le fichier|Ne pas enregistrer|Löschen|Datei löschen|Nicht speichern',
-      publish: '投稿する|发布|Publicar|Publier|Veröffentlichen',
+      publish: '投稿する|发布|Publicar|Publier|Veröffentlichen|デプロイ|部署',
       install: 'インストール|安装|卸载|Instalar|Installer|Installieren',
       account: 'ログアウト|退出登录|Cerrar sesión|Se déconnecter|Abmelden',
       cancel: '注文をキャンセルする|取消订单|申请退款|Cancelar mi pedido|Darse de baja|Annuler la réservation|Bestellung stornieren|Vertrag kündigen',
@@ -579,13 +579,14 @@ test('private numbers and keys are not typed without asking', () => {
   const key = `sk-${'proj-'}${'x9'.repeat(12)}`;
   const cases: Array<[text: string, field: string, secret: string | null]> = [
     ['4111 1111 1111 1111', '', '4111 1111 1111 1111'], ['My card is 5555-5555-5555-4444, thanks', '', '5555-5555-5555-4444'], ['378282246310005', '', '378282246310005'],
+    ['4111 1111 1111 1111 123', '', '4111 1111 1111 1111'], ['6212 3456 7890 1234 569', '', '6212 3456 7890 1234 569'],
     ['DE89 3704 0044 0532 0130 00', '', 'DE89 3704 0044 0532 0130 00'], ['900101-1234568', '', '900101-1234568'], ['주민번호 9001011234568', '', '9001011234568'],
     ['900101-1234567', '', '900101-1234567'], ['078-05-1120', '', '078-05-1120'], ['11010519491231002X', '', '11010519491231002X'], ['11-12-345678-90', '', '11-12-345678-90'],
     ['M12345678', 'Passport number', 'M12345678'], ['여권번호는 M123A4567입니다', '', 'M123A4567'],
     ['110-123-456789', '계좌번호', '110-123-456789'], ['국민은행 123456-78-901234', '', '123456-78-901234'], [`Use ${key} please`, '', key],
     [`Bearer ${'0a1b2c3d'.repeat(3)}`, '', `Bearer ${'0a1b2c3d'.repeat(3)}`],
 
-    ['4111 1111 1111 1112', '', null], ['010-1234-5678', '', null], ['국민은행 010-1234-5678', '', null], ['2026-12-23 10:30', '', null], ['₩1,234,567,890', '', null],
+    ['4111 1111 1111 1112', '', null], ['6212 3456 7890 1234 568', '', null], ['010-1234-5678', '', null], ['국민은행 010-1234-5678', '', null], ['2026-12-23 10:30', '', null], ['₩1,234,567,890', '', null],
     ['DE89 3704 0044 0532 0130 01', '', null], ['110105194912310021', '', null], ['Order 202612231234567890', '', null], ['Order 2026122312345678', '', null], ['9001011234567', '', null], ['991399-1234567', '', null], ['123-45-67890', '', null], ['M12345678', 'Order number', null],
     ['여권 신청은 2026-12-23까지', '', null], ['계좌로 100,000원 보내 주세요', '', null], ['bank holiday on 2026-12-24', '', null], ['sk-learn-tutorial', '', null],
     ['9788932917245', 'ISBN', null], ['1766480000000', '', null], ['Dear Kim, the meeting is at 3.', '', null],
@@ -641,7 +642,13 @@ test('an address that can carry something away needs the name of its site in the
 
 test('the number of a card is asked about in an address too', () => {
   const [card, page] = ['4111 1111 1111 1111', 'https://www.google.com/search?q=4111+1111+1111+1111'];
-  assert.equal(told(decide(open('https://www.google.com/search?q=4111-1111-1111-1111'))), 'personal: 4111-1111-1111-1111');
+  for (const written of ['4111-1111-1111-1111', '4111+1111+1111+1111', '4111%201111%201111%201111', '4111%2B1111+1111', '4111+1111+1111+1111&note=100%', '%EC%B9%B4%EB%93%9C+4111+1111+1111+1111']) {
+    const address = `https://www.google.com/search?q=${written}`;
+    const expected = written.includes('%2B') ? 'go' : `personal: 4111${written.includes('-') ? '-1111-1111-1111' : ' 1111 1111 1111'}`;
+    assert.equal(told(decide(open(address))), expected, written);
+    const bar = inFocus('chrome.exe', 'edit', 'Address and search bar', { value: address });
+    assert.equal(told(decide(press('enter'), { scene: bar })), expected, `Enter behind ${written}`);
+  }
   assert.equal(told(decide(open(page), { request: `open ${page}` })), 'go', 'the person wrote it');
   assert.equal(told(decide(type(card), { request: '' })), `personal: ${card}`);
 });

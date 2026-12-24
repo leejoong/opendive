@@ -21,8 +21,8 @@ export type Line =
    * button") from chatter around the script, which is best passed over.
    */
   | { problem: string; text: string; known: boolean }
-  /** From here on, the brain writes what only the computer can know. What it plans behind that was made for a screen that it made up. */
-  | { over: true };
+  /** Behind this, the brain writes what only the computer can know. What it plans then was made for a screen that it made up. */
+  | { over: string };
 
 export interface ReaderOptions {
   measure: Measure;
@@ -55,9 +55,11 @@ const VERBS = `${WORDS}|click|double|triple|right|middle|move|drag|scroll|press|
 const VERB = String.raw`(?:(?:ctrl|alt|shift|win)\+)*(?:${VERBS})`;
 const IS_STEP = new RegExp(String.raw`^(?:left[ -]?)?${VERB}\b`, 'i');
 const HAS_WORDS = new RegExp(String.raw`^(?:${WORDS})\b`, 'i');
+/** The mark alone, in whatever it is wrapped, and at the end of a line also right behind a word. */
+const MARK = /(?:^|[\s`*([,])[!！](?=[\s`*)\].,;!！]|$)|[!！]\s*$/;
 
 /** The headings of the question, its rows, and its last lines. */
-const OF_THE_QUESTION = /^(?:(?:REQUEST|SO FAR|SCREEN|ELEMENTS|Next steps:)$|(?:in front|keyboard focus|picture): |#\d+ (?:[a-z]+ ){0,3}"|Is the (?:whole )?request fulfilled)/;
+const OF_THE_QUESTION = /^(?:(?:REQUEST|SO FAR|SCREEN|ELEMENTS|Next steps:)$|(?:in front|keyboard focus|picture): |#\d+ (?:[a-z]+ ){0,3}"|Is the (?:whole )?request fulfilled(?: by now)?\?(?: Then write done\.)?$)/;
 
 /** What some models and servers put around an answer: <answer>, <|im_end|>, <|START_TEXT|>, <|close|>response<|sep|>. */
 const WRAPPED_BEFORE = /^\s*(?:<(?:answer|nothink|\|(?:open\|>response<\|sep|[\w ]+)\|)>\s*)+/;
@@ -118,13 +120,13 @@ export class ScriptReader {
   /** Nothing is read any more once the answer has turned into the next question. */
   private next(whole: string): Line[] {
     if (this.isOver) return [];
-    const lines = this.take(whole);
+    const lines = marked(whole, this.take(whole));
     const end = lines.findIndex((line) => 'over' in line);
     const before = end < 0 ? lines : lines.slice(0, end);
     // Some repeat a heading before they begin, also when they have said something already.
     this.hasStep ||= before.some((line) => 'step' in line && line.step.do !== 'say');
     this.isOver = end >= 0 && this.hasStep;
-    return this.isOver ? [...before, { over: true }] : before;
+    return this.isOver ? [...before, lines[end]!] : before;
   }
 
   private take(whole: string): Line[] {
@@ -153,9 +155,9 @@ export class ScriptReader {
       if (this.call !== null) return [];
     }
     const start = startOf(line);
-    if (OF_THE_QUESTION.test(start)) return [{ over: true }];
-    const alone = withoutResult(start);
-    if (alone !== null) return [...this.understand(alone), { over: true }];
+    if (OF_THE_QUESTION.test(start)) return [{ over: start }];
+    const alone = withoutRemark(start);
+    if (alone) return [...this.understand(alone.step), ...(alone.isMadeUp ? [{ over: alone.step }] : [])];
     if (opensText(start)) {
       this.open = [start];
       return [];
@@ -233,7 +235,7 @@ export class ScriptReader {
       }
       case 'scroll': return [this.scroll(tail)];
       case 'type': {
-        const { careful, rest } = takeMark(tail);
+        const { careful, rest } = takeMark(tail, true);
         if (!rest.startsWith('"')) throw new Unclear('put the text in double quotes, like: type "hello"');
         const typed = words(rest).replace(/\r\n?/g, '\n');
         if (typed === '') throw new Unclear('there is nothing to type');
@@ -300,12 +302,14 @@ export class ScriptReader {
 
   /**
    * A place with its label, in either order: click #4 "File", or click "File" #4. The label alone will do as well.
-   * Beside a label, a single number can only be that of an element: click [4] "File", or click "File" 4.
+   * Beside it, a number in brackets is that of an element: click [4] "File". A bare one may be anything, also how
+   * often to click, and pressing #3 for that could do harm. Then the label decides.
    */
   private place(whole: string): { target: Target; label: string } {
-    const text = whole.replace(/^\s*(?:on|at|to)\s+/i, '').replace(/^\s*(?:\[(\d{1,4})\]|(\d{1,4})(?=\s+"))/, (_, a?: string, b?: string) => `#${a ?? b}`);
+    const text = whole.replace(/^\s*(?:on|at|to)\s+/i, '').replace(/^\s*\[(\d{1,4})\]/, '#$1')
+      .replace(/^\s*\d{1,4}(?=\s+")/, '').replace(/^(\s*"(?:[^"\\]|\\.)*")\s*\d{1,4}\s*$/, '$1');
     const early = quoted(text);
-    const rest = early?.after.replace(/^\s*at\s+/i, '').trim().replace(/^\[?(\d{1,4})\]?$/, '#$1') ?? '';
+    const rest = early?.after.replace(/^\s*at\s+/i, '').trim().replace(/^\[(\d{1,4})\]$/, '#$1') ?? '';
     const { target, after } = this.target(/^[#(\[\d]/.test(rest) ? rest : text);
     return { target, label: (quoted(after)?.inside ?? words(after)) || (early?.inside ?? '') };
   }
@@ -345,20 +349,38 @@ const unclosed = (text: string): Line => ({
   known: true,
 });
 
+/** What came of a step, in the words that the brain has read of the steps before: reacted: now in front: …, or the edit "City" holds … */
+const RESULT = /^["'`*([]*(?:(?:shown|reacted|nothing|failed|now in front|new on the screen)\b|the (?:[a-z]+ ){1,3}")/i;
+
 /**
- * Small models do not stop after a step. They go on with what came of it, the
- * way they have read it of the steps before: click "File"  => reacted: the
- * screen changed. Gives the step alone, or null when no such thing stands there.
+ * Small models do not stop after a step. They go on with what came of it, as if
+ * they had seen it: click "File"  => reacted: the screen changed. Others only say
+ * what the step is for: click "File" => opens the menu. Gives the step alone, or
+ * null when nothing of that kind stands there.
  */
-function withoutResult(line: string): string | null {
+function withoutRemark(line: string): { step: string; isMadeUp: boolean } | null {
   const [step, ...rest] = splitAtArrows(line);
   if (!IS_STEP.test(step!)) return null;
+  const hasWords = HAS_WORDS.test(step!);
+  // Only straight quotes tell where the words end: done It is under Settings => Display, or type(text='x => x + 1').
+  const isQuoted = /^\w+\s*\(?\s*"/.test(step!);
+  if (hasWords && !isQuoted && !RESULT.test(rest[0] ?? '')) return null;
   // Behind the first arrow of a drag stands a place.
   const place = /^(?:drag|move)\b/i.test(step!) && /^[#(\d"]/.test(rest[0] ?? '') ? ` => ${rest.shift()}` : '';
   if (rest.length === 0) return null;
   // The quotes in a text are not always escaped, and then the arrow is a part of it: type "print("a => b")"
-  const isText = HAS_WORDS.test(step!) && closesQuote(line) && (!step!.endsWith('"') || rest[0]!.startsWith('"'));
-  return isText ? null : step + place;
+  const isText = hasWords && isQuoted && closesQuote(line) && (!step!.endsWith('"') || rest[0]!.startsWith('"'));
+  return isText ? null : { step: `${step}${place}`.trim(), isMadeUp: RESULT.test(rest[0]!) };
+}
+
+/**
+ * Nobody is asked when the mark for a step with consequences gets lost, so it
+ * counts however it was written: press("delete", !), or click #2 => starts it !
+ * Behind the last quote it is no part of a text.
+ */
+function marked(whole: string, lines: Line[]): Line[] {
+  if (!MARK.test(whole.slice(whole.lastIndexOf('"') + 1).replace(/'(?:[^'\\]|\\.)*'/g, ''))) return lines;
+  return lines.map((line) => ('step' in line && 'careful' in line.step ? { step: { ...line.step, careful: true } } : line));
 }
 
 /** The parts of a line between the arrows that stand outside of all quotes. */
@@ -385,15 +407,22 @@ const QUOTED = /"(?:[^"\\]|\\.)*"/g;
 /** One place, and another one behind an arrow or a "to". Names in quotes have become a 0. */
 const TWO_PLACES = /\d\s*\)?\s*(?:(?:[-=]>|→|\b(?:on)?to\b)\s*[#(]?\s*\d|,\s*#)/i;
 
-/** Takes the mark for a step with consequences off the end of a line. */
-function takeMark(text: string): { careful: boolean; rest: string } {
-  const trimmed = text.trim();
+/**
+ * Takes the mark off the end of a line. Some put it in brackets, and some a
+ * remark behind it: press delete ! // removes the file
+ */
+function takeMark(text: string, hasWords = false): { careful: boolean; rest: string } {
+  const trimmed = text.trim().replace(/[([]\s*[!！]\s*[)\]]$|！$/, '!');
   // Inside quotes an exclamation mark is just a character.
-  if (!trimmed.endsWith('!')) return { careful: false, rest: trimmed };
-  const before = trimmed.slice(0, -1).trimEnd();
-  const quotes = trimmed.replace(/\\./g, '').split('"').length - 1;
-  if (quotes % 2 === 1 && !before.endsWith('"')) return { careful: false, rest: trimmed };
-  return { careful: true, rest: before };
+  if (trimmed.endsWith('!')) {
+    const before = trimmed.slice(0, -1).trimEnd();
+    const quotes = trimmed.replace(/\\./g, '').split('"').length - 1;
+    return quotes % 2 === 0 || before.endsWith('"') ? { careful: true, rest: before } : { careful: false, rest: trimmed };
+  }
+  const early = hasWords ? null : /(?<=^|[\s"\])\d])(?:[!！]|\([!！]\)|\[[!！]\])(?=\s)/.exec(trimmed.replace(QUOTED, (name) => '"'.repeat(name.length)));
+  if (!early) return { careful: false, rest: trimmed };
+  const [before, after] = [trimmed.slice(0, early.index).trim(), trimmed.slice(early.index + early[0].length).trim()];
+  return { careful: true, rest: before === '' || /^(?:[-=]>|→|[([]?\s*#?\d|")/.test(after) ? `${before} ${after}`.trim() : before };
 }
 
 /** The name in quotes at the beginning, and what comes after it. A quote with a letter right behind it belongs to the name. */

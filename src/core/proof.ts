@@ -132,27 +132,41 @@ const joined = (left: string, now: string): Proof => ({ level: 'failed', detail:
 /** The number that another one was typed behind. Many programs put the commas into a number by themselves. */
 function numberBefore(before: string, typed: string, now: string): string {
   const [old, number, all] = [before, typed, now].map((text) => plain(text).replace(/,/g, '')) as [string, string, string];
-  return /^\d/.test(number) && all === old + number ? /(?:\d[\d.,]*)?\d$/.exec(plain(before))?.[0] ?? '' : '';
+  // A comma in front makes another number of it.
+  if (!/^\d/.test(plain(typed)) || all !== old + number) return '';
+  // 010 and +82 are how a phone number begins, unless it is there from its beginning once more.
+  if (/(?:^|[^\d.,])0\d+$|(?:^|[\s(])\+\d{1,3}$/.test(plain(before)) && !number.startsWith('0')) return '';
+  return /(?:\d[\d.,]*)?\d$/.exec(plain(before))?.[0] ?? '';
 }
 
 /** In a field the caret may stand in front of a number as well, above all where amounts are written on the right. */
 export function joinedInField(typed: string, before: Element | null, now: Element | null): Proof | null {
-  if (!before || !now || now.secret) return null;
+  if (!before || !now || now.secret || !isSameThing(before, now)) return null;
   const [old, there] = [before, now].map((field) => field.beforeCaret ?? field.value ?? '') as [string, string];
   const next = now.value?.startsWith(there) ? now.value.slice(there.length) : '';
-  const isInFront = /\d$/.test(plain(typed)) && /^\d/.test(next) && before.value?.endsWith(next);
+  const isInFront = /\d$/.test(typed) && /^\d/.test(next) && before.value?.endsWith(next);
   const left = isInFront ? /^[\d.,]*/.exec(next)![0] : numberBefore(old, typed, there);
   return left ? joined(left, `the ${nameOf(now)} holds "${plain(`${there.slice(-60)}${next.slice(0, 60)}`)}"`) : null;
+}
+
+/** Not every field knows Ctrl+A. Then the new words stand beside the old ones, and neither is what somebody wanted. */
+export function addedTo(typed: string, before: Element | null, now: Element | null): Proof | null {
+  if (!before || !now || now.secret || !isSameThing(before, now)) return null;
+  const [old, there] = [before, now].map((field) => field.value ?? field.beforeCaret ?? '') as [string, string];
+  if (letters(old) === '' || !letters(there).includes(letters(typed)) || letters(there).replace(letters(typed), '') !== letters(old)) return null;
+  return { level: 'failed', detail: `it was added to the "${plain(old).slice(0, 80)}" that stood there, because ctrl+a has selected nothing` };
 }
 
 /**
  * The number that a key of a calculator has left on the display, or '' when it
  * was another button. Some keys are called "7", others "Seven", and then the
  * display tells it: one digit more than before, or a single one. A zero alone
- * goes away as soon as a digit follows.
+ * goes away as soon as a digit follows, and so does a result, which stands
+ * below "5 + 3 =".
  */
 export function numberAfterKey(button: string, before: ReadonlyArray<string>, now: ReadonlyArray<string>): string {
   if (/^[1-9]$/.test(button)) return button;
+  if (now.some((name) => /=\s*$/.test(name))) return '';
   const bare = (name: string): string => plain(name).replace(/,/g, '');
   const old = new Set(before.map(bare));
   const display = now.find((name) => /(?:^|[^\d.,])[1-9]$/.test(plain(name)) || (/\d\d$/.test(bare(name)) && old.has(bare(name).slice(0, -1))));
@@ -222,11 +236,11 @@ const contains = (element: Element, at: Spot): boolean =>
 const isSameThing = (a: Element, b: Element): boolean => a.role === b.role && a.name === b.name
   && a.box.x < b.box.x + b.box.w && b.box.x < a.box.x + a.box.w && a.box.y < b.box.y + b.box.h && b.box.y < a.box.y + a.box.h;
 
-/** What the program itself says is different now, in words. Null when it says nothing new. */
-function sceneNews(before: Scene, now: Scene): string | null {
+/** What the program itself says is different now, in words. Null when it says nothing new. A button that was pressed has the focus, and that alone is not new. */
+function sceneNews(before: Scene, now: Scene, pressed: Element | null = null): string | null {
   if (now.app !== before.app || calm(now.title) !== calm(before.title)) return `now in front: ${inFront(now)}`;
   const [a, b] = [before.focus, now.focus];
-  if (!b) return null;
+  if (!b || (pressed && isSameThing(b, pressed))) return null;
   if (!a || a.role !== b.role || a.name !== b.name || Math.abs(a.box.x - b.box.x) > 0.002 || Math.abs(a.box.y - b.box.y) > 0.002) {
     return `the keyboard focus is now on: ${nameOf(b)}${b.role === 'combo box' && b.value ? `, holding "${plain(b.value).slice(0, 120)}"` : ''}`;
   }
@@ -245,13 +259,13 @@ function standingNews(before: Element, now: Element): string | null {
 }
 
 /** Waits until something is different besides these places, then until the picture holds still. Null when nothing ever was. */
-async function reaction(watching: Watching, limitMs: number, besides: ReadonlyArray<Box> = []): Promise<Seen | null> {
+async function reaction(watching: Watching, limitMs: number, besides: ReadonlyArray<Box> = [], pressed: Element | null = null): Promise<Seen | null> {
   const { body, clock, signal, before, restless } = watching;
   const start = clock.now();
   for (;;) {
     const [print, scene] = await Promise.all([body.glance(), body.front()]);
     const cells = outside(without(compare(before.print, print), restless), print, besides);
-    if (countCells(cells) >= 2 || sceneNews(before.scene, scene)) return settle(watching, print);
+    if (countCells(cells) >= 2 || sceneNews(before.scene, scene, pressed)) return settle(watching, print);
     if (clock.now() - start >= limitMs) return null;
     await clock.sleep(LOOK_EVERY_MS, signal);
   }
@@ -323,6 +337,7 @@ function choice(entry: Element | null, now: Element | null): Proof | null {
 
 /** They select what is in a field, or go to its beginning or its end. */
 const WITHIN: ReadonlySet<string> = new Set(['ctrl+a', 'home', 'end', 'ctrl+home', 'ctrl+end', 'shift+home', 'shift+end', 'ctrl+shift+home', 'ctrl+shift+end']);
+const TO_AN_END: ReadonlySet<string> = new Set(['end', 'ctrl+end', 'shift+end', 'ctrl+shift+end']);
 const TAKING_OUT: ReadonlySet<string> = new Set(['delete', 'backspace', 'ctrl+x']);
 /** They lead to a field, and in a new tab the address bar has the keyboard focus from the beginning. */
 const TO_ADDRESS: ReadonlySet<string> = new Set(['ctrl+l', 'alt+d', 'f6']);
@@ -336,10 +351,12 @@ function asBefore(keys: readonly string[], field: Element | null): Proof | null 
   if (!field || !EDITABLE.has(field.role)) return null;
   const chord = keys.join('+');
   const held = field.value ?? field.beforeCaret;
+  // A web page is a document too, and there these keys should have moved something. Only a text has words before its caret.
+  if (field.role === 'document' && !field.beforeCaret && (TO_AN_END.has(chord) || (held === undefined && WITHIN.has(chord) && chord !== 'ctrl+a'))) return null;
   const kind = fieldOf(field.name);
   let state: string;
   if ((kind === 'address bar' && TO_ADDRESS.has(chord)) || (kind === 'search' && TO_SEARCH.has(chord))) state = 'had the keyboard focus already';
-  else if (held === '' && (WITHIN.has(chord) || TAKING_OUT.has(chord))) state = 'is empty';
+  else if (held === '' && (WITHIN.has(chord) || TAKING_OUT.has(chord))) state = field.role === 'document' ? 'has nothing before its caret' : 'is empty';
   else if (WITHIN.has(chord) || (held === undefined && TAKING_OUT.has(chord))) state = 'was like that already';
   else return null;
   return { level: 'nothing', detail: `nothing to see, because the ${nameOf(field)} ${state}`, idle: true };
@@ -354,12 +371,13 @@ async function proveReaction(deed: Deed, target: Element | null, watching: Watch
   let standing = await stands();
   /** What lights up under the pointer, and what no longer does. */
   const lit = deed.do === 'click' && target ? [target.box, ...(watching.left ? [watching.left] : [])] : [];
+  const pressed = target && PRESSABLE.has(target.role) ? target : null;
   const isOnlyLit = ({ cells, print, scene }: Seen, others = 0): boolean => (
-    lit.length > 0 && countCells(outside(cells, print, lit)) <= others && !sceneNews(before.scene, scene));
+    lit.length > 0 && countCells(outside(cells, print, lit)) <= others && !sceneNews(before.scene, scene, pressed));
   // A button lights up at once, and what it does may take a moment longer. One more cell is a caret.
-  if (seen && !standing && target && PRESSABLE.has(target.role) && isOnlyLit(seen, 1)) {
-    const later = await reaction(watching, REACTION_MS - (clock.now() - start), lit);
-    if (later) [seen, standing] = [later, await stands()];
+  if (seen && !standing && pressed && isOnlyLit(seen, 1)) {
+    const later = await reaction(watching, REACTION_MS - (clock.now() - start), lit, pressed);
+    [seen, standing] = [later ?? await settle(watching, await watching.body.glance()), await stands()];
   }
   const chosen = seen && choice(deed.do === 'click' ? target : before.scene.focus, seen.scene.focus);
   if (chosen) return chosen;
@@ -383,7 +401,12 @@ async function proveReaction(deed: Deed, target: Element | null, watching: Watch
     if (deed.do === 'scroll') return { level: 'nothing', detail: 'nothing moved; this may be the end of it, or the wrong place to scroll' };
     return { level: 'nothing', detail: 'nothing on the screen changed' };
   }
-  if (isOnlyLit(seen)) return { level: 'reacted', detail: 'only the thing itself looks different, which may be no more than a highlight' };
+  if (isOnlyLit(seen)) {
+    // A row goes dark when the pointer leaves it, and it also looks different with the flag that the button gave it.
+    const isAlone = countCells(outside(seen.cells, seen.print, [target!.box])) < 2;
+    return { level: 'reacted', detail: isAlone ? 'only the thing itself looks different, which may be no more than a highlight'
+      : 'only the thing itself and what was clicked before it look different, which may be no more than a highlight' };
+  }
   return { level: 'reacted', detail: sceneNews(before.scene, seen.scene) ?? 'the screen changed' };
 }
 

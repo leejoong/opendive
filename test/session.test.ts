@@ -84,6 +84,51 @@ describe('working', () => {
     assert.match(told(2), /type "3" {2}=> failed: it was joined to the "1" that stood there, and the edit "Quantity" holds "13" now\./);
   });
 
+  test('but whoever has put the caret behind a number, or has begun with it, means to go on with it', async () => {
+    const typed = async (value: string, answer: string, isHasty = false): Promise<string> => {
+      const text = { role: 'edit', name: 'Text', x: 0.3, y: 0.3, value, beforeCaret: value };
+      body = new FakeBody(clock);
+      body.things = [text];
+      body.focus = body.things[0]!;
+      body.beforeDeed = (deed) => {
+        if (deed.do === 'press' && deed.keys[0] === 'backspace') body.focus!.value = body.focus!.beforeCaret = body.focus!.value!.slice(0, -1);
+        if (deed.do === 'press') body.paint(0.3, 0.3);
+      };
+      const session = start([`${answer}\n`, 'done "ok"', 'yes "ok"', 'done "ok"', 'yes "ok"']);
+      brain.hasty = isHasty;
+      await session.run();
+      return `${body.things[0]!.value}, ${[...told(2).matchAll(/\ntype "[^\n]*=> (\w+)/g)].at(-1)![1]}`;
+    };
+    assert.equal(await typed('Budget 2025', 'press backspace\ntype "6"'), 'Budget 2026, shown');
+    assert.equal(await typed('15', 'press end\ntype "0"'), '150, shown');
+    assert.equal(await typed('', 'type "1234"\ntype "5678"'), '12345678, shown');
+    // It has forgotten that something stands there, or a small one believes that one Backspace empties the field.
+    assert.equal(await typed('15', 'press ctrl+s\ntype "3"'), '153, failed');
+    assert.equal(await typed('10', 'press backspace\ntype "3"', true), '13, failed');
+    assert.equal(await typed('', 'press ctrl+s\ntype "48"\ntype "48"'), '4848, failed');
+  });
+
+  test('nor has a text that stands beside what Ctrl+A should have selected', async () => {
+    const saved: string[] = [];
+    body.things = [{ role: 'edit', name: 'Note', x: 0.3, y: 0.3, value: 'At the door', beforeCaret: 'At the door' },
+      { role: 'button', name: 'Save', x: 0.6, y: 0.3, onPress: (screen) => saved.push(screen.things[0]!.value!) }];
+    await start(['click #1 "Note"\npress ctrl+a\ntype "Call me."\nclick #2 "Save"\n', 'done "ok"']).run();
+    assert.deepEqual(saved, []);
+    assert.match(told(2), /\ntype "Call me\." {2}=> failed: it was added to the "At the door" that stood there, because ctrl\+a has selected nothing\./);
+  });
+
+  test('once a field is empty, the rest of a row of Backspaces has nothing to do', async () => {
+    body.things = [{ role: 'edit', name: 'City', x: 0.3, y: 0.3, value: 'Rom', beforeCaret: 'Rom' }];
+    body.beforeDeed = (deed) => {
+      const { focus } = body;
+      if (deed.do !== 'press' || !focus?.value) return;
+      focus.value = focus.beforeCaret = focus.value.slice(0, -1);
+      body.paint(0.3, 0.3);
+    };
+    const outcome = await start(['click #1 "City"\npress backspace x10\ntype "Lisbon"\n', 'done "ok"']).run();
+    assert.deepEqual([outcome.state, body.things[0]!.value, deeds().filter((deed) => deed === 'press').length], ['done', 'Lisbon', 4]);
+  });
+
   test('nor in a program that only shows its text, unless one digit is entered after the other', async () => {
     const counts = (first: string, then: string, more: string): Promise<string> => {
       const total = { role: 'text', name: 'Total 0', x: 0.8, y: 0.8 };
@@ -102,11 +147,30 @@ describe('working', () => {
     assert.match(await counts('C', '37', 'Display is 37'), /^type "37" {2}=> reacted: .*; new on the screen: .*"Display is 37", "Total 1,037"\.$/);
   });
 
+  test('what a field says of itself counts more than what the screen shows now, and what may have stood there before says nothing', async () => {
+    const typed = async (sees: boolean, tells: boolean): Promise<string> => {
+      body = new FakeBody(clock);
+      body.things = [{ role: 'edit', name: 'Search', x: 0.3, y: 0.3, ...(tells && { value: '', beforeCaret: '' }) }, { role: 'link', name: '1', x: 0.3, y: 0.9 }, { role: 'text', name: '12', x: 0.6, y: 0.5 }];
+      body.focus = body.things[0]!;
+      body.beforeDeed = (deed) => {
+        if (tells) body.things.push({ role: 'list item', name: 'Room 12', x: 0.6, y: 0.7 });
+        else if (deed.do === 'type') { body.focus = null; body.paint(0.3, 0.3); }
+      };
+      if (tells) body.things.push({ role: 'list item', name: 'Room 1', x: 0.6, y: 0.8 });
+      const session = start(['type "2"\n', 'done "ok"', 'yes "ok"', 'done "ok"', 'yes "ok"']);
+      Object.assign(brain, { sees, hasty: true });
+      await session.run();
+      return /\ntype "2" {2}=> (\w+)/.exec(told(2))![1]!;
+    };
+    assert.deepEqual([await typed(false, true), await typed(true, true), await typed(true, false)], ['shown', 'shown', 'reacted']);
+  });
+
   test('what the brain makes up about its step is not believed', async () => {
     body.things = [field(), { role: 'button', name: 'Send', x: 0.6, y: 0.3 }];
     const outcome = await start(['click #1 "Subject"  => shown: the edit "Subject" holds "Hello".\nclick #2 "Send"\ndone "Sent."\n', 'done "ok"']).run();
     assert.deepEqual([outcome.text, deeds()], ['ok', ['click']]);
-    assert.match(told(2), /SO FAR\nclick "Subject" {2}=> shown: the edit "Subject" has the keyboard focus\.\n\n/);
+    assert.match(told(2), /SO FAR\nclick "Subject" {2}=> shown: the edit "Subject" has the keyboard focus\.\n\(your last answer was read up to "click #1 \\"Subject\\"", and nothing behind that was carried out\. [^\n]+\)\n\n/);
+    assert.ok(!told(2).includes('holds "Hello"') && !told(2).includes('Hello'), 'nor repeated');
   });
 
   test('and it is stopped there, because it may go on for ever', async () => {
@@ -126,10 +190,28 @@ describe('working', () => {
   });
 
   test('one that only looks hears that nothing has changed, and is ended', async () => {
-    const outcome = await start(Array<Answer>(9).fill('look\n')).run();
-    assert.deepEqual([outcome.state, outcome.why, brain.turns.length], ['stuck', 'no-effect', 6]);
-    assert.ok(!told(2).includes('nothing has changed'));
-    assert.match(told(3), /\(look: nothing has changed since you looked\. Do what is still missing\)/);
+    for (const [isHasty, more] of [[false, ', or write wait 5000 before look when it only needs time'], [true, '']] as const) {
+      const session = start(Array<Answer>(9).fill('look\n'));
+      brain.hasty = isHasty;
+      const outcome = await session.run();
+      assert.deepEqual([outcome.state, outcome.why, brain.turns.length], ['stuck', 'no-effect', 6]);
+      assert.ok(!told(2).includes('nothing has changed'));
+      assert.ok(told(3).includes(`(look: nothing has changed since you looked. Do what is still missing${more})`));
+    }
+  });
+
+  test('one that was read only up to a result it made up hears of it', async () => {
+    body.things = [{ role: 'button', name: 'File', x: 0.3, y: 0.3 }];
+    await start(['wait 1000 => shown: the page\nclick #1 "File"\n', 'click #1 "File" => reacted: a menu\nclick #1 "File"\n', 'done "ok"']).run();
+    assert.match(told(2), /\n\(your last answer was read up to "wait 1000", and nothing behind that was carried out\. Answer with steps alone: what comes of them is told to you\)\n/);
+    assert.deepEqual(deeds(), ['click']);
+
+    const outcome = await start(Array<Answer>(9).fill('note "27"\nSO FAR\nnote "27"\n')).run();
+    assert.deepEqual([outcome.state, outcome.why, brain.turns.length], ['stuck', 'no-effect', 5], 'and it is ended when it does not listen');
+    // Whoever has done something sees what came of it, and has to hear the rest only once.
+    const click = 'click #1 "File" => reacted: a menu\nclick #1 "File"\n';
+    await start([click, click, click, 'done "ok"']).run();
+    assert.equal(told(4).split('your last answer').length, 2);
   });
 
   test('but it may wait for something, or watch it change', async () => {
@@ -527,6 +609,11 @@ describe('a brain that calls things done too early', () => {
     body.things = [{ role: 'button', name: '7', x: 0.2, y: 0.5, onPress: (screen: FakeBody) => { screen.focus = screen.things[1]!; } }, { ...field(), value: '', beforeCaret: '' }];
     await hasty(['click #1 "7"\ntype "10 o\'clock"\n', 'stuck "no"']).run();
     assert.equal(body.focus?.value, "10 o'clock");
+    // So has one that only is a field: what is written there stands behind nothing on the page.
+    body = new FakeBody(clock);
+    body.things = [{ role: 'button', name: 'By card', x: 0.2, y: 0.5, onPress: (screen: FakeBody) => { screen.focus = screen.things[1]!; } }, { role: 'edit', name: 'Amount', x: 0.5, y: 0.2 }, { role: 'text', name: 'Step 2', x: 0.5, y: 0.1 }];
+    await hasty(['click #1 "By card"\ntype "37"\n', 'stuck "no"']).run();
+    assert.deepEqual(deeds(), ['click', 'type']);
   });
 
   test('does not turn off what is on already, unless it says so again', async () => {
@@ -1130,6 +1217,27 @@ describe('asking the person', () => {
     const asked: string[] = [];
     await start(['type "Tea\\t3" !\n', 'stuck "x"'], { approve: async ({ about }) => { asked.push(about); return false; } }).run();
     assert.deepEqual([asked, body.deeds.length], [['Tea\t3'], 1]);
+  });
+
+  test('a number in parts for several fields is asked about as one, and no yes to it reaches a password field', async () => {
+    const parts = (): void => {
+      body.things = ['1', '2', '3', '4', 'CVC'].map((name, i) => ({ role: 'edit', name, x: 0.1 + i * 0.2, y: 0.5, value: '', beforeCaret: '', secret: name === 'CVC' }));
+      body.focus = body.things[0]!;
+      body.deeds.length = 0;
+      body.beforeDeed = (deed) => { if (deed.do === 'press') body.focus = body.things[body.things.indexOf(body.focus!) + 1]!; };
+    };
+    const typed = async (line: string, isAllowed: boolean): Promise<[asked: string[], values: string[]]> => {
+      parts();
+      const asked: string[] = [];
+      await start([`${line}\n`, 'stuck "x"'], { approve: async ({ reason, about }) => { asked.push(`${reason}: ${about}`); return isAllowed; } }).run();
+      return [asked, body.things.map(({ value }) => value ?? '')];
+    };
+    const card = 'type "4111\\t1111\\t1111\\t1111\\t123"';
+    assert.deepEqual(await typed(card, true), [['personal: 4111 1111 1111 1111'], ['4111', '1111', '1111', '1111', '']]);
+    assert.deepEqual(await typed(card, false), [['personal: 4111 1111 1111 1111'], ['', '', '', '', '']]);
+    assert.deepEqual(await typed('type "900101\\t1234567"', true), [['personal: 900101 1234567'], ['900101', '1234567', '', '', '']]);
+    assert.deepEqual(await typed('type "a\\tb\\tc\\td\\thunter2" !', true), [['brain: a\tb\tc\td\thunter2'], ['a', 'b', 'c', 'd', '']]);
+    assert.deepEqual(await typed('type "3200\\t4100\\t3900\\t5201"', true), [[], ['3200', '4100', '3900', '5201', '']], 'four numbers are no card');
   });
 
   test('a yes is not lost where the picture never rests', async () => {

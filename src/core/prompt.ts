@@ -186,14 +186,22 @@ function stillOpen(scene: Scene): string {
 /** What is written there is not for anybody to read. */
 const STAYS_HERE: ReadonlySet<Field | null> = new Set(['search', 'password', 'address bar']);
 
-/** A letter that is written looks like a letter that was sent. Some fields keep their text after that, so a button that was pressed since says nothing. */
+/** A letter that is written looks like a letter that was sent. Some fields keep their text after that, so whatever may have sent it counts. */
 function unsent({ entries, scene: { elements, focus } }: TurnInput): string {
   const button = elements.find(({ role, name, enabled }) => role === 'button' && enabled && isSender(name));
-  if (!button || focus?.role !== 'edit' || focus.secret || STAYS_HERE.has(fieldOf(focus.name)) || (focus.value ?? focus.beforeCaret ?? '').trim() === '') return '';
-  const steps = entries.flatMap((entry) => (entry.kind === 'step' ? [entry.step] : []));
-  const typed = steps.findLastIndex((step) => step.do === 'type');
-  const isPressed = steps.slice(typed + 1).some((step) => step.do === 'click' && isExactly(step.label, button.name));
-  return typed < 0 || isPressed ? '' : `What stands in ${quote(focus.name, 80)} has not been sent yet (#${button.id} ${quote(button.name, 80)}).`;
+  const text = focus?.value ?? focus?.beforeCaret ?? '';
+  if (!button || focus?.role !== 'edit' || focus.secret || STAYS_HERE.has(fieldOf(focus.name)) || text.trim() === '') return '';
+  // In a letter, Enter begins a new line. Where there is only one, it sends.
+  const isOneLine = !/[\r\n]/.test(text);
+  const maySend = ({ step, isAllowed }: Extract<Entry, { kind: 'step' }>): boolean => {
+    if (step.do === 'type') return isOneLine && step.text.endsWith('\n');
+    if (step.do === 'press' && step.keys.join('+') === 'enter') return isOneLine;
+    return isAllowed === true || (step.do === 'click' && isExactly(step.label, button.name));
+  };
+  const steps = entries.filter((entry) => entry.kind === 'step');
+  const typed = steps.findLastIndex(({ step }) => step.do === 'type');
+  // "Not yet" would send what was only to be written.
+  return typed < 0 || steps.slice(typed).some(maySend) ? '' : `What stands in ${quote(focus.name, 80)} is written and not sent (#${button.id} ${quote(button.name, 80)}).`;
 }
 
 const VERDICT = /^[^\p{L}\p{N}]*(?:(?:final )?answer[^\p{L}\p{N}]+)?(yes|no|not yet|네|예|아니[요오]|아뇨)(?![\p{L}\p{N}])([^\p{L}\p{N}"'“‘]*)(.*)$/iu;

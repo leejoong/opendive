@@ -208,10 +208,12 @@ describe('what stays unclear is reported, not guessed', () => {
   });
 });
 
-test('beside a label, one number is that of an element', () => {
-  for (const line of ['click 4 "File"', 'click "File" 4', 'click [4] "File"', 'click "File" [4]', 'click [4]: "File"']) {
+test('beside a label, a number in brackets is that of an element, and a bare one may be anything', () => {
+  for (const line of ['click [4] "File"', 'click "File" [4]', 'click [4]: "File"', 'click "File" #4']) {
     assert.deepEqual(steps(line), [click({ label: 'File' })], line);
   }
+  // Somebody wants to click "+" three times, and #3 may be "Empty the basket".
+  for (const line of ['click "+" 3', 'click 3 "+"', 'click "+"']) assert.deepEqual(steps(line), [click({ at: { by: 'name', name: '+' }, label: '+' })], line);
   assert.deepEqual(steps('click 500 250 "File"'), [click({ at: { by: 'spot', spot: { x: 0.5, y: 0.5 } }, label: 'File' })]);
   assert.deepEqual(steps('click [500, 250]'), [click({ at: { by: 'spot', spot: { x: 0.5, y: 0.5 } } })]);
 });
@@ -221,22 +223,30 @@ describe('what only the computer can know', () => {
 
   test('what came of a step is not for the brain to write, and nothing behind it counts', () => {
     const [step, ...more] = read('click "File"  => reacted: now in front: "Files" (files).\nclick #7 "Trip plan"\ndone "Renamed."');
-    assert.deepEqual([step, more], [{ step: click({ at: { by: 'name', name: 'File' }, label: 'File' }) }, [{ over: true }]]);
+    assert.deepEqual([step, more], [{ step: click({ at: { by: 'name', name: 'File' }, label: 'File' }) }, [{ over: 'click "File"' }]]);
     const made: Record<string, string[]> = {
-      type: ['type "30"  => slider changes to 30.', 'type "Lisbon" => the edit "City" holds "Lisbon"'],
-      press: ['press ctrl+s => saved'],
-      look: ['look => the screen'],
+      type: ['type "Lisbon" => shown: the edit "City" holds "Lisbon"', 'type "Lisbon" => the edit "City" holds "Lisbon"', 'type "Wi-Fi" => the text field "Wi-Fi" is now focused'],
+      press: ['press ctrl+s => "reacted: the screen changed"', 'press ctrl+s => **Nothing** happens'],
+      look: ['look => reacted: the screen'],
       done: ['done "It is there" => shown: "Saved"'],
       note: ['note total 27 => shown: noted'],
       scroll: ['1. scroll down 5  => nothing: nothing moved', 'scroll down 5 => nothing: it was list "Goods"'],
-      click: ['click "File" => "Files" opens', 'left click #4 => 2 new windows', 'ctrl+click #4 => shown', 'click(#4) => reacted: "Fil'],
+      click: ['left click #4 => failed: 2 windows', 'ctrl+click #4 => shown', 'click(#4) => reacted: "Fil'],
       drag: ['drag #1 "a" => #2 "b"  => shown: moved', 'move #1 => #2 => reacted: the screen changed'],
     };
     for (const [kind, lines] of Object.entries(made)) {
       for (const line of lines) assert.deepEqual(kinds(`${line}\nclick #4`), [kind, 'over'], line);
     }
     assert.deepEqual(kinds('click #4 "File" => shown: it is open'), ['click', 'over'], 'also at the very end');
-    assert.deepEqual(read('type "Lisbon" => the edit "City" holds "Lisbon"')[0], { step: { do: 'type', text: 'Lisbon', careful: false } });
+    assert.deepEqual(read('type "Lisbon" => shown: the edit "City" holds "Lisbon"')[0], { step: { do: 'type', text: 'Lisbon', careful: false } });
+  });
+
+  test('a remark on what a step is for is no result', () => {
+    for (const line of ['type "30"  => slider changes to 30.', 'type "Lisbon" => writes the city into the edit "City"', 'press ctrl+s => saved', 'click "File" => "Files" opens', 'left click #4 => 2 new windows', 'wait 1000 => the page has loaded', 'drag #1 => #2 => moves it']) {
+      const [first, ...more] = kinds(`${line}\nclick #4`);
+      assert.deepEqual(more, ['click'], line);
+      assert.deepEqual(read(line), read(line.slice(0, line.lastIndexOf('=>'))), `${line}: ${first}`);
+    }
   });
 
   test('an arrow may stand in a text, and between two places', () => {
@@ -244,6 +254,9 @@ describe('what only the computer can know', () => {
     assert.deepEqual(steps('type "const f = x => shown;"'), [{ do: 'type', text: 'const f = x => shown;', careful: false }]);
     for (const text of ['$x["a"] => y', 'print("a => b")', 'a" => "b']) assert.deepEqual(steps(`type "${text}"`), [{ do: 'type', text, careful: false }]);
     assert.deepEqual(steps('click #4 "a => b"'), [click({ label: 'a => b' })]);
+    // Only straight quotes tell where the words end.
+    for (const text of ['It is under Settings => Display.', '“x => x + 1”']) assert.deepEqual(kinds(`done ${text}`), ['done'], text);
+    assert.deepEqual(kinds('done It is there => shown: "Saved"\nclick #4'), ['done', 'over']);
     assert.deepEqual(kinds('drag #1 "a" => #2 "b"\ndrag #1 => #2\nmove #3 "photo" => 200,300\nFiles => opens\nlook'), ['drag', 'drag', 'drag', '? there is no step called "Files"', 'look']);
   });
 
@@ -252,6 +265,7 @@ describe('what only the computer can know', () => {
       assert.deepEqual(kinds(`click #4\n${line}\nclick #5`), ['click', 'over'], line);
       assert.deepEqual(kinds(`say "On it."\n${line}\nclick #5`), ['say', 'click'], `${line}, before it has begun`);
     }
+    assert.deepEqual(kinds('press ctrl+c\nIs the request fulfilled by now? Not yet.\nclick #5').filter((kind) => !kind.startsWith('?')), ['press', 'click'], 'that is an answer to it');
     assert.deepEqual(steps('type "SCREEN\nELEMENTS"'), [{ do: 'type', text: 'SCREEN\nELEMENTS', careful: false }]);
   });
 });
@@ -271,7 +285,23 @@ test('an exclamation mark inside the text is only a character', () => {
   assert.deepEqual(steps('type "Hello!" !'), [{ do: 'type', text: 'Hello!', careful: true }]);
   assert.deepEqual(steps('click #4 "Buy now!"'), [click({ label: 'Buy now!' })]);
   assert.deepEqual(steps('type "Hello!'), [{ do: 'type', text: 'Hello!', careful: false }]);
-  for (const line of ['click "Buy" #4 !', 'click "Buy" 4!', 'click #4 "Buy" !']) assert.deepEqual(steps(line), [click({ label: 'Buy', careful: true })], line);
+  for (const line of ['click "Buy" #4 !', 'click "Buy" #4!', 'click #4 "Buy" !']) assert.deepEqual(steps(line), [click({ label: 'Buy', careful: true })], line);
+});
+
+test('the mark is found in every form, also with a remark in front of it or behind it', () => {
+  const careful = (text: string): boolean[] => read(text).flatMap((line) => ('step' in line ? ['careful' in line.step && line.step.careful === true] : []));
+  for (const line of [
+    'click #4 "Launch" ！', 'click #4 "Launch"！', 'click #4 "Launch" (!)', 'click #4 "Launch" [!]', 'click #4 "Launch" ! // starts it', 'click #4 ! "Launch"',
+    'click #4 "Launch" => starts it !', 'click #4 => "Launched" !', 'click #4 "Launch" ! => shown: launched', 'press delete => deletes it !', 'press delete ! # deletes it', 'press delete ! (deletes it)', 'click ! #4',
+    'type "bye" => sends it !', 'drag #1 "a" ! => #2 "b"', 'drag #1 "a" => #2 "b" => moves it !',
+    'click("Launch", #4, !)', 'type("bye", !)', 'press("delete", !)', 'click #4 "Launch" **!**', 'click #4 "Launch" !.', 'click #4 "Launch" !!', 'open Yahoo!',
+  ]) assert.deepEqual(careful(line), [true], line);
+  assert.deepEqual(careful('click #4 => it starts!'), [true], 'better one question too many');
+  for (const line of ['click #4 "Buy ! now"', 'click #4 "Launch" => shown: "Launched!"', 'type "a ! b"', 'type "a !', 'type "Il dit "Bonjour !" et part"', 'type "Bonjour !\nMerci !"', "type(content='Bonjour !')"]) {
+    assert.deepEqual(careful(line), [false], line);
+  }
+  assert.deepEqual(careful('type "Dear Jane,\nplease wait." !'), [true]);
+  for (const line of ['say "Look!" => shown !', 'look => nice !', 'wait 500 => there !']) assert.equal(read(line).some((one) => 'problem' in one), false, line);
 });
 
 test('Windows paths survive', () => {

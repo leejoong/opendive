@@ -206,18 +206,26 @@ test('a check hears that a letter is written and not sent, because the words on 
   const typed: Entry = { kind: 'step', step: { do: 'type', text: 'Thursday at one is fine.', careful: false }, proof: shown, tries: 0 };
   const check = (entries: Entry[], focus: Element = field('Message'), button: Element = send): string =>
     buildCheck(input({ entries, scene: { ...scene, focus, elements: [focus, button] } }), 'Sent').text;
-  const said = /says: "Sent"\nWhat stands in "Message" has not been sent yet \(#19 "Send"\)\.\nIs the whole/;
+  const said = /says: "Sent"\nWhat stands in "Message" is written and not sent \(#19 "Send"\)\.\nIs the whole/;
   assert.match(check([click('Reply'), typed]), said);
   assert.match(check([click('Send'), click('Reply'), typed]), said, 'that was the letter before');
-  assert.match(check([typed], element(9, 'edit', '내용', 0.5, 0.5, { focused: true, beforeCaret: '목요일 좋아요.' }), { ...send, name: '보내기' }), /\nWhat stands in "내용" has not been sent yet \(#19 "보내기"\)\.\n/);
+  assert.match(check([typed], element(9, 'edit', '내용', 0.5, 0.5, { focused: true, beforeCaret: '목요일 좋아요.' }), { ...send, name: '보내기' }), /\nWhat stands in "내용" is written and not sent \(#19 "보내기"\)\.\n/);
 
-  assert.doesNotMatch(check([typed, click('Send')]), /not been sent/, 'some fields keep their text');
-  assert.doesNotMatch(check([click('Reply')]), /not been sent/, 'the person wrote that');
-  assert.doesNotMatch(check([typed], field('Message', { value: '' })), /not been sent/);
-  assert.doesNotMatch(check([typed], field('Search')), /not been sent/);
-  assert.doesNotMatch(check([typed], field('Code', { secret: true })), /not been sent/);
-  assert.doesNotMatch(check([typed], field('Message'), { ...send, enabled: false }), /not been sent/);
-  assert.doesNotMatch(check([typed], field('Message'), { ...send, name: 'Send feedback' }), /not been sent/);
+  // Some fields keep their text, so whatever may have sent it counts.
+  const pressed = (keys: string[], isAllowed = false): Entry => ({ kind: 'step', step: { do: 'press', keys, careful: false }, proof: shown, tries: 0, isAllowed });
+  const letter = field('Message', { value: 'Dear Kim,\nThursday at one is fine.' });
+  for (const [entries, focus] of [
+    [[typed, click('Send')]], [[typed, { ...click('Send message'), isAllowed: true }]], [[typed, pressed(['ctrl', 'enter'], true)]], [[typed, pressed(['enter'])]],
+    [[{ ...typed, step: { do: 'type', text: 'Fine.\n', careful: false } }]], [[typed, { ...click('Send message'), isAllowed: true }], letter],
+  ] as Array<[Entry[], Element?]>) assert.doesNotMatch(check(entries, focus), /not sent/, JSON.stringify(entries.at(-1)));
+  assert.match(check([typed, pressed(['enter'])], letter), said, 'in a letter, Enter begins a new line');
+
+  assert.doesNotMatch(check([click('Reply')]), /not sent/, 'the person wrote that');
+  assert.doesNotMatch(check([typed], field('Message', { value: '' })), /not sent/);
+  assert.doesNotMatch(check([typed], field('Search')), /not sent/);
+  assert.doesNotMatch(check([typed], field('Code', { secret: true })), /not sent/);
+  assert.doesNotMatch(check([typed], field('Message'), { ...send, enabled: false }), /not sent/);
+  assert.doesNotMatch(check([typed], field('Message'), { ...send, name: 'Send feedback' }), /not sent/);
 });
 
 test('a check hears of a key that was left out at the end, because a file that was only cut looks moved', () => {

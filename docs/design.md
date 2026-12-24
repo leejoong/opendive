@@ -81,7 +81,9 @@ stuck "The site asks for a password, which only you can type"
   the thing with that name, the click goes to the thing; when the program calls
   it something else, the brain is told the real name.
 - `!` at the end of a line marks a step with consequences. The brain can add a
-  question to the person this way. It can never remove one.
+  question to the person this way. It can never remove one. Models write the mark in
+  many ways, `press("delete", !)` or behind a remark of their own. As long as it is
+  no part of a quoted text, it counts.
 - `look` ends the answer and asks for a fresh picture.
 
 Each turn stands alone: the request, the steps so far with their proof, what is
@@ -222,7 +224,8 @@ it had gone wrong, and on others at which it must not change anything.
   holds a 1. The proof says that this failed: *it was joined to the "7" that stood
   there, and the screen shows "737" now.* All of eight answers cleared it then, and
   none before. A whole calculation shows nothing but its result, so after a click on
-  a digit it is held back once.
+  a digit it is held back once. A brain that is not hasty may go on with a number:
+  it has just put the caret behind it, or typed its beginning.
 - **It finds the basket empty after a purchase** and takes that for a failure. So
   what the person has said yes to, and what came of it, is told once more at the end.
 - **It does the same again.** Told not to, it does it all the more. So what had no
@@ -236,8 +239,8 @@ it had gone wrong, and on others at which it must not change anything.
 - **It makes up what came of its step,** in the form it has read it: *click "Files"
   => reacted: now in front: "Files"*, and ten more lines for a screen that nobody has
   seen. The smallest model we tried, with 2 billion parameters, did so in more than a
-  quarter of its answers. The step in front of the arrow is carried out, and the answer
-  ends there.
+  quarter of its answers. The step in front of the arrow is carried out, the answer
+  ends there, and the brain hears that once.
 - **It only looks,** up to thirty times, because the same question brings the same
   answer. When it has done nothing and nothing has changed, a second `look` shows it
   nothing new. So it is passed over, and what stands behind it counts, often a `done`.
@@ -255,9 +258,10 @@ it had gone wrong, and on others at which it must not change anything.
 | nothing | No visible reaction | The click hit an empty spot |
 | failed | It could not be done | The window runs as administrator |
 
-A button lights up at once, but what it does can take a moment longer. So as long as
-only the button itself looks different, the proof waits on for up to a second and a
-half. Otherwise the next line would be typed into a dialog that is not there yet.
+A button lights up at once and takes the keyboard focus, but what it does can take a
+moment longer. So as long as only the button itself looks different, the proof waits
+on for up to a second and a half. Otherwise the next line would be typed into a dialog
+that is not there yet.
 
 Some steps find everything as it was: many models select all and press Delete before
 they write into a field, also when it is empty. That is no failure, and the lines

@@ -61,6 +61,7 @@ describe('models that answer as they were trained', () => {
     ['UI-TARS, points', "Action: drag(start_point='<point>1 2</point>', end_point='<point>300 400</point>')", ['drag @1,2 @300,400']],
     ['UI-TARS, keys', "Action: hotkey(key='ctrl c')\n\nhotkey(key='page_down')", ['press ctrl+c', 'press pagedown']],
     ['UI-TARS, a text', String.raw`Action: type(content='It\'s "here"\n')`, [String.raw`type "It's \"here\"\n"`]],
+    ['UI-TARS, a text with an arrow', "Action: type(content='const ids = users.map(u => u.id);')", ['type "const ids = users.map(u => u.id);"']],
     ['UI-TARS, the wheel', "Action: scroll(point='<point>512 300</point>', direction='down')", ['scroll down 5 @512,300']],
     ['UI-TARS, the end', "Action: finished(content='All done')", ['done "All done"']],
     ['UI-TARS, at its wits’ end', 'Action: call_user()', ['stuck ""']],

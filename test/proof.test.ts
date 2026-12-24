@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { beforeEach, describe, test } from 'node:test';
 import { aim, type Aim } from '../src/core/aim.ts';
-import { changedNear, compare, countCells, holds, joinedInField, joinedOnScreen, numberAfterKey, prove, sameName } from '../src/core/proof.ts';
+import { addedTo, changedNear, compare, countCells, holds, joinedInField, joinedOnScreen, numberAfterKey, prove, sameName } from '../src/core/proof.ts';
 import type { Box, Deed, Element, Fingerprint, Proof, Scene } from '../src/core/types.ts';
 import { FakeBody, FakeClock, element, type Thing } from './support/fakes.ts';
 
@@ -68,6 +68,8 @@ test('a number that is typed behind a digit is another number', () => {
     ['1', '37', '137', '1'], ['Display is 37', '48', 'Display is 3748', '37'], ['in 3', '7 days', 'in 37 days', '3'], ['1,234', '567', '1,234,567', '1,234'], ['7', '1,000', '71000', '7'],
     ['', '37', '37', ''], ['1 ', '37', '1 37', ''], ['2026-12-', '24', '2026-12-24', ''], ['3.', '5', '3.5', ''], ['', '1000', '1,000', ''], ['Hel', 'lo', 'Hello', ''], ['1', '37', '37', ''],
     ['1', '.5', '1.5', ''], ['Total 1', '48', 'Total 1,148', ''],
+    // Pages to print, and the beginnings of phone numbers.
+    ['1-5', ',8', '1-5,8', ''], ['010', '12345678', '01012345678', ''], ['+82', '1012345678', '+821012345678', ''], ['010', '01012345678', '01001012345678', '010'], ['0', '5', '05', '0'], ['1+82', '3', '1+823', '82'],
   ] as const) {
     const detail = joinedOnScreen(typed, ['Clear', before], ['Clear all', now])?.detail;
     assert.equal(detail, left ? `it was joined to the "${left}" that stood there, and the screen shows "${now}" now` : undefined, `${typed} behind ${before}`);
@@ -80,8 +82,9 @@ test('what a key of a calculator has left on the display is known by the key, or
   assert.equal(numberAfterKey('Seven', ['Display is 123'], ['Display is 1,237']), '1,237');
   assert.equal(numberAfterKey('0', ['7'], ['70']), '70');
   for (const button of ['0', 'Clear']) assert.equal(numberAfterKey(button, ['Display is 7'], ['Display is 0']), '');
-  // A result has more digits than one key can bring, and a price is no single digit.
+  // A result has more digits than one key can bring, and stands below its calculation. A price is no single digit.
   assert.equal(numberAfterKey('Equals', ['Display is 48', '37 × 48'], ['Display is 1,776']), '');
+  assert.equal(numberAfterKey('Equals', ['Display is 3', 'Expression is 5 +'], ['Display is 8', 'Expression is 5 + 3=']), '');
   assert.equal(numberAfterKey('Add to cart', ['Total 0'], ['Total 4.5', 'Lamps']), '');
 });
 
@@ -100,6 +103,21 @@ test('and so is one that is typed in front of a digit', () => {
     assert.equal(detail, left ? `it was joined to the "${left}" that stood there, and the edit "Quantity" holds "${now.value}" now` : undefined, `${typed} into ${before.value}`);
   }
   assert.equal(joinedInField('3', null, field('3')), null);
+  // A line above a line that begins with a number, and the next field, which holds one.
+  assert.equal(joinedInField('2026-12-24\n', field('2026-12-23 Dentist', ''), field('2026-12-24\n2026-12-23 Dentist', '2026-12-24\n')), null);
+  assert.equal(joinedInField('5\n', field('0', ''), { ...field('0', ''), name: 'Price' }), null);
+});
+
+test('words that stand beside what they should have replaced are no success', () => {
+  const field = (value: string): Element => element(1, 'edit', 'Delivery note', 0.5, 0.5, { value });
+  const added = (typed: string, before: string, now: string): string | undefined => addedTo(typed, field(before), field(now))?.detail;
+  const said = 'it was added to the "At the door" that stood there, because ctrl+a has selected nothing';
+  assert.equal(added('Call me.', 'At the door', 'At the doorCall me.'), said);
+  assert.equal(added('Call me.', 'At the door', 'Call me.At the door'), said);
+  for (const [typed, before, now] of [['Kim Lee', 'Kim', 'Kim Lee'], ['Call me.', '', 'Call me.'], ['Call me.', 'At the door', 'Call me.'], ['Kim', 'Kim', 'Kim'], ['Call me.', '...', 'Call me.']] as const) {
+    assert.equal(added(typed, before, now), undefined, `${typed} into ${before}`);
+  }
+  assert.equal(addedTo('a', { ...field('b'), secret: true }, { ...field('ba'), secret: true }), null);
 });
 
 describe('what a step showed', () => {
@@ -149,12 +167,24 @@ describe('what a step showed', () => {
     assert.equal(await later(() => { body.title = 'Save'; }, button, () => body.paint(0.2, 0.2), { x: 0.15, y: 0.15, w: 0.1, h: 0.1 }), 'now in front: "Save" (notes.exe), late');
     // Nor is a caret that blinks somewhere else.
     assert.equal(await later(() => { body.title = 'Print'; }, button, () => body.paint(0.8, 0.2, 0)), 'now in front: "Print" (notes.exe), late');
+    // A button that was pressed has the keyboard focus, and that alone is not what it does.
+    body.things = [{ role: 'button', name: 'File', x: 0.5, y: 0.5 }, { role: 'edit', name: 'Coupon', x: 0.8, y: 0.8 }];
+    const focusOn = (n: number) => (): void => { body.focus = body.things[n]!; };
+    assert.equal(await later(focusOn(1), button, focusOn(0)), 'the keyboard focus is now on: edit "Coupon", late');
+    body.focus = null;
+    assert.match(await later(() => {}, button, focusOn(0)), /^only the thing itself looks different, .*, late$/);
+    body.focus = null;
+    // What was clicked before it may look different because of the pointer, or because of the button.
+    const row = { x: 0.1, y: 0.1, w: 0.2, h: 0.2 };
+    assert.match(await later(() => body.paint(0.2, 0.2), button, () => {}, row), /^only the thing itself and what was clicked before it look different, .*, late$/);
     // Nobody waits like that for a picture, a map or a game, which only look different where they were clicked.
     assert.match(await later(() => {}, { ...button, role: 'image' }), /highlight, at once$/);
     // Nor for a switch that tells by itself how it stands now.
     body.things = [{ role: 'check box', name: 'Wi-Fi', x: 0.5, y: 0.5, value: 'off' }];
     const [wifi] = (await body.read(0)).elements;
     assert.equal(await later(() => {}, wifi!, () => { body.things[0]!.value = 'on'; }), 'the check box "Wi-Fi" is now "on", at once');
+    body.things[0]!.value = 'off';
+    assert.equal(await later(() => { body.things[0]!.value = 'on'; }, wifi!), 'the check box "Wi-Fi" is now "on", late');
   });
 
   test('Tab moves the focus, although hardly a pixel changes', async () => {
@@ -210,6 +240,27 @@ describe('what a step showed', () => {
     assert.match((await press('delete')).detail, /was like that already$/);
     body.focus = body.things[1]!;
     assert.equal((await press('ctrl', 'a')).idle, undefined, 'files are something else');
+  });
+
+  test('of a document it says no more than it knows', async () => {
+    const page: Thing = { role: 'document', name: 'Contract', x: 0.5, y: 0.5, beforeCaret: '' };
+    body.things = [page];
+    body.focus = page;
+    const press = async (...keys: string[]): Promise<string> => {
+      const { detail, idle } = await after({ do: 'press', keys }, () => {});
+      return `${detail}${idle ? ', and that is fine' : ''}`;
+    };
+    // An empty one looks the same as one with the caret at its beginning.
+    for (const keys of [['ctrl', 'a'], ['delete'], ['ctrl', 'home']]) assert.equal(await press(...keys), 'nothing to see, because the document "Contract" has nothing before its caret, and that is fine', keys.join('+'));
+    // A web page is a document too, and this should have led to its end.
+    assert.equal(await press('end'), 'nothing on the screen changed');
+    delete page.beforeCaret;
+    for (const keys of [['end'], ['ctrl', 'home']]) assert.equal(await press(...keys), 'nothing on the screen changed');
+    assert.match(await press('ctrl', 'a'), /was like that already, and that is fine$/);
+    page.value = 'https://example.com/inbox';
+    assert.equal(await press('ctrl', 'end'), 'nothing on the screen changed');
+    page.value = page.beforeCaret = 'Between Kim and Park';
+    assert.match(await press('ctrl', 'end'), /was like that already, and that is fine$/);
   });
 
   test('nor is a key that leads to a field which has the focus already, as in a new tab', async () => {

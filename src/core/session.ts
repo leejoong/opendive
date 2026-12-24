@@ -9,12 +9,12 @@
  */
 
 import { aim, hitInside, type Aim } from './aim.ts';
-import { aboutOf, judge, keepsTabs, needsSurroundings } from './approvals.ts';
+import { aboutOf, hasNumberInParts, judge, keepsTabs, needsSurroundings } from './approvals.ts';
 import { realClock, type Clock } from './clock.ts';
 import { isQuiet } from './keys.ts';
 import { buildCheck, buildTurn, CUT_SHORT, missingIn, openedList, quote, stepLine, type Entry, type TurnInput } from './prompt.ts';
 import {
-  calm, compare, countCells, isExactly, joinedInField, joinedOnScreen, lightsUp, nameOf, numberAfterKey, plain, prove, sameName,
+  addedTo, calm, compare, countCells, isExactly, joinedInField, joinedOnScreen, lightsUp, nameOf, numberAfterKey, plain, prove, sameName,
 } from './proof.ts';
 import { roundBefore, type Done, type Round } from './rounds.ts';
 import { ScriptReader, type Line } from './script.ts';
@@ -158,6 +158,8 @@ const DOUBTS = 2;
 const LONGEST_CHECK = 1000;
 /** The focus on one of these means typed letters would press things instead of writing. */
 const NOT_FOR_TEXT = new Set(['button', 'link', 'check box', 'radio button', 'tab', 'menu item', 'slider', 'image', 'split button']);
+/** On one of these they write, whatever a display shows. */
+const HOLDS_TEXT = new Set(['edit', 'combo box', 'document', 'spinner', 'row', 'list item']);
 const NOT_SEEN_YET = 'you wrote this before you could see the result. If the screen shows that it is done, write done again; if not, go on';
 
 export class Session {
@@ -217,6 +219,8 @@ export class Session {
   /** The names on the last list that was read, and on all of them. */
   private listed: ReadonlySet<string> = new Set();
   private readonly known = new Set<string>();
+  /** Whether the last list also had what can only be read. */
+  private hasTexts = false;
   /** The last step brought up something that the brain has to see before it goes on. */
   private hasNew = false;
   /** What was there when the brain began its answer. It comes back when a menu or a list closes, and is no news then. */
@@ -337,7 +341,7 @@ export class Session {
     }
     this.expected = scene;
     this.ours = [];
-    this.keepNames(scene);
+    this.keepNames(scene, !this.options.brain.sees);
     return { scene, frame, base };
   }
 
@@ -389,7 +393,14 @@ export class Session {
     try {
       for (;;) {
         const line = following ?? await lines.next(signal);
-        if (line === null || 'over' in line) break;
+        if (line === null) break;
+        if ('over' in line) {
+          const text = `your last answer was read up to ${quote(line.over, 120)}, and nothing behind that was carried out. Answer with steps alone: what comes of them is told to you`;
+          // Where nothing has been done, the same question would bring the same answer. Otherwise, to hear it once is enough.
+          if (answer.deeds === 0) return this.inTrouble('over', text);
+          if (this.isFirst('over')) this.entries.push({ kind: 'trouble', text });
+          break;
+        }
         following = null;
         isHeard = true;
         if ('cut' in line) {
@@ -589,7 +600,8 @@ export class Session {
         const isIdle = answer.deeds === 0 && answer.waitedMs === 0;
         const isSame = isIdle && this.lookedAt !== null && countCells(compare(this.lookedAt, print)) < 2;
         this.lookedAt = isIdle ? print : null;
-        const next = isSame ? this.inTrouble('look', 'look: nothing has changed since you looked. Do what is still missing') : 'fresh';
+        const orWait = this.options.brain.hasty ? '' : ', or write wait 5000 before look when it only needs time';
+        const next = isSame ? this.inTrouble('look', `look: nothing has changed since you looked. Do what is still missing${orWait}`) : 'fresh';
         return isSame && next === 'fresh' ? 'next' : next;
       }
 
@@ -634,10 +646,12 @@ export class Session {
         return this.end('stuck', step.text);
 
       default: {
-        // What stands behind a Tab is judged by the field that gets it. With a mark, the person is asked once, about all of it.
-        if (step.do === 'type' && step.text.includes('\t') && !step.careful && !keepsTabs(this.expected)) {
+        // What stands behind a Tab is judged by the field that gets it, also after a yes to all of it.
+        if (step.do === 'type' && step.text.includes('\t') && !keepsTabs(this.expected)) {
+          const allowed = step.careful || hasNumberInParts(step.text) ? await this.askAbout(step, signal) : 'next';
+          if (allowed !== 'next') return allowed;
           for (const part of step.text.split(/(\t)/).filter(Boolean)) {
-            const next = await this.take(part === '\t' ? { do: 'press', keys: ['tab'], careful: false } : { ...step, text: part }, view, answer, signal);
+            const next = await this.take(part === '\t' ? { do: 'press', keys: ['tab'], careful: false } : { do: 'type', text: part, careful: false }, view, answer, signal);
             if (next !== 'next') return next;
           }
           return 'next';
@@ -653,6 +667,8 @@ export class Session {
           if (wrong) this.ownNames++;
         }
         const deed: Done = { line, kind: step.do, where: spotOf(step, view.scene), isCounted: step.do === 'press' && step.isCounted === true };
+        // Once the field is empty, the rest of "press backspace x10" has nothing to do.
+        if (step.do === 'press' && answer.done.at(-1)?.line === line && this.steps.at(-1)?.proof?.idle) return 'next';
         const round = roundBefore(answer.done, deed);
         if (round) return this.holdBack(line, round);
         answer.deeds++;
@@ -809,7 +825,7 @@ export class Session {
         return this.trouble(named, `not carried out, the ${nameOf(focus!)} holds ${quote(plain(named.text), 80)} already. Go on with what is still missing, or write this line again when it should be there twice`);
       }
       // It clicks a digit of a calculator, as one clicks a field, and then types the whole number behind it.
-      if (this.options.brain.hasty && named.do === 'type' && !granted && this.entered !== '' && /^\d./.test(named.text) && focus?.beforeCaret === undefined
+      if (this.options.brain.hasty && named.do === 'type' && !granted && this.entered !== '' && /^\d./.test(named.text) && !(focus && HOLDS_TEXT.has(focus.role))
         && this.isFirst(`behind ${this.steps.length}: ${line}`)) {
         return this.trouble(named, `not carried out, the "${this.entered}" that was just pressed stands there already and would become one number with it. Clear it first, then write this line again`);
       }
@@ -850,6 +866,21 @@ export class Session {
       if (proof.level === 'failed') this.carriedOut.set(same, times);
       else if (same !== '' && entry?.kind === 'step') entry.isAllowed = true;
       return proof;
+    }
+  }
+
+  /** Puts a text for several fields to the person as a whole. Gives 'next' after a yes. */
+  private async askAbout(step: DeedStep, signal: AbortSignal): Promise<Next> {
+    let granted: Yes | null = null;
+    for (;;) {
+      await this.handsFree(signal);
+      const scene = await abortable(this.inFront(true), signal);
+      const { gone } = this.stillInFront(step, scene);
+      if (gone !== undefined) return this.trouble(step, gone);
+      const verdict = judge({ step, scene, element: scene.focus, request: this.persons.join('\n'), hidden: this.options.hidden ?? new Set() });
+      const allowed = await this.allow(verdict, step, undefined, scene, granted, signal);
+      if (typeof allowed === 'string' || 'state' in allowed) return allowed;
+      granted = allowed.yes;
     }
   }
 
@@ -1060,16 +1091,20 @@ export class Session {
     const { sees, hasty } = this.options.brain;
     if (proof.level === 'nothing' || proof.level === 'failed') return proof;
     // The rest of the answer would count or buy with a number that nobody meant.
-    const number = step.do === 'type' && !told && !isNextDigit(step.text, this.steps.at(-2), entered) ? step.text : '';
-    const inField = joinedInField(number, before.scene.focus, front.focus);
-    if (inField) return inField;
+    const last = this.steps.at(-2);
+    const isMeant = step.do === 'type' && (isNextDigit(step.text, last, entered) || (!hasty && goesOn(step.text, last, before.scene.focus)));
+    const number = step.do === 'type' && !told && !isMeant ? step.text : '';
+    const isAdded = step.do === 'type' && !told && last?.proof?.idle && last.step.do === 'press' && last.step.keys.join('+') === 'ctrl+a';
+    const wrong = joinedInField(number, before.scene.focus, front.focus) ?? (isAdded ? addedTo(step.text, before.scene.focus, front.focus) : null);
+    if (wrong) return wrong;
     const isButton = step.do === 'click' && element?.role === 'button';
     if (isButton) this.entered = numberAfterKey(element.name, [], []);
     if (sees && !hasty) return proof;
-    const listed = [...this.listed];
+    const [listed, hadTexts] = [[...this.listed], this.hasTexts];
     const { fresh, first, isWhole } = await this.news(signal);
     const shown = fresh.map(({ name }) => name);
-    const onScreen = joinedOnScreen(number, listed, shown);
+    // A field that tells its text knows better. And where the last list was without texts, they may have stood there all the time.
+    const onScreen = proof.level === 'shown' || !hadTexts ? null : joinedOnScreen(number, listed, shown);
     if (onScreen) return onScreen;
     if (isButton) this.entered = numberAfterKey(element.name, listed, fresh.filter(({ role }) => role === 'text').map(({ name }) => name));
     // A hasty one writes on without knowing what is in the menu, and presses something of the page behind it.
@@ -1089,14 +1124,15 @@ export class Session {
     const [before, known] = [this.listed, new Set(this.known)];
     const now = await this.body.read(READ_BUDGET_MS, true);
     signal.throwIfAborted();
-    this.keepNames(now);
+    this.keepNames(now, true);
     // What a slow program has not told in time is not gone, and would be news the next time.
     if (!now.complete) this.listed = new Set([...before, ...this.listed]);
     const fresh = now.elements.filter(({ name }) => plain(name) !== '' && !before.has(plain(name)));
     return { fresh, first: fresh.filter(({ name }) => !known.has(plain(name))), isWhole: now.complete };
   }
 
-  private keepNames(scene: Scene): void {
+  private keepNames(scene: Scene, hasTexts: boolean): void {
+    this.hasTexts = hasTexts;
     this.listed = namesIn(scene);
     for (const name of this.listed) this.known.add(name);
   }
@@ -1238,6 +1274,15 @@ function isNextDigit(text: string, last: StepRecord | undefined, clicked: string
   const step = last?.step;
   const entered = step?.do === 'type' ? step.text.slice(-1) : step?.do === 'press' ? step.keys.at(-1) : step?.do === 'click' ? clicked.slice(-1) || last!.target : '';
   return /^\d$/.test(text) && /^\d$/.test(entered ?? '');
+}
+
+const TO_THE_PLACE: ReadonlySet<string> = new Set(['backspace', 'delete', 'end', 'ctrl+end', 'left', 'right']);
+
+/** Whoever has just put the caret behind a number, or has typed it, goes on with it on purpose. A hasty brain only believes that the field is empty. */
+function goesOn(text: string, last: StepRecord | undefined, focus: Element | null): boolean {
+  const step = last?.step;
+  if (step?.do === 'press') return TO_THE_PLACE.has(step.keys.join('+'));
+  return step?.do === 'type' && step.text !== '' && step.text !== text && (focus?.beforeCaret ?? focus?.value ?? '').endsWith(step.text);
 }
 
 const TOGGLES = new Set(['check box', 'button', 'split button', 'menu item']);

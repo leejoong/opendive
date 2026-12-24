@@ -198,6 +198,7 @@ const CANCELS = ACTS.filter(([reason]) => reason === 'cancel');
 /** On a button these do it, or lead to the last question before it. A link of that name leads to something to read. */
 const ON_BUTTONS = lists([
   ['call', 'call …'],
+  ['publish', 'deploy …, redeploy …, launch campaign …, 배포, …배포하기, …에 배포, デプロイ, …をデプロイ, 部署'],
   ['account', 'sign up, 회원 가입, 회원 가입하기, 가입 완료, 회원 가입 완료'],
   ['pay', `book, book … ticket, book … tickets, book … table, reserve, reserve … table, …예약하기, …예매하기, …予約する, 今すぐ予約, 预订, 立即预订, 立即預訂, reservar, réserver, … buchen, reservieren`],
   ['send', '신청, 수강 신청, 입사 지원, 즉시 지원, 바로 지원, 온라인 지원, …신청하기, …지원하기, …접수하기, …申し込む, …応募, 申请, 报名, 立即报名, 立即申请, entregar, presentar, solicitar, remettre, postuler, abgeben, … bewerben'],
@@ -561,7 +562,9 @@ const isChineseId = (text: string): boolean => isDay(text.slice(10, 12), text.sl
 
 /** Numbers whose shape alone tells them from phone numbers, prices and dates. */
 const NUMBERS: ReadonlyArray<readonly [RegExp, (found: string) => boolean]> = [
-  [/(?<![\w-])(?:(?:2[2-7]|[3-69]\d)\d\d([ -]?)\d{4}\1\d{4}\1\d{4}(?:\1\d{3})?|3\d{3}([ -]?)\d{6}\2\d{4,5})(?![\w-])/g, isCard],
+  [/(?<![\w-])(?:(?:2[2-7]|[3-69]\d)\d\d([ -]?)\d{4}\1\d{4}\1\d{4}|3\d{3}([ -]?)\d{6}\2\d{4,5})(?![\w-])/g, isCard],
+  // Some have three digits more. A shorter one with the code from its back looks the same, so this comes second.
+  [/(?<![\w-])(?:2[2-7]|[3-69]\d)\d\d([ -]?)\d{4}\1\d{4}\1\d{4}\1\d{3}(?![\w-])/g, isCard],
   [/(?<![\w-])[A-Z]{2}\d{2}(?: ?[A-Z\d]{4}){2,7}(?: ?[A-Z\d]{1,3})?(?!\w)/g, isIban],
   [/(?<![\w-])\d{6}[ -]?\d{7}(?![\w-])/g, isKoreanId],
   [/(?<![\w-])\d{17}[\dXx](?![\w-])/g, isChineseId],

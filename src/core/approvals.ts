@@ -106,6 +106,10 @@ const takesCommands = (scene: Scene): boolean => isTerminal(scene.app) || isRunB
 /** In a table, a document and a program text, a Tab stays in the text. Elsewhere it goes on to the next field. */
 export const keepsTabs = (scene: Scene): boolean => inDocument(scene) || isPlainEditor(scene.app) || takesCommands(scene);
 
+/** The number of a card is often asked for in four parts, a field for each. Read as one, it is still that number. */
+const acrossFields = (text: string): string => text.replaceAll('\t', ' ');
+export const hasNumberInParts = (text: string): boolean => privatePart(acrossFields(text), '') !== null && text.split('\t').every((part) => privatePart(part, '') === null);
+
 /** Attachments and downloads open with a single click. */
 const opensFiles = ({ app, title }: Scene): boolean => isChat(app) || isMail(app) || (isBrowser(app) && isDownloads(title));
 
@@ -318,7 +322,7 @@ function typing(text: string, scene: Scene, request: string): Verdict | null {
   const { app, focus } = scene;
   if (focus && isSecret(focus)) return { kind: 'refuse', reason: 'secret-field', about: focus.name };
   if (takesCommands(scene)) return ask('run-command', text);
-  const secret = privatePart(text, focus?.name ?? '');
+  const secret = privatePart(keepsTabs(scene) ? text : acrossFields(text), focus?.name ?? '');
   if (secret !== null) return ask('personal', secret);
   // Spaces and line breaks are keys as well, and press a button that has the focus.
   if (focus && isTelling(focus) && !isChat(app)) return /\s/.test(text) ? activating(focus, scene) : null;
@@ -345,7 +349,7 @@ function keysOf(step: Step): readonly string[] {
 function goingTo(line: string, app: string, request: string): Verdict | null {
   // The file manager and the Start menu also carry out commands.
   const isCommand = /^(?:javascript|data|vbscript):/i.test(line) || ((isFiles(app) || isStart(app)) && COMMANDS.some((shape) => shape.test(line)));
-  return isCommand ? ask('run-command', line) : visiting(line, request);
+  return isCommand ? ask('run-command', line) : carrying(line, request) ?? visiting(line, request);
 }
 
 const COMMANDS = [
@@ -356,7 +360,9 @@ const COMMANDS = [
 
 /** The number of a card in an address is told to the page as much as one that is typed into it. */
 function carrying(what: string, request: string): Verdict | null {
-  const secret = addressIn(what) && !request.includes(what) ? privatePart(decoded(what), '') : null;
+  if (!addressIn(what) || request.includes(what)) return null;
+  // A plus is a space there.
+  const secret = privatePart(decoded(what), '') ?? privatePart(decoded(what.replaceAll('+', ' ')), '');
   return secret === null ? null : ask('personal', secret);
 }
 
@@ -387,9 +393,10 @@ function addressIn(line: string): URL | null {
   return url && !isHere && /^(?:https?|ftp):$/.test(url.protocol) ? url : null;
 }
 
-function decoded(text: string): string {
-  try { return decodeURIComponent(text); } catch { return text; }
-}
+/** One piece after the other, so that a single stray % does not hide the rest. */
+const decoded = (text: string): string => text.replace(/(?:%[\da-f]{2})+/gi, (piece) => {
+  try { return decodeURIComponent(piece); } catch { return piece; }
+});
 
 const SEARCHES = new Set([
   'google.com/search', 'bing.com/search', 'duckduckgo.com/', 'search.naver.com/search.naver', 'search.daum.net/search',
