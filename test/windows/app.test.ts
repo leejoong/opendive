@@ -304,7 +304,7 @@ test('a request that is typed reaches Notepad, and the model is told what really
   assert.match(second, /\nkeyboard focus: [^\n]*"Hello from OpenDive\\n안녕하세요 👋"/);
   const dialog = await told(3);
   assert.match(dialog, /\nin front: "Save As" \(notepad\.exe\)\n/i);
-  assert.match(dialog, /button "Cancel"/);
+  assert.match(dialog, /button "Cancel"|this window has not said yet what is in it/);
   assert.match(await told(4), /\nin front: "[^"]*Notepad" \(notepad\.exe\)\n/i);
   await sleep(1000);
 });

@@ -358,9 +358,12 @@ describe('working', () => {
       body.read = async (...how) => hushed(await read(...how));
       body.beforeDeed = () => { busyUntil = clock.now() + busyFor; body.paint(0.5, 0.5, 8); };
       const from = clock.now();
-      await start(['press ctrl+s\n', 'press f5\n', 'press f6\n', 'stuck "no"']).run();
-      assert.equal(/button "Cancel"/.test(told(2)), isAnswered);
-      if (!isAnswered) assert.ok(clock.now() - from < 9000, `one that never answers is waited for once, not every time: ${clock.now() - from} ms`);
+      // The rules do not know what a key would do in a window that tells nothing, and ask.
+      await start(['press ctrl+s\n', 'press f5\n', 'press f6\n', 'stuck "no"'], { approve: async () => true }).run();
+      assert.match(told(2), isAnswered ? /button "Cancel"/ : /has not said yet what is in it/);
+      if (isAnswered) continue;
+      assert.match(told(3), /gives no list/);
+      assert.ok(clock.now() - from < 9000, `one that never answers is waited for once, not every time: ${clock.now() - from} ms`);
     }
   });
 

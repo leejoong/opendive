@@ -233,10 +233,16 @@ function situation({ request, entries, scene, frame, reader: { measure } }: Turn
   parts.push(`SCREEN\n${screen(scene, frame, measure)}`);
   const all = elementLines(scene, frame, measure);
   const lines = whatFits(all);
-  parts.push(`ELEMENTS${lines.length === 0 || (scene.complete && lines === all) ? '' : ' (not all of them)'}\n${lines.join('\n') || (measure ? '(this window gives no list; use the picture)' : '(this window tells nothing about itself)')}`);
+  parts.push(`ELEMENTS${lines.length === 0 || (scene.complete && lines === all) ? '' : ' (not all of them)'}\n${lines.join('\n') || `(${noList(scene, measure !== null)})`}`);
   parts.push(question);
 
   return { text: parts.join('\n\n'), picture: measure ? frame.picture : null };
+}
+
+/** A program that is busy may still have a list to give. To hear that there is none would send the brain elsewhere. */
+function noList({ late }: Scene, sees: boolean): string {
+  if (late) return `this window has not said yet what is in it; ${sees ? 'use the picture' : 'look again'}`;
+  return sees ? 'this window gives no list; use the picture' : 'this window tells nothing about itself';
 }
 
 /** What was written in vain since something last had an effect. */

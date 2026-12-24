@@ -357,9 +357,12 @@ export class Session {
     for (const start = this.clock.now(); ; await this.clock.sleep(BUSY_EVERY_MS, this.whole.signal)) {
       const base = await this.body.glance();
       const scene = await this.list();
-      const isBusy = scene.late === true && scene.elements.length === 0 && !this.silentWindows.has(scene.window);
+      const isSilent = scene.late === true && scene.elements.length === 0;
+      const isBusy = isSilent && !this.silentWindows.has(scene.window);
       if (isBusy && this.clock.now() - start < BUSY_MS) continue;
       if (isBusy) this.silentWindows.add(scene.window);
+      // One that was silent all the time before has nothing to tell, and nobody should wait for it.
+      else if (isSilent) scene.late = false;
       return { base, scene };
     }
   }
