@@ -5,6 +5,7 @@
  * is the app as it is.
  */
 
+import { once } from 'node:events';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';
 import path from 'node:path';
@@ -78,14 +79,17 @@ registerHooks({
   },
 });
 
-/** How often the app got hands, and what it does when they end. */
-const hands = { opened: 0, end: (): void => {} };
+/** How often the app got hands, whether new ones are on their way, and what it does when they end. */
+const hands = { opened: 0, areComing: false, end: (): void => {} };
 /** The window in front, and all that the app has brought there. */
 const front = { window: 1, brought: [] as number[] };
 let onTalk = (_down: boolean): void => {};
 /** The real desktop, but one that only exists in memory. */
 box.madeUpDesk = async () => {
-  await realClock.sleep(300);
+  hands.areComing = true;
+  // The real ones end together with the app, and whoever is still waiting for them hears that they failed.
+  await Promise.race([realClock.sleep(300), once(app, 'quit').then(() => { throw new Error('the hands ended'); })]);
+  hands.areComing = false;
   hands.opened++;
   return {
     real: true, body: new FakeBody(realClock), wake: () => {}, apps: () => [], openApps: async () => ['editor.exe'],
@@ -140,6 +144,7 @@ const answers = {
   closeWindow: (part: Part) => windowOf(part)?.close(),
   menu: (index: number) => box.trayMenu.items[index]!.click(),
   hands: () => hands.opened,
+  handsComing: () => hands.areComing,
   endHands: () => hands.end(),
   talk: (down: boolean) => onTalk(down),
   goTo: (window: number) => { front.window = window; },

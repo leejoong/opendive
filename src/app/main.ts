@@ -152,13 +152,16 @@ async function start(): Promise<void> {
   };
   /** Without them there is nothing OpenDive could still do here. */
   const newHands = (): Promise<Desk> => windowsDesk(store.settings).catch((error: unknown) => {
-    giveUp(error);
+    // Whoever quits while they are still coming has ended them, and wants to hear nothing more.
+    if (!quitting) giveUp(error);
     throw error;
   });
   /** One move after another, however fast somebody clicks. */
   let moved: Promise<void> = Promise.resolve();
   let isMoving = false;
-  const trouble = (error: unknown): void => conversation.tell(error instanceof Error ? error.message : String(error));
+  const trouble = (error: unknown): void => {
+    if (!quitting) conversation.tell(error instanceof Error ? error.message : String(error));
+  };
   /** Goes over to another desk. When that has cut work short, the person hears why. */
   const move = (open: () => Promise<Desk>, why = ''): Promise<void> => {
     moved = moved.then(async () => {

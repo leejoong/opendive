@@ -175,6 +175,14 @@ describe('the whole app', { skip: cannotOpen, concurrency: false }, () => {
       assert.deepEqual(app.troubles, ['The part of OpenDive that moves the mouse keeps ending. Without it, OpenDive cannot do anything here.']);
     });
 
+    test('whoever quits while the hands are still coming hears nothing of their end', async (context) => {
+      const app = start(context);
+      await app.untilShown('bar', true);
+      await app.closeWindow('practice');
+      await app.untilTrue(() => app.handsComing());
+      await endWell(app);
+    });
+
     test('says that it listens once it does, and does what it heard', async (context) => {
       const service = new FakeService();
       await service.start();

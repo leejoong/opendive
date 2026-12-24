@@ -12,7 +12,7 @@ export type Part = 'bar' | 'overlay' | 'settings' | 'practice';
 
 export interface AppQuestion {
   id: number;
-  call: 'isShown' | 'page' | 'type' | 'press' | 'closeWindow' | 'menu' | 'hands' | 'endHands' | 'talk' | 'goTo' | 'brought' | 'later' | 'spelling' | 'again' | 'quit';
+  call: 'isShown' | 'page' | 'type' | 'press' | 'closeWindow' | 'menu' | 'hands' | 'handsComing' | 'endHands' | 'talk' | 'goTo' | 'brought' | 'later' | 'spelling' | 'again' | 'quit';
   args: unknown[];
 }
 
@@ -71,6 +71,8 @@ export class BoxedApp {
   menu(line: 'ask' | 'practice' | 'settings'): Promise<void> { return this.ask('menu', ['ask', 'practice', 'settings'].indexOf(line)); }
   /** How often it has got hands for the real desktop, which only exists in memory here. */
   hands(): Promise<number> { return this.ask('hands'); }
+  /** Whether new ones are on their way at this moment. */
+  handsComing(): Promise<boolean> { return this.ask('handsComing'); }
   endHands(): Promise<void> { return this.ask('endHands'); }
   /** The talk shortcut on that desktop goes down or up. */
   talk(down: boolean): Promise<void> { return this.ask('talk', down); }
