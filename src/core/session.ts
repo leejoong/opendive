@@ -28,7 +28,7 @@ import {
 } from './types.ts';
 import { Unrest } from './unrest.ts';
 import { estimate } from './usage.ts';
-import { fieldOf } from './words.ts';
+import { fieldOf, isWayBack, saves } from './words.ts';
 
 export type { Language } from './types.ts';
 
@@ -1095,7 +1095,7 @@ export class Session {
     const found = this.searched(step, before, proof);
     // Nobody has seen yet what the words have brought.
     if (found) this.hasNew = true;
-    if (found || proof.level === 'nothing' || proof.level === 'failed') return found ?? proof;
+    if (found || proof.level === 'nothing' || proof.level === 'failed') return found ?? await this.unsaved(step, proof, signal) ?? proof;
     // The rest of the answer would count, search or buy with something that nobody meant.
     const [last, field] = [this.steps.at(-2), before.scene.focus];
     const isMeant = step.do === 'type' && (isNextDigit(step.text, last, entered) || (!hasty && goesOn(step.text, last, field)));
@@ -1133,6 +1133,16 @@ export class Session {
     if (!focus || focus.secret || fieldOf(focus.name) !== 'search' || (step.do !== 'type' && !isEnter)) this.searching = null;
     else if (step.do === 'type') this.searching ??= print;
     return focus && this.searching && isEnter && proof.level === 'nothing' ? searchedBefore(focus, this.searching, print, this.restless) : null;
+  }
+
+  /** Where a window asks for the name of the file, Ctrl+S does nothing. That is not the usual silence of this key, after which the file is saved. */
+  private async unsaved(step: DeedStep, { level }: Proof, signal: AbortSignal): Promise<Proof | null> {
+    if (chordOf(step) !== 'ctrl+s' || level !== 'nothing') return null;
+    const buttons = (await this.body.read(READ_BUDGET_MS)).elements.filter(({ role, enabled }) => role === 'button' && enabled);
+    signal.throwIfAborted();
+    const save = buttons.find(({ name }) => saves(name));
+    if (!save || !buttons.some(({ name }) => isWayBack(name))) return null;
+    return { level: 'failed', detail: `this window is still open, and its ${quote(save.name, 60)} has not been pressed` };
   }
 
   /** What has come up since the last list was read, and what of it has never been on any. */

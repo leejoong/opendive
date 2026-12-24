@@ -121,14 +121,14 @@ That model fits a graphics card with 6 GB. With 12 GB take `qwen3.5:9b`, with
 How far does so small a model get? On a PC with such a card (GTX 1660 SUPER),
 Qwen3.5 4B was given sixteen tasks on the practice desk, three times each: rename a
 file, buy two lamps, answer a mail, find the amount of a bill and write it down. It
-ran in llama.cpp and got only the list, no pictures. **43 of 48 runs** ended exactly
-as asked, half of them within 21 seconds. Asked in Korean, it was 35 of 48.
+ran in llama.cpp and got only the list, no pictures. **45 of 48 runs** ended exactly
+as asked, half of them within 21 seconds. Asked in Korean, it was 34 of 48.
 
-It has weak spots. Asked about a file that does not exist, it went on looking
-instead of saying so, and once it gave another file that name. Asked in Korean for
-two lamps, it bought three, twice. Before OpenDive presses a button that says it buys
-or pays, it asks you: look at the amount then. The smaller model of the same family,
-2B, was not up to these tasks.
+It has weak spots. Asked about a file that does not exist, it went on looking instead
+of saying so, in four of six runs. Asked in Korean for two lamps, it bought three,
+twice. Asked for a copy of a note, it left out the text every other time. Before
+OpenDive presses a button that says it buys or pays, it asks you: look at the amount
+then. The smaller model of the same family, 2B, was not up to these tasks.
 
 To measure yours, put your service and your model into this line. If the service
 needs a key, it is taken from an environment variable such as `OPENAI_API_KEY` here,

@@ -367,6 +367,7 @@ const YES_FIRST = /^\s*(?:yes|네|예|はい|是的?|sí|oui|ja)[\s,.!，、]+\S
 export const isVague = (name: string): boolean => saysOnly(VAGUE, name) || YES_FIRST.test(name);
 export const isRefusal = (name: string): boolean => saysOnly(REFUSALS, name);
 export const isWayBack = (name: string): boolean => saysOnly(WAYS_BACK, name);
+export const saves = (name: string): boolean => saysOnly(SAVES, name);
 /** On a button, a verb is more than a way back: it may be the very thing that was asked about. */
 export const callsOff = (name: string): boolean => saysOnly(CALLS_OFF, name);
 export const isAnswer = (name: string): boolean => saysOnly(ANSWERS, name);

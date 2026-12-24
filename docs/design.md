@@ -234,6 +234,10 @@ it had gone wrong, and on others at which it must not change anything.
   nothing. In 30 of 33 answers it said so, with the lamp it was looking for right there
   on the list. It never did once the proof said: *the list had changed when "desk lamp"
   was typed.*
+- **It believes that its note is saved** when it has pressed Ctrl+S in the window that
+  asks for the name, where that key does nothing. It said so in 25 of 30 answers. Now it
+  hears: *this window is still open, and its "Save" has not been pressed.* It pressed
+  the button then, also in 25 of 30.
 - **It finds the basket empty after a purchase** and takes that for a failure. So
   what the person has said yes to, and what came of it, is told once more at the end.
 - **It does the same again.** Told not to, it does it all the more. So what had no

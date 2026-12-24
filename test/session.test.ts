@@ -635,6 +635,23 @@ describe('a brain that calls things done too early', () => {
     }
   });
 
+  test('Ctrl+S has saved nothing as long as the window that asks for the name is open', async () => {
+    const save = async (...names: string[]): Promise<string> => {
+      body = new FakeBody(clock);
+      body.things = [{ ...field(), value: 'Groceries', beforeCaret: 'Groceries' }, ...names.map((name, i) => ({ role: 'button', name, x: 0.1 + i / 5, y: 0.8 }))];
+      body.focus = body.things[0]!;
+      const session = start(['press ctrl+s\nlook\n', 'stuck "no"']);
+      await session.run();
+      return /\npress ctrl\+s +=> ([^\n]*)\./.exec(told(2))![1]!;
+    };
+    const usual = 'nothing: nothing to see, which is usual for this key';
+    assert.equal(await save('Save', 'Cancel'), 'failed: this window is still open, and its "Save" has not been pressed');
+    assert.equal(await save('저장(S)', '취소'), 'failed: this window is still open, and its "저장(S)" has not been pressed');
+    assert.equal(await save("Don't save", 'Cancel'), usual);
+    assert.equal(await save('Save'), usual, 'an editor has such a button all the time');
+    assert.equal(await save('Send', 'Cancel'), usual);
+  });
+
   test('does not type a whole number right after a click on a digit, unless it says so again', async () => {
     const after = async (button: string, display: string, text: string, isHasty = true): Promise<string> => {
       body = new FakeBody(clock);
