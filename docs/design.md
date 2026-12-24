@@ -197,8 +197,8 @@ it had gone wrong, and on others at which it must not change anything.
   a brain is called hasty. Its `done` is followed by one more question: is the whole
   request fulfilled? With it go the steps and what came of them, but not what the
   brain said on the way, because a judge believes too easily what it is told. When a
-  dialog is still open, the question says so: a name typed into it looks like a name
-  that has been saved.
+  dialog is still open, or a letter is written and not sent, the question says so: a
+  name typed into a dialog looks like a name that has been saved.
 - **It does not notice that it is finished,** and orders two more lamps. So as soon
   as something was done, the last thing before its answer is *Is the request
   fulfilled by now? Then write done.*

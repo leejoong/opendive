@@ -7,7 +7,7 @@
 import { isQuiet } from './keys.ts';
 import { isExactly } from './proof.ts';
 import { circleAtEnd, roundFrom } from './rounds.ts';
-import { isWayBack } from './words.ts';
+import { fieldOf, isSender, isWayBack, type Field } from './words.ts';
 import type { Element, Frame, Language, Measure, Proof, Scene, Spot, Step, Target, Turn } from './types.ts';
 
 const LANGUAGE_NAMES: Record<Language, string> = { en: 'English', ko: 'Korean' };
@@ -171,7 +171,7 @@ no "…" with what is missing or is not shown`;
 export function buildCheck(input: TurnInput, claim: string): Turn {
   const last = input.entries.findLastIndex(({ kind }) => kind === 'step');
   const entries = input.entries.filter(({ kind }, i) => kind !== 'said' && kind !== 'trouble' && (kind !== 'left' || i > last));
-  const question = [carriedOut(entries, true), `The assistant says: ${quote(claim, 1000)}`, stillOpen(input.scene), 'Is the whole request fulfilled?'].filter((line) => line !== '');
+  const question = [carriedOut(entries, true), `The assistant says: ${quote(claim, 1000)}`, stillOpen(input.scene) || unsent(input), 'Is the whole request fulfilled?'].filter((line) => line !== '');
   return { system: CHECK, ...situation({ ...input, entries }, question.join('\n')) };
 }
 
@@ -181,6 +181,19 @@ function stillOpen(scene: Scene): string {
   if (box) return `The list of #${box.id} ${quote(box.name, 80)} is still open, and nothing has been chosen from it yet.`;
   const wayBack = scene.elements.find(({ role, name, enabled }) => role === 'button' && enabled && isWayBack(name));
   return wayBack ? `${quote(scene.title, 160)} is still open and waits for an answer (#${wayBack.id} ${quote(wayBack.name, 80)}).` : '';
+}
+
+/** What is written there is not for anybody to read. */
+const STAYS_HERE: ReadonlySet<Field | null> = new Set(['search', 'password', 'address bar']);
+
+/** A letter that is written looks like a letter that was sent. Some fields keep their text after that, so a button that was pressed since says nothing. */
+function unsent({ entries, scene: { elements, focus } }: TurnInput): string {
+  const button = elements.find(({ role, name, enabled }) => role === 'button' && enabled && isSender(name));
+  if (!button || focus?.role !== 'edit' || focus.secret || STAYS_HERE.has(fieldOf(focus.name)) || (focus.value ?? focus.beforeCaret ?? '').trim() === '') return '';
+  const steps = entries.flatMap((entry) => (entry.kind === 'step' ? [entry.step] : []));
+  const typed = steps.findLastIndex((step) => step.do === 'type');
+  const isPressed = steps.slice(typed + 1).some((step) => step.do === 'click' && isExactly(step.label, button.name));
+  return typed < 0 || isPressed ? '' : `What stands in ${quote(focus.name, 80)} has not been sent yet (#${button.id} ${quote(button.name, 80)}).`;
 }
 
 const VERDICT = /^[^\p{L}\p{N}]*(?:(?:final )?answer[^\p{L}\p{N}]+)?(yes|no|not yet|네|예|아니[요오]|아뇨)(?![\p{L}\p{N}])([^\p{L}\p{N}"'“‘]*)(.*)$/iu;

@@ -200,6 +200,26 @@ test('a check hears what was done and not what was said about it', () => {
   assert.doesNotMatch(buildCheck(input({ entries, scene: closed }), 'Saved').text, /still open/);
 });
 
+test('a check hears that a letter is written and not sent, because the words on the screen look the same', () => {
+  const field = (name: string, more: Partial<Element> = {}): Element => element(9, 'edit', name, 0.5, 0.5, { focused: true, value: 'Thursday at one is fine.', ...more });
+  const send = element(19, 'button', 'Send', 0.4, 0.2);
+  const typed: Entry = { kind: 'step', step: { do: 'type', text: 'Thursday at one is fine.', careful: false }, proof: shown, tries: 0 };
+  const check = (entries: Entry[], focus: Element = field('Message'), button: Element = send): string =>
+    buildCheck(input({ entries, scene: { ...scene, focus, elements: [focus, button] } }), 'Sent').text;
+  const said = /says: "Sent"\nWhat stands in "Message" has not been sent yet \(#19 "Send"\)\.\nIs the whole/;
+  assert.match(check([click('Reply'), typed]), said);
+  assert.match(check([click('Send'), click('Reply'), typed]), said, 'that was the letter before');
+  assert.match(check([typed], element(9, 'edit', '내용', 0.5, 0.5, { focused: true, beforeCaret: '목요일 좋아요.' }), { ...send, name: '보내기' }), /\nWhat stands in "내용" has not been sent yet \(#19 "보내기"\)\.\n/);
+
+  assert.doesNotMatch(check([typed, click('Send')]), /not been sent/, 'some fields keep their text');
+  assert.doesNotMatch(check([click('Reply')]), /not been sent/, 'the person wrote that');
+  assert.doesNotMatch(check([typed], field('Message', { value: '' })), /not been sent/);
+  assert.doesNotMatch(check([typed], field('Search')), /not been sent/);
+  assert.doesNotMatch(check([typed], field('Code', { secret: true })), /not been sent/);
+  assert.doesNotMatch(check([typed], field('Message'), { ...send, enabled: false }), /not been sent/);
+  assert.doesNotMatch(check([typed], field('Message'), { ...send, name: 'Send feedback' }), /not been sent/);
+});
+
 test('a check hears of a key that was left out at the end, because a file that was only cut looks moved', () => {
   const left: Entry = { kind: 'left', line: 'press ctrl+v' };
   const check = (...entries: Entry[]): string => buildCheck(input({ entries }), 'Moved').text;

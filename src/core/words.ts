@@ -283,6 +283,9 @@ const SAVES = patterns('save …, …저장, …保存, …存储, guardar …, 
 /** They send what stands in the field next to them. Without that, they only open the field. */
 const ANSWERS = patterns(`reply, reply all, comment, add comment, add reply, 답장, 전체 답장, 회신, 전체 회신, 답글, 답글 달기, 댓글, 댓글 달기, 返信, コメント, 回复, 回覆, 评论, 評論,
   share, 공유, 공유하기, 올리기, responder, comentar, compartir, répondre, commenter, partager, antworten, kommentieren, teilen`);
+/** They stand beside something written that nobody else has got yet. */
+const SENDERS = patterns(`send, send now, send message, send mail, send email, send reply, submit, post, 보내기, 전송, 전송하기, 메일 보내기, 메시지 보내기, 답장 보내기, 제출, 제출하기, 送信, 送信する, 发送, 發送, 傳送, 提交,
+  enviar, envoyer, senden, absenden, abschicken`);
 /** In the shop of Windows these fetch a program. */
 const FETCHES = patterns('get, free, download, 받기, 무료, 다운로드, 入手, 無料, 获取, 免费, obtener, gratis, obtenir, gratuit, abrufen, kostenlos, herunterladen');
 /** In a menu bar these open a menu. */
@@ -366,6 +369,7 @@ export const isWayBack = (name: string): boolean => saysOnly(WAYS_BACK, name);
 /** On a button, a verb is more than a way back: it may be the very thing that was asked about. */
 export const callsOff = (name: string): boolean => saysOnly(CALLS_OFF, name);
 export const isAnswer = (name: string): boolean => saysOnly(ANSWERS, name);
+export const isSender = (name: string): boolean => saysOnly(SENDERS, name);
 export const isMenu = (name: string): boolean => saysOnly(MENUS, name);
 export const isOpen = (name: string): boolean => saysOnly(OPENS, name);
 export const fetches = (name: string): boolean => saysOnly(FETCHES, name);
