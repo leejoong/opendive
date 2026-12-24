@@ -20,6 +20,7 @@ On Ubuntu 23.10 and later, Electron only starts when the helper for its sandbox
 belongs to root:
 
 ```
+npx install-electron
 sudo chown root node_modules/electron/dist/chrome-sandbox
 sudo chmod 4755 node_modules/electron/dist/chrome-sandbox
 ```
@@ -55,6 +56,10 @@ those of the practice desk. Two lists cannot tell that something is missing.
 `src/core/instant.ts` has the words for yes, no and stop. `src/core/words.ts` has those
 that make OpenDive ask first, and there a missing one means a missing question, so take
 care with them.
+
+The files, mails and prices of the practice desk stand in pairs of English and Korean in
+`src/ui/practice/world.ts`, and so do some answers in `src/bench/tasks.ts`. A third
+language gets the Korean ones there until it has its own.
 
 ## What makes a good change
 

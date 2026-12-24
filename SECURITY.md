@@ -24,7 +24,8 @@ pressed or typed, and in which program. It asks you before it
 - changes an account, a permission or a security setting, or accepts terms,
 - types what looks like a card number, an identity number or a secret key, or puts
   it into an address,
-- opens an address that carries data and that you did not name.
+- opens an address that carries data and that you did not name. A search on a
+  well-known search engine goes without a question, with the words it looks for.
 
 It waits as long as it takes, and anything but a plain yes is a no. The model can
 add a question. It cannot remove one, and neither can a web page.
@@ -32,9 +33,9 @@ add a question. It cannot remove one, and neither can a web page.
 **A yes counts for what you saw.** When something else stands at that place by the
 time you have answered, or the keyboard has gone to another field, you are asked
 again. When a program does not say in time what stands next to a button called OK,
-you are asked as well. Before files or mails are deleted, the question names all that
-are chosen, not only the one that was meant. When the same thing would be sent or paid
-for once more, the question says that it is the second time.
+you are asked as well. Before files or mails are deleted, the question says how many
+are chosen and names the first three, not only the one that was meant. When the same
+thing would be sent or paid for once more, the question says that it is the second time.
 
 **A step belongs to one window.** When a chat or a call jumps in front at the last
 moment, it gets neither the click nor a single letter of what was meant for another
@@ -71,7 +72,7 @@ pressed **Check and use** there.
 | A recording | the speech service you chose | when you let go of the talk shortcut |
 | The question which models there are, with your key | the service open in the settings | when you choose it, give it a key or an address, click into the field for the model, or press **Check and use** |
 | A made-up picture and a few questions | the model you are trying | when you press **Check and use** |
-| The request to load the model | Ollama or LM Studio, if you use one of them | when you press the talk shortcut or open the typing field |
+| The request to load the model | Ollama or LM Studio, if you use one of them | when you press the talk shortcut, open the typing field or press **Check and use** |
 
 Nothing else does: no telemetry, no check for updates. Windows of hidden apps are
 painted over before a picture leaves, and the model learns no more than the name of
@@ -91,6 +92,8 @@ network.
   program in the file manager is known by its ending, by the kind that stands beside
   it, or by a name like `Setup-x64`. Where Windows shows neither ending nor kind,
   `AnyDesk` looks like any other file.
+- **The rules look at one step at a time.** A card number that the model types with four
+  steps, one for each field, is not recognised.
 - **Documents are edited freely.** Rows, slides and comments go without a question,
   because `Ctrl+Z` brings them back.
 - **Hiding works by program.** A message of a hidden app that shows up as a

@@ -4,9 +4,9 @@
 
 OpenDive uses your Windows PC for you. Hold a shortcut and say what you want. It
 looks at the screen, moves the mouse and types, and after every step it checks
-what the computer really did and shows you. It works with nearly any LLM:
-commercial, open, or running on your own PC. If you know OpenAI's Skydive, this is
-an open counterpart, written from scratch, and you choose the model.
+what the computer really did and shows you. It works with nearly any AI model
+(LLM): commercial, open, or running on your own PC. If you know OpenAI's Skydive,
+this is an open counterpart, written from scratch, and you choose the model.
 
 [한국어로 읽기](README.ko.md)
 
@@ -16,9 +16,11 @@ an open counterpart, written from scratch, and you choose the model.
 
 ## Start
 
-You need Windows 11, or Windows 10 version 2004 or later, with
-[Git](https://git-scm.com) and [Node](https://nodejs.org) 22.18 or later. Type
-these lines into the Command Prompt:
+You need Windows 11, or Windows 10 version 2004 or later. First install
+[Git](https://git-scm.com) and [Node](https://nodejs.org) (22.18 or later). What
+their installers suggest is fine. Then press the Windows key, type `cmd` and press
+`Enter`. A black window opens, the Command Prompt. Type these lines into it one by
+one, and press `Enter` after each:
 
 ```
 git clone https://github.com/leejoong/opendive
@@ -27,17 +29,21 @@ npm install
 npm start
 ```
 
-The first start downloads Electron and takes a few minutes. Then the settings
-open. Pick a service, paste your key, press **Check and use**. A key is a password
-for programs, and **Get a key** opens the page where you make one. What you use is
-billed there, apart from any subscription you have.
+The first start downloads a part it needs (Electron) and takes a few minutes. Then
+the settings open. Pick a service, paste your key, press **Check and use**. A key is
+a password for programs, and **Get a key** opens the page where you make one. What
+you use is billed there, apart from any subscription you have.
+
+**No key yet?** Press **See a demo without a model** in the settings. It opens a
+make-believe desktop with three requests to press. It needs no model and touches
+nothing on your computer.
 
 Now press `Ctrl+Alt+Space` and type something like *Open Notepad and write a
 shopping list*. From then on OpenDive waits next to the clock, perhaps behind the
-arrow. The menu of its icon has the settings and **Quit**.
+arrow. Right-click its icon for the settings and **Quit**.
 
-**No key yet?** `npm run practice` opens a make-believe desktop with three
-requests to press. It needs no model and touches nothing on your computer.
+OpenDive runs as long as the black window stays open. To start it another day, open
+the Command Prompt again and type `cd opendive`, then `npm start`.
 
 ## Use
 
@@ -101,8 +107,8 @@ screen readers, which most do.
 **LLMs made for screens** (UI-TARS, GUI-Owl, Holo, Fara, OpenCUA) tend to answer in
 the form they were trained in. OpenDive understands the usual ones.
 
-**On your own PC** an answer costs nothing and the screen stays where it is. With
-Ollama one command is enough, then choose Ollama in the settings:
+**On your own PC** an answer costs nothing and the screen stays where it is. Install
+[Ollama](https://ollama.com), type this command, and choose Ollama in the settings:
 
 ```
 ollama pull qwen3.5:4b
@@ -120,9 +126,13 @@ as asked, half of them within 21 seconds. Asked in Korean, it was 35 of 48.
 
 It has weak spots. Asked about a file that does not exist, it went on looking
 instead of saying so, and once it gave another file that name. Asked in Korean for
-two lamps, it bought three, twice. OpenDive always asks before it pays: look at the
-amount then. The 2B model of the same family is too small for these tasks. To
-measure yours:
+two lamps, it bought three, twice. Before OpenDive presses a button that says it buys
+or pays, it asks you: look at the amount then. The smaller model of the same family,
+2B, was not up to these tasks.
+
+To measure yours, put your service and your model into this line. If the service
+needs a key, it is taken from an environment variable such as `OPENAI_API_KEY` here,
+and not from the settings:
 
 ```
 npm run bench -- --service=ollama --model=qwen3.5:4b --times=3
@@ -163,5 +173,5 @@ is one row in [`services.ts`](src/brains/services.ts). See
 ## License
 
 [MIT](LICENSE). OpenDive is an independent project. It is not affiliated with or
-endorsed by OpenAI or any other company named here, and it contains no code of the
-products named here. The names belong to their owners.
+endorsed by OpenAI or any other company named here, and it contains no code of
+Skydive. The names belong to their owners.
