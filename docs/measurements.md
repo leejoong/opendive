@@ -1,7 +1,7 @@
 # Measurements
 
 This page says how the numbers in the [README](../README.md) were measured. Every one of the
-384 runs behind them is a line in [measurements.json](measurements.json).
+336 runs behind them is a line in [measurements.json](measurements.json).
 
 ## How it is measured
 
@@ -41,23 +41,20 @@ the list of what is in the window.
 |---|--:|--:|--:|--:|
 | **Qwen4 35B**<br><sub>on DeepInfra</sub> | 0.5 s | 3 s | 42 of 48 | $0.0005 |
 | **DeepSeek V4.1 Flash**<br><sub>on DeepInfra</sub> | 0.7 s | 4 s | 42 of 48 | $0.0001 |
-| **Qwen3.5 4B**<br><sub>on a PC with a GTX 1660 SUPER</sub> | 5 s | 19 s | 42 of 48 | nothing |
 
 <!-- end -->
 
 The price is what DeepInfra said it charged for every answer. All 96 runs together cost
 $0.03.
 
-## Four models for your own PC
+## Three models for your own PC
 
-Nine open models from seven makers were tried like this on 24 December 2026. These four did
-best:
+These three open models were tried on 24 December 2026:
 
 <!-- models -->
 
 | Model | Maker | File | Ended as asked |
 |---|---|--:|--:|
-| [Qwen3.5 4B](https://huggingface.co/unsloth/Qwen3.5-4B-GGUF) | Alibaba | 2.7 GB | 43 of 48 |
 | [Qwen3.5 9B](https://huggingface.co/unsloth/Qwen3.5-9B-GGUF) | Alibaba | 5.7 GB | 41 of 48 |
 | [gpt-oss-20b](https://huggingface.co/ggml-org/gpt-oss-20b-GGUF) | OpenAI | 12.1 GB | 40 of 48 |
 | [MiniCPM5 15B-A2.5B](https://huggingface.co/openbmb/MiniCPM5-15B-A2.5B-GGUF) | OpenBMB | 9.1 GB | 37 of 48 |
@@ -66,7 +63,7 @@ best:
 
 Each one ran in llama.cpp b13668 on one of GitHub's Linux computers, with a context of
 12,288 tokens, and got only the list of what is in the window. The requests were in
-English. All four models have the Apache 2.0 license.
+English. All three models have the Apache 2.0 license.
 
 These computers have four processor cores and no graphics card. So a run was given 40
 minutes instead of four, and an answer up to six. The next part has the times for a
@@ -84,7 +81,7 @@ The `.gguf` file holds the model without the part that looks at pictures, so the
 only the list of what is in the window. In Ollama the same model has that part. There the
 results and the times can be different.
 
-Here and with the four models above, the request to delete a file was measured again later
+Here and with the three models above, the request to delete a file was measured again later
 that day, after OpenDive had learned to tell the model what is gone from the list. The
 numbers are those of the newer runs.
 

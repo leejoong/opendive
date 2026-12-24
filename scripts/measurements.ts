@@ -131,10 +131,7 @@ function seconds(): void {
 
 // ───────────────────────────── over the internet, and on a PC of one's own ─────────────────────────────
 
-const PLACES: Array<{ name: string; place: string; runs: Run[] }> = [
-  ...hosted.map(({ name, service, runs }) => ({ name, place: `on ${service}`, runs })),
-  { name: timed.model, place: 'on a PC with a GTX 1660 SUPER', runs: timed.runs.en },
-];
+const PLACES: Array<{ name: string; place: string; runs: Run[] }> = hosted.map(({ name, service, runs }) => ({ name, place: `on ${service}`, runs }));
 /** How long half of the runs that ended as asked took at most. */
 const halfOf = (runs: Run[]): number => median(runs.filter(({ wrong }) => wrong === null).map((run) => run.seconds));
 
