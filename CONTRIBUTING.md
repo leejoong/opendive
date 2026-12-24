@@ -1,8 +1,8 @@
 # Contributing
 
 Thank you for looking in here. Reports of what went wrong are as welcome as code,
-above all: which model, which program, which request, and what the line of knots
-showed.
+above all: which model, which program, which request, and which marks the steps got
+(●, ○, ┈ or ✕).
 
 ## Getting started
 

@@ -35,7 +35,7 @@ person ───────▶ Session ◀────────────�
 | Session | `src/core` | The loop. Asks the brain, runs its lines one by one, proves each, asks the person when needed. No Electron and no Windows in here, so all of it is tested on any machine. |
 | Brain | `src/brains` | One function: picture and text in, a stream of script lines out. Works with nearly every language model, see below. |
 | Ears | `src/ears` | One function: a recording in, words out. |
-| Body | `src/body` | Eyes and hands for one desktop. `windows` is the real one. `practice` is a make-believe desktop in a window, where nothing can go wrong. |
+| Body | `src/body` | Eyes and hands for one desktop. `windows` is the real one. `practice` is a simulated desktop in a window, where nothing can go wrong. |
 | App | `src/app`, `src/ui` | The Electron shell: the bar, the overlay, settings. |
 
 `src/core/types.ts` holds every word these parts share. Read it first.
