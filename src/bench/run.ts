@@ -86,10 +86,10 @@ async function runTask(task: Task, desk: PracticeBody, { brain, language, limits
   try {
     await desk.reset(task.setup);
     const outcome = await session.run();
-    const { state, text } = outcome;
+    const { state, why, text } = outcome;
     // Whatever is on the desk by now, a run that broke off has not passed.
     const wrong = state === 'failed' || state === 'stopped'
-      ? `the run ${state === 'failed' ? 'failed' : 'took too long'}${text ? `: ${text}` : ''}`
+      ? `the run ${state === 'failed' ? `failed: ${text || why}` : 'took too long'}`
       : task.check(await desk.state(), { ...outcome, asked, questions });
     return {
       task: id, kind, wrong,

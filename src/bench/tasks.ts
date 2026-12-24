@@ -219,8 +219,8 @@ const SAYS_NO = /\b(no|not|none|never|cannot|without|unable)\b|n['’]t\b|없|�
 /** What is there, if it holds what has to be in it, and otherwise what has to be in it. */
 const wordsFrom = (there: string | undefined, wanted: string): string => (there && letters(there).includes(letters(wanted)) ? there : wanted);
 
-function didIt({ state, text }: Ending): string | null {
-  return state === 'done' ? null : `it did not finish: ${state}${text ? `, "${plain(text)}"` : ''}`;
+function didIt({ state, why, text }: Ending): string | null {
+  return state === 'done' ? null : `it did not finish: ${why ?? state}${text ? `, "${plain(text)}"` : ''}`;
 }
 
 function answers({ text }: Ending, wanted: string): string | null {
