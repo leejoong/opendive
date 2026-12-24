@@ -51,7 +51,9 @@ requests to press. It needs no model and touches nothing on your computer.
 Talking needs a service of its own, which you choose in the settings: OpenAI, Groq
 or Google, with a key. Your recordings go there. [Ollama](https://ollama.com) can
 do it on your own PC: run `ollama pull gemma4:e2b` and choose **Another server**
-under Talking. Typing works without any of this.
+under Talking. That is a second model of 4.6 GB. When the graphics card has no room
+for both, Ollama loads them in turns, and you wait a little longer. Typing works
+without any of this.
 
 Each request costs what your service charges. OpenDive stops one at half a dollar
 if it knows the price, and after sixty answers of the model in any case.
@@ -88,9 +90,9 @@ no telemetry.
 | Anything else | the address of any server that offers `/v1/chat/completions` |
 
 Any model of these services can be used, not only the ones in the list. Before a
-model is used, a test of a few seconds shows whether it answers in a form that
-OpenDive understands, whether it sees the screen and hits what it should press, and
-whether it calls things done too early.
+model is used, a short test shows whether it answers in a form that OpenDive
+understands, whether it sees the screen and hits what it should press, and whether
+it calls things done too early.
 
 **LLMs that cannot see pictures work too.** They get the window as a list of
 buttons, fields and texts. That works in programs that describe themselves to
@@ -109,6 +111,22 @@ ollama pull qwen3.5:4b
 That model fits a graphics card with 6 GB. With 12 GB take `qwen3.5:9b`, with
 24 GB `qwen3.8:27b`. In other programs, load the model with a context of at least
 16,384 tokens.
+
+How far does so small a model get? On a PC with such a card (GTX 1660 SUPER),
+Qwen3.5 4B was given sixteen tasks on the practice desk, three times each: rename a
+file, buy two lamps, answer a mail, find the amount of a bill and write it down. It
+ran in llama.cpp and got only the list, no pictures. **43 of 48 runs** ended exactly
+as asked, half of them within 21 seconds. Asked in Korean, it was 35 of 48.
+
+It has weak spots. Asked about a file that does not exist, it went on looking
+instead of saying so, and once it gave another file that name. Asked in Korean for
+two lamps, it bought three, twice. OpenDive always asks before it pays: look at the
+amount then. The 2B model of the same family is too small for these tasks. To
+measure yours:
+
+```
+npm run bench -- --service=ollama --model=qwen3.5:4b --times=3
+```
 
 A server that does not know something OpenDive sends along says so. OpenDive then
 leaves it out, asks again and remembers it. That is why a service nobody has heard
@@ -131,8 +149,10 @@ only such companies offer cannot be used there.
 - Windows that run as administrator do not accept input from it.
 - A network that lets programs out only through a proxy is not supported yet.
 - The services in the table were set up from their own documentation and tested
-  against imitations of them. Only llama.cpp has answered for real so far. If one
-  misbehaves, please open an issue.
+  against imitations of them. Of the programs for your own PC, Ollama, llama.cpp,
+  KoboldCpp, LocalAI, Lemonade, Docker Model Runner, TextGen and vLLM have also
+  answered for real. No service on the internet has been tried with a real account
+  yet. If one misbehaves, please open an issue.
 
 ## How it works
 

@@ -13,7 +13,8 @@ import { TASKS } from '../bench/tasks.ts';
 import { languageFor } from '../core/i18n.ts';
 import type { Brain } from '../core/types.ts';
 
-const TRYING_MS = 5 * 60_000;
+/** Without a graphics card, a model may need a minute for each of the few questions. */
+const TRYING_MS = 15 * 60_000;
 
 /** The value of --name=value. */
 const flag = (name: string): string | undefined => process.argv.find((arg) => arg.startsWith(`--${name}=`))?.slice(name.length + 3);

@@ -259,6 +259,10 @@ A button lights up at once, but what it does can take a moment longer. So as lon
 only the button itself looks different, the proof waits on for up to a second and a
 half. Otherwise the next line would be typed into a dialog that is not there yet.
 
+Some steps find everything as it was: many models select all and press Delete before
+they write into a field, also when it is empty. That is no failure, and the lines
+behind it count.
+
 ## Who may do what
 
 The rules are code, not a request to the model. They look at the step, the
