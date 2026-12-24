@@ -112,8 +112,15 @@ async function ask(request: string): Promise<{ field: number; work: number }> {
   await sleep(300);
   keep();
   [service.asked, kept] = [[], 0];
-  await write(request);
-  const work = await until('the first question to the model', () => service.asked.length > 0, 30_000);
+  // Looked at every millisecond: what comes to the front by mistake may be gone again after three.
+  const inFront = new Set<string>();
+  const written = write(request);
+  const work = await until('the first question to the model', () => {
+    inFront.add(describeWindow(GetForegroundWindow())?.className ?? '');
+    return service.asked.length > 0;
+  }, 30_000, 1);
+  await written;
+  assert.ok(!inFront.has('Shell_TrayWnd'), 'the task bar never had the keyboard on the way back');
   return { field, work };
 }
 
@@ -197,11 +204,11 @@ afterEach(keep);
 
 // ───────────────────────────── the computer ─────────────────────────────
 
-async function until(what: string, ready: () => boolean | Promise<boolean>, ms = 15_000): Promise<number> {
+async function until(what: string, ready: () => boolean | Promise<boolean>, ms = 15_000, pause = 10): Promise<number> {
   const start = performance.now();
   while (!(await ready())) {
     if (performance.now() - start > ms) throw new Error(`waited ${ms} ms for: ${what}\n${printed}`);
-    await sleep(10);
+    await sleep(pause);
   }
   return Math.round(performance.now() - start);
 }

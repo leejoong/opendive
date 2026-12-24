@@ -107,8 +107,11 @@ export class Bar {
     const { window } = this.page;
     if (on !== this.keyboard) {
       this.keyboard = on;
+      // Who gives the keyboard up hands it to the next window below. Below one that is always on top, that is the task bar.
+      if (!on) window.setAlwaysOnTop(false);
       window.setFocusable(on);
       window.setSkipTaskbar(true);
+      if (!on) window.setAlwaysOnTop(true, 'screen-saver');
     }
     if (!on) return;
     // A window takes no keyboard before it is there, and this one waits for its page to know how high it is.
