@@ -6,4 +6,4 @@ For Windows 11, or Windows 10 version 2004 or later, on a 64-bit PC with a proce
 
 From then on, tap `Ctrl+Alt+Space`, type what you want and press `Enter`. If you would rather talk, first choose a service under **Talking** in the settings. Then hold the same keys while you speak. If you move the mouse, OpenDive lets go of it at once and waits for you.
 
-GitHub built the zip file from the source code of this version. The file ending in `.sha256` holds the checksum of the zip file. If you want to build the program yourself, `npm run package` makes the folder that is inside this zip file. The [README](https://github.com/leejoong/opendive) says what OpenDive cannot do yet.
+GitHub built the zip file from the source code of this version. The file ending in `.sha256` holds the checksum of the zip file. If you want to build the program yourself, `npm run package` makes the folder that is inside this zip file. The [README](https://github.com/leejoong/opendive) explains the rest.
