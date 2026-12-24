@@ -301,6 +301,8 @@ export interface Proof {
   code?: BodyErrorCode;
   /** It was so before the step, and nothing is different now. Not a failure, but no step forward either. */
   idle?: true;
+  /** What was to be deleted is not in its list any more. */
+  gone?: true;
 }
 
 // ───────────────────────────── asking ─────────────────────────────
@@ -314,7 +316,8 @@ export type Reason =
 
 export type Verdict =
   | { kind: 'go' }
-  | { kind: 'ask'; reason: Reason; about: string }
+  /** `taken` are the entries of a list that a deletion takes along. */
+  | { kind: 'ask'; reason: Reason; about: string; taken?: Element[] }
   | { kind: 'refuse'; reason: 'secret-field' | 'covered-app' | 'ourselves'; about: string };
 
 export interface ApprovalRequest {

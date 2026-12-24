@@ -36,6 +36,8 @@ export interface Situation {
 type Pressing = Pick<Situation, 'step' | 'scene' | 'element'>;
 
 const ask = (reason: Reason, about: string): Verdict => ({ kind: 'ask', reason, about });
+/** What goes is told too, so that somebody can look afterwards whether it is gone. */
+const askToDelete = (about: string, taken: Element[]): Verdict => ({ kind: 'ask', reason: 'delete', about, taken });
 
 export function judge(situation: Situation): Verdict {
   const { step, scene, element, hidden } = situation;
@@ -191,7 +193,11 @@ function pressed(name: string, role: string, scene: Scene): Verdict | null {
   // "Run" in a menu bar opens a menu, and "보내기" in the file manager a list of places.
   if ((role === 'menu item' && isMenu(name)) || (reason === 'send' && isFiles(scene.app))) return null;
   if (reason === 'delete' && inDocument(scene) && isPart(name)) return null;
-  if (reason) return ask(reason, reason === 'delete' ? withText(name, all(chosen(scene.app, scene), scene)) : name);
+  if (reason === 'delete') {
+    const taken = chosen(scene.app, scene);
+    return askToDelete(withText(name, all(taken, scene)), taken);
+  }
+  if (reason) return ask(reason, name);
   if (closes(name, scene.title) && showsUnsaved(scene.title)) return ask('close-unsaved', name);
   if (isAnswer(name) && isFilled(scene.focus)) return ask('send', name);
   if (isStore(scene.app) && BUTTONS.has(role) && fetches(name)) return ask('install', name);
@@ -225,9 +231,10 @@ function dragging(step: Extract<Step, { do: 'drag' }>, scene: Scene, element: El
   const bin = [...under.map(({ name }) => name), step.label].find(isBin);
   // One of the chosen ones takes the others along, and one that is not chosen goes by itself.
   const others = chosen(scene.app, now);
-  const taken = element && others.some(({ name }) => name === element.name) ? all(others, now) : element?.name;
+  const isOneOfThem = element !== null && others.some(({ name }) => name === element.name);
+  const taken = isOneOfThem ? all(others, now) : element?.name;
   const moved = (to: string): string => (taken ? `${taken} → ${to}` : to);
-  if (bin !== undefined) return ask('delete', moved(bin));
+  if (bin !== undefined) return askToDelete(moved(bin), isOneOfThem ? others : element ? [element] : []);
   return drop && drop.app !== scene.app && isChat(drop.app) ? ask('send', moved(drop.title || drop.app)) : null;
 }
 
@@ -273,7 +280,9 @@ function pressing(keys: readonly string[], scene: Scene, request: string): Verdi
   const isItem = focus !== null && (ITEMS.has(focus.role) || (isBrowser(app) && ITEMS_OF_PAGES.has(focus.role)));
   const hasFiles = (hasLists(app) || showsPictures(app)) && !(focus && isField(focus));
   if ((key === 'delete' && isItem) || (DELETES.has(chord) && hasFiles)) {
-    return ask('delete', withText(shown, all(chosen(app, scene), scene) || focus?.name));
+    const others = chosen(app, scene);
+    const taken = others.length === 0 && isItem ? [focus] : others;
+    return askToDelete(withText(shown, all(others, scene) || focus?.name), taken);
   }
   const entry = held === '' ? entryFor(key, scene) : null;
   if (entry) return pressed(entry.name, entry.role, scene);

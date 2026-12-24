@@ -129,10 +129,14 @@ export function openedList({ elements, focus }: Scene): Element | undefined {
   return box?.focused && focus?.beforeCaret !== undefined ? undefined : box;
 }
 
-/** Right after they have bought something, some believe that the basket is empty because nothing was bought. */
+/**
+ * Right after they have bought something, some believe that the basket is empty
+ * because nothing was bought. And what is deleted is nowhere to be seen, which
+ * they take for a failure too.
+ */
 function carriedOut(entries: ReadonlyArray<Entry>, withProof = false): string {
   const last = entries.findLast(({ kind }) => kind === 'step' || kind === 'words');
-  if (last?.kind !== 'step' || !last.isAllowed) return '';
+  if (last?.kind !== 'step' || !(last.isAllowed || last.proof.gone)) return '';
   const said = `The person said yes to ${stepLine(last.step)}, and it is carried out.`;
   return withProof ? `${said} Then came: ${last.proof.detail}. What was done before that stands in SO FAR.` : said;
 }

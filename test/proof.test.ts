@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { beforeEach, describe, test } from 'node:test';
 import { aim, type Aim } from '../src/core/aim.ts';
-import { addedTo, changedNear, compare, countCells, holds, joinedInField, joinedOnScreen, numberAfterKey, prove, sameName } from '../src/core/proof.ts';
+import { addedTo, changedNear, compare, countCells, goneFrom, holds, joinedInField, joinedOnScreen, numberAfterKey, prove, sameName } from '../src/core/proof.ts';
 import type { Box, Deed, Element, Fingerprint, Proof, Scene } from '../src/core/types.ts';
 import { FakeBody, FakeClock, element, type Thing } from './support/fakes.ts';
 
@@ -118,6 +118,26 @@ test('words that stand beside what they should have replaced are no success', ()
     assert.equal(added(typed, before, now), undefined, `${typed} into ${before}`);
   }
   assert.equal(addedTo('a', { ...field('b'), secret: true }, { ...field('ba'), secret: true }), null);
+});
+
+test('what is gone from a list is named, and nothing is when it may be another list', () => {
+  const list = (names: string, role = 'list item'): Element[] => names.split('|').filter((name) => name !== '').map((name, i) => element(i + 1, role, name, 0.5, 0.1 * i));
+  const before = [...list('Old invoice|Budget|Trip plan|Sailing boat|Budget 2'), ...list('Old invoice|Documents', 'tree item')];
+  const folders = list('Old invoice|Documents', 'tree item');
+  for (const [taken, now, said] of [
+    ['Old invoice', 'Budget|Trip plan|Sailing boat', '"Old invoice" is gone from the list'],
+    ['Old invoice|Budget', 'Trip plan', '"Old invoice", "Budget" are gone from the list'],
+    ['Old invoice|Budget|Trip plan|Sailing boat', 'Budget 2', '"Old invoice", "Budget", "Trip plan" and 1 more are gone from the list'],
+    ['Old invoice|Budget|Trip plan|Sailing boat|Budget 2', '', '"Old invoice", "Budget", "Trip plan" and 2 more are gone from the list'],
+    // It is still there, or one of the two is.
+    ['Old invoice', 'Old invoice|Budget|Trip plan', null], ['Old invoice|Budget', 'Budget|Trip plan', null],
+    // Another folder, or a list that is only just filling up.
+    ['Old invoice', 'Holiday|Beach', null], ['Old invoice', '', null], ['', 'Budget', null],
+  ] as const) {
+    assert.equal(goneFrom(before, list(taken), [...list(now), ...folders]), said, `${taken} -> ${now}`);
+  }
+  assert.equal(goneFrom(list('Plan'), list('Plan'), []), '"Plan" is gone from the list', 'the only one');
+  assert.equal(goneFrom(before, [{ ...before[0]!, name: ' ' }], list('Budget')), null, 'one without a name');
 });
 
 describe('what a step showed', () => {
