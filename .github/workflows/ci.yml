@@ -5,8 +5,9 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+# A newer push takes the place of an older one, but not on main: a run cut short would show there as a failure.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.ref == 'refs/heads/main' && github.run_id || github.ref }}
   cancel-in-progress: true
 jobs:
   # Types, and every test that needs no real mouse. The practice desk and the whole app run in windows that never appear.
