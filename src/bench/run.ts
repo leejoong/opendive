@@ -34,7 +34,7 @@ const RESULTS = fileURLToPath(new URL('../../bench/results', import.meta.url));
 
 /** The longest task takes a person about ten steps. */
 const LIMITS = { turns: 30, dollars: 0.25 };
-const LONGEST_RUN_MS = 4 * 60_000;
+const LONGEST_RUN_MS = 40 * 60_000; // only on this branch, for computers without a graphics card
 
 export async function runBench(options: BenchOptions): Promise<BenchResult & { file: string }> {
   const { brain, language, only, times = 1, folder = RESULTS, print = console.log } = options;
