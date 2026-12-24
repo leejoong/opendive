@@ -284,7 +284,7 @@ npm run bench -- --service=ollama --model=qwen3.5:4b --times=3
 That makes 48 runs. On the PC above they took 315 answers from the model and half an hour.
 A service on the internet charges for the answers. On DeepInfra, the 48 runs of each model
 above cost less than three cents. When the price is known, a run ends at a quarter of a
-dollar at the latest, so 48 runs never cost more than 12 dollars. For a short try, add
+dollar, so even with a dear model 48 runs cost up to 12 dollars. For a short try, add
 `--only=note,reply` and use `--times=1`.
 
 If you measure a model, please open an issue with the table that the command prints.
