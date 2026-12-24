@@ -322,13 +322,15 @@ function typing(text: string, scene: Scene, request: string): Verdict | null {
   const { app, focus } = scene;
   if (focus && isSecret(focus)) return { kind: 'refuse', reason: 'secret-field', about: focus.name };
   if (takesCommands(scene)) return ask('run-command', text);
+  const field = fieldOf(focus?.name ?? '');
   const secret = privatePart(keepsTabs(scene) ? text : acrossFields(text), focus?.name ?? '');
-  if (secret !== null) return ask('personal', secret);
+  // Browsers send what stands in the address bar while it is still being typed.
+  const personal = secret !== null ? ask('personal', secret) : field === 'address bar' ? carrying(text.trim(), request) : null;
+  if (personal) return personal;
   // Spaces and line breaks are keys as well, and press a button that has the focus.
   if (focus && isTelling(focus) && !isChat(app)) return /\s/.test(text) ? activating(focus, scene) : null;
   // The text of a mail has lines. In a chat the first line break sends it.
   if (!hasEnter(text) || isMail(app)) return null;
-  const field = fieldOf(focus?.name ?? '');
   if (field === 'address bar' || isStart(app)) return goingTo(text.trim(), app, request);
   return field === 'message' || (isChat(app) && !DISCREET.has(field)) ? ask('send', text.trim() || 'Enter') : null;
 }
@@ -349,7 +351,7 @@ function keysOf(step: Step): readonly string[] {
 function goingTo(line: string, app: string, request: string): Verdict | null {
   // The file manager and the Start menu also carry out commands.
   const isCommand = /^(?:javascript|data|vbscript):/i.test(line) || ((isFiles(app) || isStart(app)) && COMMANDS.some((shape) => shape.test(line)));
-  return isCommand ? ask('run-command', line) : carrying(line, request) ?? visiting(line, request);
+  return isCommand ? ask('run-command', line) : visiting(line, request);
 }
 
 const COMMANDS = [

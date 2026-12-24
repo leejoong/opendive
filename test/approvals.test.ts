@@ -61,7 +61,7 @@ describe('buttons', () => {
     assert.deepEqual(misjudged({
       send: '보내기|보 내 기|보내기(S)|보내기 버튼|메일 보내기|메시지를 보내기|전송|전송하기|제출|과제 제출하기|등록|댓글 등록|답글을 등록|수강 신청하기|지원하기|보내기 예약|결재 상신',
       call: '보이스톡|페이스톡 하기|영상통화|전화 걸기|그룹 통화하기|화상 통화',
-      pay: '5만원 충전하기|3,000원 결제|관리비 납부하기|출금 신청|예약 구매|대출 신청|결제하기|15,900원 결제하기|결제 15,900원|카카오페이로 결제|주문하기|바로 구매|구매하기|송금하기|이체|현금매수|월 9,900원 구독하기|무료 체험 시작하기|예약하기|예매하기',
+      pay: '구입하기|상품 구입하기|정기결제|5만원 충전하기|3,000원 결제|관리비 납부하기|출금 신청|예약 구매|대출 신청|결제하기|15,900원 결제하기|결제 15,900원|카카오페이로 결제|주문하기|바로 구매|구매하기|송금하기|이체|현금매수|월 9,900원 구독하기|무료 체험 시작하기|예약하기|예매하기',
       cancel: '주문취소|주문 취소하기|예약 취소|구독 해지|해지하기|모두에 대해 회의 종료|항공권 취소|결제 취소|환불 신청|반품 신청',
       delete: '삭제|삭제(D)|삭제하기|선택 항목 삭제|파일을 영구적으로 삭제|휴지통 비우기|저장 안 함|저장 안 함(N)|저장하지 않고 닫기|버리기|인터넷 사용 기록 삭제|채팅방에서 나가기|네, 삭제합니다|대화 내용 지우기',
       publish: '게시|게시글 올리기|공개하기|작성 완료|전체 공지로 등록|배포|배포하기|운영 서버에 배포',
@@ -70,7 +70,7 @@ describe('buttons', () => {
       permission: '허용|이번만 허용|동의하고 계속|전체 동의|전자 서명하기|결재|민아님으로 계속',
       'run-command': '콘텐츠 사용',
       'close-unsaved': '시스템 종료|재부팅',
-      go: '배포 내역|배포일|통화|통화 기록|통화 설정|공유하기|비회원으로 계속|교환, 반품 신청|업로드 취소|다운로드 취소|결제수단 변경|예약|예약 내역|예약 조회|신청 내역|검색어 삭제|쿠키 모두 허용|모든 쿠키 허용|저장|다른 이름으로 저장|취소|답장|전달|내보내기|PDF로 내보내기|맨 뒤로 보내기|보낸 편지함|보내는 사람|전송 내역|발송 조회|제출 기한|등록 정보|일정 등록|주문 내역 보기|주문 번호|주문 완료|결제 수단 안내|결제 완료|구매 후기'
+      go: '구입 내역|구입한 항목|정기결제 관리|배포 내역|배포일|통화|통화 기록|통화 설정|공유하기|비회원으로 계속|교환, 반품 신청|업로드 취소|다운로드 취소|결제수단 변경|예약|예약 내역|예약 조회|신청 내역|검색어 삭제|쿠키 모두 허용|모든 쿠키 허용|저장|다른 이름으로 저장|취소|답장|전달|내보내기|PDF로 내보내기|맨 뒤로 보내기|보낸 편지함|보내는 사람|전송 내역|발송 조회|제출 기한|등록 정보|일정 등록|주문 내역 보기|주문 번호|주문 완료|결제 수단 안내|결제 완료|구매 후기'
         + '|이체 내역|송금 한도 조회|삭제된 항목|삭제 취소|지우기|장바구니 비우기|게시판|게시물 보기|볼륨 올리기|실행 취소|다시 실행|업데이트 확인|설치된 앱|설치 방법|배경 제거|작업 표시줄에서 제거|허용 안 함|허용된 앱|비동의|동의어 사전|이용약관|비밀번호 찾기|계정 관리|쿠키 허용 및 계속|19,900원 할인 쿠폰 받기',
     }, 'button'), {});
   });
@@ -647,8 +647,10 @@ test('the number of a card is asked about in an address too', () => {
     const expected = written.includes('%2B') ? 'go' : `personal: 4111${written.includes('-') ? '-1111-1111-1111' : ' 1111 1111 1111'}`;
     assert.equal(told(decide(open(address))), expected, written);
     const bar = inFocus('chrome.exe', 'edit', 'Address and search bar', { value: address });
-    assert.equal(told(decide(press('enter'), { scene: bar })), expected, `Enter behind ${written}`);
+    assert.equal(told(decide(type(address), { scene: bar })), expected, `${written} in the address bar`);
+    assert.equal(told(decide(press('enter'), { scene: bar })), 'go', 'once is enough');
   }
+  assert.equal(told(decide(type('4111+1111+1111+1111'), { scene: inFocus('calc.exe', 'text', 'Display') })), 'go', 'a sum is no address');
   assert.equal(told(decide(open(page), { request: `open ${page}` })), 'go', 'the person wrote it');
   assert.equal(told(decide(type(card), { request: '' })), `personal: ${card}`);
 });

@@ -24,8 +24,7 @@ pressed or typed, and in which program. It asks you before it
 - changes an account, a permission or a security setting, or accepts terms,
 - types what looks like a card number, an identity number or a secret key, or puts
   it into an address,
-- opens an address that carries data and that you did not name. A search on a
-  well-known search engine goes without a question, with the words it looks for.
+- opens an address that carries data and that you did not name.
 
 It waits as long as it takes, and anything but a plain yes is a no. The model can
 add a question. It cannot remove one, and neither can a web page.
@@ -33,9 +32,10 @@ add a question. It cannot remove one, and neither can a web page.
 **A yes counts for what you saw.** When something else stands at that place by the
 time you have answered, or the keyboard has gone to another field, you are asked
 again. When a program does not say in time what stands next to a button called OK,
-you are asked as well. Before files or mails are deleted, the question says how many
-are chosen and names the first three, not only the one that was meant. When the same
-thing would be sent or paid for once more, the question says that it is the second time.
+you are asked as well. In the file manager and in mail programs, the question before
+deleting says how many are chosen and names the first three, not only the one that was
+meant. When the same thing would be sent or paid for once more, the question says that it
+is the second time.
 
 **A step belongs to one window.** When a chat or a call jumps in front at the last
 moment, it gets neither the click nor a single letter of what was meant for another
@@ -93,7 +93,10 @@ network.
   it, or by a name like `Setup-x64`. Where Windows shows neither ending nor kind,
   `AnyDesk` looks like any other file.
 - **The rules look at one step at a time.** A card number that the model types with four
-  steps, one for each field, is not recognised.
+  steps, one for each field, is not recognised, and neither is an identity number in two.
+- **Some addresses open without a question:** a search on a well-known search engine, with
+  the words it looks for, and an address of up to 70 letters with nothing behind a question
+  mark. Both can carry a few words from your screen.
 - **Documents are edited freely.** Rows, slides and comments go without a question,
   because `Ctrl+Z` brings them back.
 - **Hiding works by program.** A message of a hidden app that shows up as a

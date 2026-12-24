@@ -173,5 +173,5 @@ is one row in [`services.ts`](src/brains/services.ts). See
 ## License
 
 [MIT](LICENSE). OpenDive is an independent project. It is not affiliated with or
-endorsed by OpenAI or any other company named here, and it contains no code of
-Skydive. The names belong to their owners.
+endorsed by OpenAI or any other company named here. Apart from Electron, on which it
+runs, it contains no code of the products named here. The names belong to their owners.

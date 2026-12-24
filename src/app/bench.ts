@@ -39,6 +39,7 @@ async function brainFor(id: string): Promise<Brain> {
     service: id, model: flag('model') ?? service.models[0]?.id ?? '', ...(address !== undefined && { baseUrl: address }),
     key: service.variables.map((name) => process.env[name]).find(Boolean) ?? '',
   };
+  if (setup.key === '' && service.variables.length > 0) console.log(`There is no key in ${service.variables.join(' or ')}. The one from the settings is not used here.`);
   console.log(`Trying ${setup.model} out first…`);
   const { sees, measure, hasty, quirks } = await tryOut(setup, AbortSignal.timeout(TRYING_MS));
   return makeBrain({ ...setup, sees, measure, hasty, quirks });

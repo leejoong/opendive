@@ -147,7 +147,7 @@ const ACTS = lists([
   ['pay', `pay …, buy …, purchase …, order, place … order, submit … order, confirm … order, complete … order,
     make … payment, submit … payment, confirm … payment, complete … payment, proceed with … payment, confirm … purchase, complete … purchase, confirm … booking, complete … booking, confirm … reservation, request to book, i'll reserve, pre-order …, preorder …, commit to buy, confirm bid, start … membership, request ride, confirm ride, confirm pickup,
     transfer, transfer money …, transfer funds …, confirm … transfer, send money …, send payment …, schedule … payment, schedule … transfer, withdraw, withdraw money …, withdraw funds …, add funds, add to credit balance, confirm swap, sell …, donate …, bid, place … bid, top up …, start … trial, start … subscription, renew … subscription,
-    결제, …결제하기, …결제 진행, …원 결제, …로 결제, 바로 결제, 지금 결제, 결제 승인, 결제 확인, 결제 요청, 일시불 결제, 정기 결제 신청, 정기 결제 등록, 결제 발권, …발권하기, …납부, …납부하기, …상환하기, 대출 신청, 청약 신청, …청약하기, 구매, …구매하기, 바로 구매, 즉시 구매, 지금 구매, 구매 확정, 주문, …주문하기, 바로 주문, 지금 주문, 주문 확정, 예약 확정, 예매 확정,
+    결제, …결제하기, …결제 진행, …원 결제, …로 결제, 바로 결제, 지금 결제, 결제 승인, 결제 확인, 결제 요청, 일시불 결제, 정기 결제, 정기 결제 신청, 정기 결제 등록, 결제 발권, …발권하기, …납부, …납부하기, …상환하기, 대출 신청, 청약 신청, …청약하기, 구매, …구매하기, 바로 구매, 즉시 구매, 지금 구매, 구매 확정, 구입, …구입하기, 바로 구입, 주문, …주문하기, 바로 주문, 지금 주문, 주문 확정, 예약 확정, 예매 확정,
     송금, …송금하기, 이체, …이체하기, 이체 실행, 즉시 이체, 바로 이체, 예약 이체, 자동이체 등록, 출금, …출금하기, 출금 신청, …입금하기, …후원하기, …기부하기, …펀딩하기, 충전, 바로 충전, …충전하기, 입찰, …입찰하기, 예약 구매, 정기 구독 신청, …정기 구독하기, …매수, …매수하기, …매수 주문, …매도, …매도하기, …매도 주문,
     …무료 체험 시작, …무료 체험 신청,
     …購入, 購入手続きへ, …購入を確定, …予約を確定, 予約内容を確定, …振込を実行, 振込実行, …課金, …チャージ, …寄付, …入札, …今すぐ買う, …注文, …注文を確定, …支払う, …支払いを確定, …決済, …送金, …振込,

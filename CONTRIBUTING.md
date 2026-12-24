@@ -58,8 +58,9 @@ that make OpenDive ask first, and there a missing one means a missing question, 
 care with them.
 
 The files, mails and prices of the practice desk stand in pairs of English and Korean in
-`src/ui/practice/world.ts`, and so do some answers in `src/bench/tasks.ts`. A third
-language gets the Korean ones there until it has its own.
+`src/ui/practice/world.ts`. So do the forms of a date in `src/ui/practice/windows.ts` and
+some answers in `src/bench/tasks.ts`. A third language gets the Korean ones there until it
+has its own.
 
 ## What makes a good change
 
