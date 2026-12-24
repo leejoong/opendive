@@ -55,7 +55,7 @@ interface Example {
 
 const root = path.join(import.meta.dirname, '..');
 const out = path.join(root, 'docs/pictures');
-const { timed, hosted, models, example } = JSON.parse(readFileSync(path.join(root, 'docs/measurements.json'), 'utf8')) as { timed: Timed; hosted: Hosted[]; models: Model[]; example: Example };
+const { hosted, models } = JSON.parse(readFileSync(path.join(root, 'docs/measurements.json'), 'utf8')) as { hosted: Hosted[]; models: Model[] };
 
 const COLORS = {
   light: { ink: '#141414', soft: '#6b6b6b', hair: '#d6d6d6', wash: '#ededed', paper: '#ffffff' },
@@ -104,32 +104,7 @@ function save(name: string, width: number, height: number, title: string, drawin
   }
 }
 
-// ───────────────────────────── how long a request takes ─────────────────────────────
-
-/** Every run that ended as asked, at the second it ended. */
-function seconds(): void {
-  const all = timed.runs.en.filter(({ wrong }) => wrong === null).map((run) => run.seconds).toSorted((a, b) => a - b);
-  const [bin, step, size] = [2, 11, 4];
-  const last = Math.ceil(all.at(-1)! / 20) * 20;
-  const at = (second: number): number => 8 + (second / bin) * step;
-  const columns = new Map<number, number>();
-  for (const second of all) columns.set(Math.floor(second / bin), (columns.get(Math.floor(second / bin)) ?? 0) + 1);
-  const top = 34;
-  const floor = top + Math.max(...columns.values()) * step + 4;
-  const middle = median(all);
-  const column = columns.get(Math.floor(middle / bin)) ?? 0;
-  const parts = [line(at(middle), 6, at(middle), floor - column * step - 6, 'mark'), text(at(middle) + 8, 16, `half of them were over within ${Math.round(middle)} seconds`)];
-  for (const [column, count] of columns) {
-    for (let i = 0; i < count; i++) parts.push(knot(at((column + 0.5) * bin), floor - size - 2 - i * step, 'shown', size));
-  }
-  parts.push(line(0, floor, at(last) + 8, floor, 'hair'));
-  for (let second = 0; second <= last; second += 20) {
-    parts.push(line(at(second), floor, at(second), floor + 5, 'hair'), text(at(second), floor + 20, `${second} s`, 'small', second === 0 ? 'start' : 'middle'));
-  }
-  save('seconds', Math.ceil(at(last) + 24), floor + 28, 'How long the runs took', parts.join('\n'));
-}
-
-// ───────────────────────────── over the internet, and on a PC of one's own ─────────────────────────────
+// ───────────────────────────── over the internet ─────────────────────────────
 
 const PLACES: Array<{ name: string; place: string; runs: Run[] }> = hosted.map(({ name, service, runs }) => ({ name, place: `on ${service}`, runs }));
 /** How long half of the runs that ended as asked took at most. */
@@ -290,8 +265,6 @@ function fill(file: string): void {
 mkdirSync(out, { recursive: true });
 speed();
 makers();
-seconds();
 loop();
-request(example);
 fill('README.md');
 fill('docs/measurements.md');

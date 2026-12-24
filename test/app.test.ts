@@ -337,10 +337,10 @@ describe('the whole app', { skip: cannotOpen, concurrency: false }, () => {
       await pick(app, '#service', 'ollama');
       await pick(app, '#address', service.url);
       await app.until('settings', '#model-hint', /loaded with too little room/);
-      assert.equal(await model(), 'qwen3.5:4b');
-      models = [{ name: 'llama3.2:3b' }, { name: 'far-away', remote_host: 'https://ollama.com' }, { name: 'qwen3.5:9b' }];
+      assert.equal(await model(), 'qwen3.5:9b');
+      models = [{ name: 'llama3.2:3b' }, { name: 'far-away', remote_host: 'https://ollama.com' }, { name: 'qwen3.8:27b' }];
       await pick(app, '#address', service.url);
-      await app.untilTrue(async () => await model() === 'qwen3.5:9b', 'the other suggestion is not taken');
+      await app.untilTrue(async () => await model() === 'qwen3.8:27b', 'the other suggestion is not taken');
       models = [{ name: 'far-away', remote_host: 'https://ollama.com' }, { name: 'llama3.2:3b' }, { name: 'watcher', capabilities: ['completion', 'vision'] }];
       await pick(app, '#address', service.url);
       await app.untilTrue(async () => await model() === 'watcher', 'one that sees is not taken');

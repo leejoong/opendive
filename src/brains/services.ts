@@ -379,8 +379,8 @@ export const SERVICES: readonly ServiceInfo[] = [
     // Loading a model takes far longer than using it, so it stays between two requests.
     // And what does not fit is an error, or the instructions would be cut away without a word.
     fields: { keep_alive: '30m', truncate: false, shift: false }, firm: ['truncate', 'shift'],
-    // For a graphics card with 6 GB, the same with more to choose from, for 12 GB, and for 24 GB.
-    models: [model('qwen3.5:4b', 0, 0), model('qwen3-vl:4b-instruct', 0, 0), model('qwen3.5:9b', 0, 0), model('qwen3.8:27b', 0, 0)],
+    // Local open models, from smaller to larger.
+    models: [model('qwen3.5:9b', 0, 0), model('qwen3.8:27b', 0, 0)],
   },
   { ...here, id: 'lmstudio', name: 'LM Studio', baseUrl: 'http://localhost:1234/v1', variables: ['LM_API_TOKEN'], list: '../api/v1/models', calm: EFFORT },
   // Until October 2026 at 8080.

@@ -19,9 +19,8 @@ you choose the model.
 
 ![OpenDive opens Notepad on a real Windows desktop, writes a line and saves the file](docs/pictures/film.gif)
 
-*One request on a real Windows desktop. The model is Qwen3.5 4B, an open one that fits on
-a graphics card with 6 GB. The computer in the film had no such card, so the waits for the
-model have been shortened. Everything else runs at normal speed.*
+*One request on a real Windows desktop. The computer in the film had no graphics card,
+so the waits for the model have been shortened. Everything else runs at normal speed.*
 
 ## What you see
 
@@ -149,8 +148,7 @@ Talking needs a service of its own, which you choose in the settings under **Tal
 OpenAI, Groq or Google Gemini, with a key. Your recordings go there.
 [Ollama](https://ollama.com) can do this on your own PC: run `ollama pull gemma4:e2b` and
 choose **Another server**. This is a second model (4.6 GB) in addition to the one that
-does the work. A graphics card with 6 GB has no room for both, so Ollama loads one at a
-time, and each switch can take up to half a minute. Typing works without any of this.
+does the work. Typing works without any of this.
 
 Your service charges for every answer from the model, and a request takes several: 2 to
 12 in the 42 runs below that ended as asked, and 4 or fewer in half of those. OpenDive
@@ -168,17 +166,7 @@ case.
 | Another server | any server that offers `/v1/chat/completions`, by its address |
 
 The settings suggest a few models of each service, and you can type the name of any
-other. Before a model is used, a short test shows what it can do:
-
-<p>
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/pictures/check.dark.png">
-  <img src="docs/pictures/check.light.png" width="560" alt="The settings after a test of Qwen3.5 4B: it answers, it speaks the language of OpenDive, it cannot look at pictures and gets the screen as text instead, it finds what it should press in 2 of 2 tries, and it calls things done too early, so OpenDive takes a second look.">
-</picture>
-</p>
-
-*Qwen3.5 4B in llama.cpp, without the part that looks at pictures. In Ollama it has that
-part, and the test can come out differently.*
+other. Before a model is used, a short test shows what it can do.
 
 **LLMs that cannot see pictures work too.** They get the window as a list of
 buttons, fields and texts. That works in programs that describe themselves to
@@ -190,18 +178,15 @@ examples, not yet with the models themselves.
 
 **On your own PC** an answer costs nothing, and nothing on your screen leaves the PC.
 Install [Ollama](https://ollama.com). Then open a new Command Prompt, because OpenDive is
-running in the first one, and type this line. It downloads 3.3 GB:
+running in the first one, and type this line:
 
 ```
-ollama pull qwen3.5:4b
+ollama pull qwen3.5:9b
 ```
 
-After that, choose Ollama in the settings and press **Check and use**. This model fits on
-a graphics card with 6 GB. With 12 GB, use `qwen3.5:9b`. With 24 GB, use `qwen3.8:27b`.
-The Windows Task Manager shows how much memory your card has, under Performance. The 4B
-model also runs without such a card, but then one answer can take from half a minute to
-more than two minutes. In other programs, load the model with a context of at least 16,384
-tokens.
+After that, choose Ollama in the settings and press **Check and use**. With 24 GB of
+graphics memory, use `qwen3.8:27b`. In other programs, load the model with a context of at
+least 16,384 tokens.
 
 **Servers differ** in what they accept. When one refuses a part of what OpenDive sends,
 OpenDive leaves that part out, asks again and remembers it. So a server that is not in
@@ -295,10 +280,10 @@ Put your service and your model into this line. If the service needs a key, this
 takes it from an environment variable such as `OPENAI_API_KEY`, not from the settings:
 
 ```
-npm run bench -- --service=ollama --model=qwen3.5:4b --times=3
+npm run bench -- --service=ollama --model=qwen3.5:9b --times=3
 ```
 
-That makes 48 runs. On the PC above they took 315 answers from the model and half an hour.
+That makes 48 runs.
 A service on the internet charges for the answers. On DeepInfra, the 48 runs of each model
 above cost less than three cents. When the price is known, a run ends at a quarter of a
 dollar, so even with a dear model 48 runs cost up to 12 dollars. For a short try, add
@@ -351,18 +336,7 @@ ELEMENTS
 The two numbers say where a thing is, from 0 to 1000 across and down the screen. The
 model answers with one line for each step, such as `click #6 "File"` or
 `type "Bananas"`. A line is carried out as soon as it is complete, while the model is
-still writing the next one:
-
-<p>
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/pictures/request.dark.svg">
-  <img src="docs/pictures/request.light.svg" width="400" alt="Time runs from top to bottom, from 0 to 12.7 seconds. On the left the model reads for most of the time and writes for short moments. On the right the five steps happen while it writes: clicking Notes, typing Buy milk and bread, pressing Ctrl+S, typing Groceries, clicking Save.">
-</picture>
-</p>
-
-*The same request as under [Measured](#measured): write a note and save it as "Groceries",
-again with Qwen3.5 4B. This run was quicker than the three there, because the model still
-had the instructions in its memory.*
+still writing the next one.
 
 [docs/design.md](docs/design.md) explains the parts in a quarter of an hour. A new
 service is one row in [`services.ts`](src/brains/services.ts). See

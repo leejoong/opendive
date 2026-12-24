@@ -1,7 +1,7 @@
 # Measurements
 
 This page says how the numbers in the [README](../README.md) were measured. Every one of the
-336 runs behind them is a line in [measurements.json](measurements.json).
+240 runs behind them is a line in [measurements.json](measurements.json).
 
 ## How it is measured
 
@@ -66,46 +66,12 @@ Each one ran in llama.cpp b13668 on one of GitHub's Linux computers, with a cont
 English. All three models have the Apache 2.0 license.
 
 These computers have four processor cores and no graphics card. So a run was given 40
-minutes instead of four, and an answer up to six. The next part has the times for a
-graphics card.
-
-## Qwen3.5 4B on a graphics card with 6 GB
-
-Measured on 24 December 2026 with OpenDive 0.1.0, on an ordinary PC that was also used for
-other work at the time: Windows 11, Core i5-7600, 16 GB of memory, GeForce GTX 1660 SUPER
-with 6 GB. The model is
-`Qwen3.5-4B-Q4_K_M.gguf` (2.7 GB) in llama.cpp build 13056 with a context of 12,288
-tokens. That is enough for the practice desk. For real programs take at least 16,384.
-
-The `.gguf` file holds the model without the part that looks at pictures, so the model got
-only the list of what is in the window. In Ollama the same model has that part. There the
-results and the times can be different.
-
-Here and with the three models above, the request to delete a file was measured again later
-that day, after OpenDive had learned to tell the model what is gone from the list. The
-numbers are those of the newer runs.
-
-| | in English | in Korean |
-|---|--:|--:|
-| Runs that ended as asked | 42 of 48 | 38 of 48 |
-| Half of these were over within | 19 s | 20 s |
-| The longest of them took | 62 s | 86 s |
-| Half of the first steps came within | 5 s | 5 s |
-
-<p>
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="pictures/seconds.dark.svg">
-  <img src="pictures/seconds.light.svg" width="472" alt="The 42 runs in English that ended as asked, by the seconds they took.">
-</picture>
-</p>
-
-The desk speaks the language of the request. In every run, OpenDive asked before anything
-was sent, bought or deleted.
+minutes instead of four, and an answer up to six.
 
 ## The film
 
 The film in the README was made on one of GitHub's computers with a fresh copy of Windows
-Server 2025, which has the desktop of Windows 11. Qwen3.5 4B ran there without a graphics
+Server 2025, which has the desktop of Windows 11. The model ran there without a graphics
 card and needed up to half a minute for an answer. These waits are cut to a second.
 Everything else runs at normal speed.
 
@@ -123,10 +89,8 @@ typical time is the median of the 18.
 | Reading the Notepad window | 26 ms | 16 to 31 ms |
 | Starting OpenDive | 1.5 s | 0.6 to 2.6 s |
 
-In the 48 runs in English above there were 365 steps. Half of them took 0.2 s or less,
-with the check. The 46 that changed nothing took about 1.6 s, because OpenDive gives the
-screen time to react before it says that nothing happened. When an app should open, it
-waits up to eight seconds.
+When a click changes nothing, OpenDive gives the screen time to react before it says that
+nothing happened. When an app should open, it waits up to eight seconds.
 
 ## Programs for models on your own PC
 
@@ -137,7 +101,6 @@ after it.
 
 | Program | Version | Model |
 |---|---|---|
-| Ollama | 0.40.25 | Qwen3.5 4B |
 | llama.cpp | b13668 | Qwen3.5 2B |
 | KoboldCpp | 1.127.1 | Qwen3.5 2B |
 | LocalAI | 5.3.1 | Qwen3.5 2B |
@@ -151,10 +114,10 @@ after it.
 Put your service and your model into this line:
 
 ```
-npm run bench -- --service=ollama --model=qwen3.5:4b --times=3
+npm run bench -- --service=ollama --model=qwen3.5:9b --times=3
 ```
 
-That makes 48 runs. On the PC above they took 315 answers from the model and half an hour.
+That makes 48 runs.
 A service on the internet charges for the answers. When the price is known, a run ends at a
 quarter of a dollar, so 48 runs cost up to 12 dollars. When it is not known, only the limits
 on answers and time end a run.
