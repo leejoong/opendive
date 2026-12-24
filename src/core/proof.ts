@@ -127,7 +127,7 @@ export const calm = (title: string): string =>
 // A number that is typed right behind another one becomes a third: "1" and then
 // "37" is 137. It has arrived letter by letter, and still nobody wanted that.
 
-const joined = (left: string, now: string): Proof => ({ level: 'failed', detail: `it was joined to the "${left.slice(0, 40)}" that stood there, and ${now} now` });
+const joined = (left: string, now: string): Proof => ({ level: 'failed', detail: `it was joined to the "${left}" that stood there, and ${now} now` });
 
 /** The number that another one was typed behind. Many programs put the commas into a number by themselves. */
 function numberBefore(before: string, typed: string, now: string): string {
@@ -139,13 +139,20 @@ function numberBefore(before: string, typed: string, now: string): string {
   return /(?:\d[\d.,]*)?\d$/.exec(plain(before))?.[0] ?? '';
 }
 
+/** Nobody searches for a word that has another one at its end. */
+function wordsBefore(before: string, typed: string, now: string): string {
+  const isOne = /[\p{L}\p{N}]$/u.test(before) && /^[\p{L}\p{N}]/u.test(typed);
+  return isOne && plain(now) === plain(before) + plain(typed) ? plain(before).slice(-80) : '';
+}
+
 /** In a field the caret may stand in front of a number as well, above all where amounts are written on the right. */
 export function joinedInField(typed: string, before: Element | null, now: Element | null): Proof | null {
   if (!before || !now || now.secret || !isSameThing(before, now)) return null;
   const [old, there] = [before, now].map((field) => field.beforeCaret ?? field.value ?? '') as [string, string];
   const next = now.value?.startsWith(there) ? now.value.slice(there.length) : '';
   const isInFront = /\d$/.test(typed) && /^\d/.test(next) && before.value?.endsWith(next);
-  const left = isInFront ? /^[\d.,]*/.exec(next)![0] : numberBefore(old, typed, there);
+  const left = isInFront ? /^[\d.,]*/.exec(next)![0]
+    : numberBefore(old, typed, there) || (fieldOf(now.name) === 'search' ? wordsBefore(old, typed, there) : '');
   return left ? joined(left, `the ${nameOf(now)} holds "${plain(`${there.slice(-60)}${next.slice(0, 60)}`)}"`) : null;
 }
 
@@ -155,6 +162,14 @@ export function addedTo(typed: string, before: Element | null, now: Element | nu
   const [old, there] = [before, now].map((field) => field.value ?? field.beforeCaret ?? '') as [string, string];
   if (letters(old) === '' || !letters(there).includes(letters(typed)) || letters(there).replace(letters(typed), '') !== letters(old)) return null;
   return { level: 'failed', detail: `it was added to the "${plain(old).slice(0, 80)}" that stood there, because ctrl+a has selected nothing` };
+}
+
+/** There, the key that should have taken out everything takes out one letter, and what is typed next stands behind the rest. */
+export function leftIn(before: Element | null, now: Element | null): Proof | null {
+  if (!before || !now || now.secret || !isSameThing(before, now)) return null;
+  const [old, rest] = [before, now].map((field) => field.value ?? field.beforeCaret ?? '') as [string, string];
+  if (plain(rest) === '' || [...old].length - [...rest].length !== 1) return null;
+  return { level: 'failed', detail: `it has taken out one letter only, because ctrl+a has selected nothing; the ${nameOf(now)} still holds "${plain(rest).slice(0, 80)}"` };
 }
 
 /**
@@ -182,6 +197,22 @@ export function joinedOnScreen(typed: string, before: Iterable<string>, now: str
     if (left) return joined(left, `the screen shows "${plain(name).slice(0, 120)}"`);
   }
   return null;
+}
+
+// ───────────────────────────── searching ─────────────────────────────
+
+/** A list that has changed fills more of the picture than a cross that has appeared beside the field. */
+const LIST_CELLS = 8;
+
+/**
+ * Many lists follow the words while they are typed into the search field. Enter
+ * has nothing left to do then, and whoever hears no more than that believes that
+ * nothing was found.
+ */
+export function searchedBefore(field: Element, began: Fingerprint, now: Fingerprint, restless: Uint8Array | null): Proof | null {
+  if (countCells(outside(without(compare(began, now), restless), now, [field.box])) < LIST_CELLS) return null;
+  const words = plain(field.value ?? field.beforeCaret ?? '');
+  return { level: 'nothing', detail: `nothing more to see; the list had changed when ${words === '' ? 'the words were' : `"${words.slice(0, 80)}" was`} typed`, idle: true };
 }
 
 // ───────────────────────────── watching ─────────────────────────────
@@ -356,7 +387,7 @@ function asBefore(keys: readonly string[], field: Element | null): Proof | null 
   const kind = fieldOf(field.name);
   let state: string;
   if ((kind === 'address bar' && TO_ADDRESS.has(chord)) || (kind === 'search' && TO_SEARCH.has(chord))) state = 'had the keyboard focus already';
-  else if (held === '' && (WITHIN.has(chord) || TAKING_OUT.has(chord))) state = field.role === 'document' ? 'has nothing before its caret' : 'is empty';
+  else if (held === '' && (WITHIN.has(chord) || TAKING_OUT.has(chord))) state = field.value === '' ? 'is empty' : 'has nothing before its caret';
   else if (WITHIN.has(chord) || (held === undefined && TAKING_OUT.has(chord))) state = 'was like that already';
   else return null;
   return { level: 'nothing', detail: `nothing to see, because the ${nameOf(field)} ${state}`, idle: true };

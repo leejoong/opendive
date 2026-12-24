@@ -14,7 +14,7 @@ import { realClock, type Clock } from './clock.ts';
 import { isQuiet } from './keys.ts';
 import { buildCheck, buildTurn, CUT_SHORT, missingIn, openedList, quote, stepLine, type Entry, type TurnInput } from './prompt.ts';
 import {
-  addedTo, calm, compare, countCells, isExactly, joinedInField, joinedOnScreen, lightsUp, nameOf, numberAfterKey, plain, prove, sameName,
+  addedTo, calm, compare, countCells, isExactly, joinedInField, joinedOnScreen, leftIn, lightsUp, nameOf, numberAfterKey, plain, prove, sameName, searchedBefore,
 } from './proof.ts';
 import { roundBefore, type Done, type Round } from './rounds.ts';
 import { ScriptReader, type Line } from './script.ts';
@@ -28,6 +28,7 @@ import {
 } from './types.ts';
 import { Unrest } from './unrest.ts';
 import { estimate } from './usage.ts';
+import { fieldOf } from './words.ts';
 
 export type { Language } from './types.ts';
 
@@ -212,6 +213,8 @@ export class Session {
   private pointed: Box | null = null;
   /** The number on the display since the last step, when that was a click on a digit of a calculator. */
   private entered = '';
+  /** What the screen looked like before the words were typed that stand in the search field now. */
+  private searching: Fingerprint | null = null;
   /** When the last deed was over, on our clock. */
   private actedAt = -Infinity;
   /** What the brain saw when it last asked for a look without having done anything. */
@@ -694,7 +697,7 @@ export class Session {
    */
   private isForThat(step: Step, last: Step, { scene }: View): boolean {
     if (this.expected.window !== scene.window || this.expected.app !== scene.app) return false;
-    if (step.do === 'press') return step.keys.join('+') === 'ctrl+v';
+    if (step.do === 'press') return chordOf(step) === 'ctrl+v';
     if (step.do !== 'type' || last.do !== 'click') return false;
     const place = aim(last.at, last.label, scene);
     const field = 'problem' in place ? null : place.element;
@@ -1089,13 +1092,18 @@ export class Session {
     // Another program may have jumped to the front just now, and the next line was not meant for that one.
     this.hasNew = front.app !== before.scene.app && !hasBrought(step, element, proof, front);
     const { sees, hasty } = this.options.brain;
-    if (proof.level === 'nothing' || proof.level === 'failed') return proof;
-    // The rest of the answer would count or buy with a number that nobody meant.
-    const last = this.steps.at(-2);
-    const isMeant = step.do === 'type' && (isNextDigit(step.text, last, entered) || (!hasty && goesOn(step.text, last, before.scene.focus)));
+    const found = this.searched(step, before, proof);
+    // Nobody has seen yet what the words have brought.
+    if (found) this.hasNew = true;
+    if (found || proof.level === 'nothing' || proof.level === 'failed') return found ?? proof;
+    // The rest of the answer would count, search or buy with something that nobody meant.
+    const [last, field] = [this.steps.at(-2), before.scene.focus];
+    const isMeant = step.do === 'type' && (isNextDigit(step.text, last, entered) || (!hasty && goesOn(step.text, last, field)));
     const number = step.do === 'type' && !told && !isMeant ? step.text : '';
-    const isAdded = step.do === 'type' && !told && last?.proof?.idle && last.step.do === 'press' && last.step.keys.join('+') === 'ctrl+a';
-    const wrong = joinedInField(number, before.scene.focus, front.focus) ?? (isAdded ? addedTo(step.text, before.scene.focus, front.focus) : null);
+    const isAfterAll = !told && last?.proof?.idle && chordOf(last.step) === 'ctrl+a';
+    const isOneKey = step.do === 'press' && !step.isCounted && /^(?:backspace|delete)$/.test(chordOf(step));
+    const wrong = joinedInField(number, field, front.focus)
+      ?? (isAfterAll && step.do === 'type' ? addedTo(step.text, field, front.focus) : isAfterAll && isOneKey ? leftIn(field, front.focus) : null);
     if (wrong) return wrong;
     const isButton = step.do === 'click' && element?.role === 'button';
     if (isButton) this.entered = numberAfterKey(element.name, [], []);
@@ -1117,6 +1125,14 @@ export class Session {
     const names = [fresh, first].map((some) => [...new Set(some.map(({ name }) => plain(name)))]).find(({ length }) => length <= NEWS_AT_MOST) ?? [];
     if (!sees && names.length > 0) proof.detail += `; new on the screen: ${names.map((name) => quote(name, 160)).join(', ')}`;
     return proof;
+  }
+
+  /** Follows a search from its first words on. When the list has followed them too, Enter has nothing left to do, and this says so. */
+  private searched(step: DeedStep, { print, scene: { focus } }: { print: Fingerprint; scene: Scene }, proof: Proof): Proof | null {
+    const isEnter = chordOf(step) === 'enter';
+    if (!focus || focus.secret || fieldOf(focus.name) !== 'search' || (step.do !== 'type' && !isEnter)) this.searching = null;
+    else if (step.do === 'type') this.searching ??= print;
+    return focus && this.searching && isEnter && proof.level === 'nothing' ? searchedBefore(focus, this.searching, print, this.restless) : null;
   }
 
   /** What has come up since the last list was read, and what of it has never been on any. */
@@ -1276,12 +1292,15 @@ function isNextDigit(text: string, last: StepRecord | undefined, clicked: string
   return /^\d$/.test(text) && /^\d$/.test(entered ?? '');
 }
 
+/** "ctrl+a" for the step that presses it, and nothing for any other. */
+const chordOf = (step: Step | undefined): string => (step?.do === 'press' ? step.keys.join('+') : '');
+
 const TO_THE_PLACE: ReadonlySet<string> = new Set(['backspace', 'delete', 'end', 'ctrl+end', 'left', 'right']);
 
 /** Whoever has just put the caret behind a number, or has typed it, goes on with it on purpose. A hasty brain only believes that the field is empty. */
 function goesOn(text: string, last: StepRecord | undefined, focus: Element | null): boolean {
   const step = last?.step;
-  if (step?.do === 'press') return TO_THE_PLACE.has(step.keys.join('+'));
+  if (step?.do === 'press') return TO_THE_PLACE.has(chordOf(step));
   return step?.do === 'type' && step.text !== '' && step.text !== text && (focus?.beforeCaret ?? focus?.value ?? '').endsWith(step.text);
 }
 

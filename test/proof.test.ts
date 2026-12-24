@@ -235,8 +235,11 @@ describe('what a step showed', () => {
     for (const keys of [['ctrl', 'a'], ['ctrl', 'end']]) assert.deepEqual(await press(...keys).then(({ detail, idle }) => [detail, idle]), ['nothing to see, because the edit "Message" was like that already', true]);
     assert.equal((await press('delete')).idle, undefined, 'it should have taken something out');
     assert.equal((await press('f2')).idle, undefined);
-    // Some programs do not tell what a field holds.
-    delete field.value; delete field.beforeCaret;
+    // Some programs tell only the words before the caret.
+    delete field.value; field.beforeCaret = '';
+    assert.match((await press('delete')).detail, /has nothing before its caret$/);
+    // Some do not tell what a field holds at all.
+    delete field.beforeCaret;
     assert.match((await press('delete')).detail, /was like that already$/);
     body.focus = body.things[1]!;
     assert.equal((await press('ctrl', 'a')).idle, undefined, 'files are something else');

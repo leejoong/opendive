@@ -226,6 +226,14 @@ it had gone wrong, and on others at which it must not change anything.
   none before. A whole calculation shows nothing but its result, so after a click on
   a digit it is held back once. A brain that is not hasty may go on with a number:
   it has just put the caret behind it, or typed its beginning.
+- **It types into a search field that is not empty,** and *desk lampdesk lamp* finds
+  nothing. Told that the text had arrived, it typed the same words behind them once more
+  in ten of ten answers. Told that they were joined to those that stood there, it
+  cleared the field in nine of ten.
+- **It believes that nothing was found** when it hears that Enter in a search field did
+  nothing. In 30 of 33 answers it said so, with the lamp it was looking for right there
+  on the list. It never did once the proof said: *the list had changed when "desk lamp"
+  was typed.*
 - **It finds the basket empty after a purchase** and takes that for a failure. So
   what the person has said yes to, and what came of it, is told once more at the end.
 - **It does the same again.** Told not to, it does it all the more. So what had no
@@ -265,7 +273,8 @@ that is not there yet.
 
 Some steps find everything as it was: many models select all and press Delete before
 they write into a field, also when it is empty. That is no failure, and the lines
-behind it count.
+behind it count. Enter in a search field often has nothing left to do either, because
+the list has followed the words while they were typed. The proof says that then.
 
 ## Who may do what
 

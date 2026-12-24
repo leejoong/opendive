@@ -117,6 +117,25 @@ describe('working', () => {
     assert.match(told(2), /\ntype "Call me\." {2}=> failed: it was added to the "At the door" that stood there, because ctrl\+a has selected nothing\./);
   });
 
+  test('nor what is typed behind the rest of a text that Ctrl+A and Backspace should have cleared', async () => {
+    const clears = async (knowsCtrlA: boolean, keys = 'press backspace'): Promise<string> => {
+      body = new FakeBody(clock);
+      body.things = [{ role: 'edit', name: 'Note', x: 0.3, y: 0.3, value: 'At the door', beforeCaret: 'At the door' }];
+      body.beforeDeed = (deed) => {
+        const { focus } = body;
+        if (deed.do !== 'press' || deed.keys[0] !== 'backspace' || !focus?.value) return;
+        focus.value = focus.beforeCaret = knowsCtrlA ? '' : focus.value.slice(0, -1);
+        body.paint(0.3, 0.3);
+      };
+      await start([`click #1 "Note"\npress ctrl+a\n${keys}\ntype "Call me."\n`, 'done "ok"']).run();
+      return `${body.things[0]!.value} | ${/\npress backspace {2}=> (\w+: [^\n]*)/.exec(told(2))![1]}`;
+    };
+    assert.equal(await clears(false),
+      'At the doo | failed: it has taken out one letter only, because ctrl+a has selected nothing; the edit "Note" still holds "At the doo".');
+    assert.equal(await clears(true), 'Call me. | reacted: the edit "Note" is now empty.');
+    assert.match(await clears(false, 'press backspace x20'), /^Call me\. \| reacted: /, 'one letter after the other is what a row of them is for');
+  });
+
   test('once a field is empty, the rest of a row of Backspaces has nothing to do', async () => {
     body.things = [{ role: 'edit', name: 'City', x: 0.3, y: 0.3, value: 'Rom', beforeCaret: 'Rom' }];
     body.beforeDeed = (deed) => {
@@ -127,6 +146,42 @@ describe('working', () => {
     };
     const outcome = await start(['click #1 "City"\npress backspace x10\ntype "Lisbon"\n', 'done "ok"']).run();
     assert.deepEqual([outcome.state, body.things[0]!.value, deeds().filter((deed) => deed === 'press').length], ['done', 'Lisbon', 4]);
+  });
+
+  test('Enter in a search field has nothing left to do when the list has followed the words', async () => {
+    const search = async (name: string, reach: number, typed = 'type "lamp"'): Promise<string> => {
+      body = new FakeBody(clock);
+      body.things = [{ role: 'edit', name, x: 0.3, y: 0.2, value: '', beforeCaret: '' }, { role: 'button', name: 'Add Desk lamp', x: 0.6, y: 0.6 }];
+      let changes = 1;
+      body.beforeDeed = (deed) => { if (deed.do === 'type' && changes-- > 0) body.paint(0.6, 0.6, reach); };
+      await start([`click #1 "${name}"\n${typed}\npress enter\nclick #2 "Add Desk lamp"\n`, 'done "ok"']).run();
+      assert.equal(deeds().at(-1), 'press', 'the brain has not seen yet what is left of the list');
+      return `${/\npress enter {2}=> nothing: ([^\n]*)\./.exec(told(2))![1]}${/press enter: no effect/.test(told(2)) ? ', and what else' : ''}`;
+    };
+    const found = 'nothing more to see; the list had changed when "lamp" was typed';
+    assert.equal(await search('Search the shop', 2), found);
+    assert.equal(await search('상품 검색', 2, 'type "lamp\\n"'), found);
+    assert.equal(await search('Search the shop', 2, 'type "desk "\ntype "lamp"'), found.replace('lamp', 'desk lamp'));
+    assert.equal(await search('Search the shop', 0), 'nothing on the screen changed, and what else', 'a cross to clear the field is no list');
+    assert.equal(await search('Nickname', 2), 'nothing on the screen changed, and what else', 'in any other field, Enter should have done something');
+  });
+
+  test('words that are typed right behind others in a search field look for something that nobody meant', async () => {
+    const search = async (name: string, value: string, answer: string, isHasty = false): Promise<string> => {
+      body = new FakeBody(clock);
+      body.things = [{ role: 'edit', name, x: 0.3, y: 0.2, value, beforeCaret: value }];
+      const session = start([`click #1 "${name}"\n${answer}\n`, 'done "ok"', 'yes "ok"', 'done "ok"', 'yes "ok"']);
+      brain.hasty = isHasty;
+      await session.run();
+      return [...told(2).matchAll(/\ntype "[^\n]*=> ([^\n]*)\./g)].at(-1)![1]!;
+    };
+    const joined = 'failed: it was joined to the "desk lamp" that stood there, and the edit "Search the shop" holds "desk lampkettle" now';
+    assert.equal(await search('Search the shop', 'desk lamp', 'type "kettle"'), joined);
+    assert.equal(await search('Search the shop', '', 'type "desk lamp"\ntype "kettle"', true), joined, 'a small one has forgotten what it has typed');
+    assert.match(await search('Search the shop', '', 'type "desk "\ntype "lamp"', true), /^shown: /);
+    assert.match(await search('Search the shop', 'desk', 'type " lamp"'), /^shown: /);
+    assert.match(await search('Search the shop', '', 'type "desk la"\ntype "mp"'), /^shown: /, 'a large one knows what it has typed');
+    assert.match(await search('Title', 'desk lamp', 'type "s"'), /^shown: /);
   });
 
   test('nor in a program that only shows its text, unless one digit is entered after the other', async () => {
