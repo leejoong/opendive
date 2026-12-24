@@ -291,7 +291,10 @@ test('a request that is typed reaches Notepad, and the model is told what really
   assert.match(first, /\npainted over because the person keeps them hidden: charmap\.exe\n/);
   assert.match(first, /\n#\d+ menu item "File"/);
 
-  assert.match(await told(2), /\npress ctrl\+a {2}=> [^\n]+\npress delete {2}=> [^\n]+\ntype "Hello from OpenDive\\n안녕하세요 👋" {2}=> shown: /);
+  // On a slow computer Notepad may not answer for seconds. Then the model hears just that, and finds the words with its next look.
+  const second = await told(2);
+  assert.match(second, /\npress ctrl\+a {2}=> [^\n]+\npress delete {2}=> [^\n]+\ntype "Hello from OpenDive\\n안녕하세요 👋" {2}=> (?:shown: |reacted: [^\n]* has not said yet )/);
+  assert.match(second, /\nkeyboard focus: [^\n]*"Hello from OpenDive\\n안녕하세요 👋"/);
   const dialog = await told(3);
   assert.match(dialog, /\nin front: "Save As" \(notepad\.exe\)\n/i);
   assert.match(dialog, /button "Cancel"/);

@@ -450,7 +450,10 @@ async function proveTyping(text: string, watching: Watching): Promise<Proof> {
   const isElsewhere = (now: Element): boolean => old !== null && !isSameThing(old, now);
   const isAsBefore = (now: Element): boolean => now.beforeCaret === old?.beforeCaret && now.value === old?.value && !isElsewhere(now);
   const changed = async (): Promise<number> => countCells(without(compare(before.print, await body.glance()), restless));
+  /** The same field told its text before. When it leaves that out now, it is still busy with the words. */
+  const hasTold = (now: Element | null): boolean => old !== null && now !== null && isSameThing(old, now) && holds(old, text) !== null;
   let field: Element | null = null;
+  let isLate = false;
   let arrived: ReturnType<typeof holds> = null;
   let last = '';
   /** When the field looked different from the look before. A heavy editor takes its time with a long text. */
@@ -458,6 +461,7 @@ async function proveTyping(text: string, watching: Watching): Promise<Proof> {
   for (;;) {
     const scene = await body.front();
     field = scene.focus;
+    isLate = scene.late === true;
     arrived = holds(field, text);
     // A field that already held these words has got nothing when it is as it was.
     if (arrived && !isAsBefore(field!)) break;
@@ -466,7 +470,8 @@ async function proveTyping(text: string, watching: Watching): Promise<Proof> {
     if (there !== last && last !== '') grewAt = now;
     last = there;
     const isOver = grewAt === null ? now - start >= limit : now - grewAt >= TYPED_MS;
-    if (isOver || now - start >= longest || (arrived === null && !isBusy(scene, before.scene) && now - start >= 150)) break;
+    const mayTell = arrived !== null || isBusy(scene, before.scene) || hasTold(field);
+    if (isOver || now - start >= longest || (!mayTell && now - start >= 150)) break;
     if (text.endsWith('\n') && field && isAsBefore(field) && now - start >= SENT_MS && await changed() >= 2) break;
     await clock.sleep(LOOK_EVERY_MS, signal);
   }
@@ -474,7 +479,8 @@ async function proveTyping(text: string, watching: Watching): Promise<Proof> {
   if (arrived === null) {
     const isEntry = old !== null && ENTRIES.has(old.role) && (!field || ENTRIES.has(field.role));
     const nowhere = isEntry ? `the keyboard focus was on the ${nameOf(old)}, which is no text field` : '';
-    // This program does not let its text be read, so only the picture can speak.
+    const unread = isLate || hasTold(field) ? 'this program has not said yet what stands there' : 'this program does not let its text be read';
+    // Only the picture can speak now.
     for (;;) {
       if (await changed() >= 1) {
         // Letters that are typed into a list lead to the entry that begins with them.
@@ -482,7 +488,7 @@ async function proveTyping(text: string, watching: Watching): Promise<Proof> {
         if (entry && ENTRIES.has(entry.role) && entry.name !== old?.name) {
           return { level: isExactly(entry.name, text) ? 'shown' : 'reacted', detail: `the keyboard focus is now on: ${nameOf(entry)}` };
         }
-        return { level: 'reacted', detail: `the screen changed, but ${nowhere || 'this program does not let its text be read'}; look whether it is there` };
+        return { level: 'reacted', detail: `the screen changed, but ${nowhere || unread}; look whether it is there` };
       }
       if (clock.now() - start >= limit) break;
       await clock.sleep(LOOK_EVERY_MS, signal);

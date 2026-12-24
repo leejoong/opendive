@@ -378,14 +378,30 @@ describe('what a step showed', () => {
     });
     assert.equal((await type('Hello', 600)).level, 'shown');
     const [never, silent] = [await type('Good morning', 60_000), await type('Good night', 60_000)];
-    for (const { detail } of [never, silent]) assert.match(detail, /does not let its text be read/);
+    for (const { detail } of [never, silent]) assert.equal(detail, 'the screen changed, but this program has not said yet what stands there; look whether it is there');
     assert.deepEqual([never.ms > 800, never.ms < 1200, silent.ms < 300], [true, true, true], `${never.ms} and ${silent.ms} ms`);
+  });
+
+  test('a field that has told its text before is not one that cannot be read', async () => {
+    const type = async (text: string, tellsAfter: number): ReturnType<typeof after> => {
+      const field = { role: 'document', name: 'Text Editor', x: 0.5, y: 0.5, beforeCaret: '' } as (typeof body.things)[number];
+      body.things = [field];
+      body.focus = field;
+      return after({ do: 'type', text }, () => {
+        delete field.beforeCaret;
+        body.paint(0.5, 0.5);
+        void clock.sleep(tellsAfter).then(() => { field.beforeCaret = text; });
+      });
+    };
+    assert.equal((await type('Hello', 600)).level, 'shown');
+    const { level, detail, ms } = await type('Good morning', 60_000);
+    assert.deepEqual([level, detail, ms < 1200], ['reacted', 'the screen changed, but this program has not said yet what stands there; look whether it is there', true]);
   });
 
   test('where the text cannot be read, the picture decides and says so', async () => {
     body.things = [{ role: 'custom', name: 'Canvas', x: 0.5, y: 0.5 }];
     body.focus = body.things[0]!;
-    assert.match((await after({ do: 'type', text: 'Hi' }, () => body.paint(0.5, 0.5))).detail, /look whether it is there/);
+    assert.match((await after({ do: 'type', text: 'Hi' }, () => body.paint(0.5, 0.5))).detail, /does not let its text be read; look whether it is there/);
     assert.equal((await after({ do: 'type', text: 'Hi' }, () => {})).level, 'nothing');
   });
 
