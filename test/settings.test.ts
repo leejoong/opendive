@@ -79,6 +79,7 @@ describe('a key', () => {
     service.rule = ({ headers }: Asked) => (headers.authorization ? models('m') : complaint(401, { error: 'who are you?' }));
     // The address was typed and the field left. That it wants a key is no news, and nobody has refused one.
     page.say({ do: 'models', ...at(service) });
+    while (service.asked.length === 0) await settle();
     await settle();
     assert.deepEqual(keysSeen(service), [undefined]);
     assert.equal(page.sent.some(({ do: kind }) => kind === 'models'), false);

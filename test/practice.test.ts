@@ -209,6 +209,8 @@ describe('the practice desk', { skip: cannotOpen }, () => {
     await sleep(80);
     await desk.letGo();
     await typing;
+    // What was on its way has arrived with the next picture.
+    await desk.look();
     const { length } = (await note())!.text;
     assert.ok(length > 0 && length < 10_000, `${length} letters were typed`);
     await sleep(100);

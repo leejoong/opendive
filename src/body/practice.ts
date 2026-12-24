@@ -316,7 +316,7 @@ class Practice implements PracticeBody {
     for (const line of text.replace(/\r\n?/g, '\n').split(/([\n\t])/)) {
       if (/^[\x20-\x7e\n\t]*$/.test(line)) {
         for (const [i, letter] of [...line].entries()) {
-          if (i % TYPING_BATCH === 0) { check(); await sleep(4); }
+          if (i % TYPING_BATCH === 0) { await sleep(4); check(); }
           this.stroke(letter);
         }
       } else {
