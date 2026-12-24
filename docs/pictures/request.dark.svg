@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 433" width="400" height="433" role="img">
+<title>One request, second by second</title>
+<style>text{font:14px 'Segoe UI Variable Text','Segoe UI',-apple-system,BlinkMacSystemFont,'Noto Sans',Helvetica,Arial,sans-serif;fill:#f4f4f4}.soft{fill:#a3a3a3}.small{font-size:12.5px;fill:#a3a3a3}.strong{font-weight:600}.code{font:12.5px 'Cascadia Mono',Consolas,ui-monospace,SFMono-Regular,Menlo,monospace;fill:#f4f4f4}.thread{stroke:#a3a3a3;stroke-width:1}.hair{stroke:#4a4a4a;stroke-width:1}.full{fill:#f4f4f4}.ring{fill:none;stroke:#f4f4f4;stroke-width:1.5}.gap{stroke:#a3a3a3;stroke-width:1.5;stroke-dasharray:1.5 1.5}.cross{fill:none;stroke:#f4f4f4;stroke-width:1.5}.wash{fill:#2a2f37}.mark{stroke:#f4f4f4;stroke-width:1}.on{fill:#0d1117}.box{fill:none;stroke:#4a4a4a}.arrow{fill:#a3a3a3}.pointer{fill:#0d1117;stroke:#f4f4f4;stroke-width:1.2;stroke-linejoin:round}</style>
+<text x="84" y="14" class="small" text-anchor="middle">the model</text>
+<text x="145" y="14" class="small">OpenDive</text>
+<text x="36" y="42" class="small" text-anchor="end">0 s</text>
+<path class="hair" d="M42 38L48 38"/>
+<text x="36" y="102" class="small" text-anchor="end">2 s</text>
+<path class="hair" d="M42 98L48 98"/>
+<text x="36" y="162" class="small" text-anchor="end">4 s</text>
+<path class="hair" d="M42 158L48 158"/>
+<text x="36" y="222" class="small" text-anchor="end">6 s</text>
+<path class="hair" d="M42 218L48 218"/>
+<text x="36" y="282" class="small" text-anchor="end">8 s</text>
+<path class="hair" d="M42 278L48 278"/>
+<text x="36" y="342" class="small" text-anchor="end">10 s</text>
+<path class="hair" d="M42 338L48 338"/>
+<text x="36" y="402" class="small" text-anchor="end">12 s</text>
+<path class="hair" d="M42 398L48 398"/>
+<rect class="wash" x="56" y="43.7" width="56" height="27"/>
+<rect class="full" x="56" y="70.7" width="56" height="18.3"/>
+<text x="84" y="61.2" class="small" text-anchor="middle">reads</text>
+<text x="84" y="83.85" class="small on" text-anchor="middle">writes</text>
+<rect class="wash" x="56" y="92.6" width="56" height="47.4"/>
+<rect class="full" x="56" y="140" width="56" height="18.9"/>
+<rect class="wash" x="56" y="164.3" width="56" height="55.8"/>
+<rect class="full" x="56" y="220.1" width="56" height="32.1"/>
+<rect class="wash" x="56" y="254.9" width="56" height="73.2"/>
+<rect class="full" x="56" y="328.1" width="56" height="8.7"/>
+<rect class="wash" x="56" y="337.7" width="56" height="80.1"/>
+<rect class="full" x="56" y="417.8" width="56" height="2"/>
+<circle class="ring" cx="150" cy="81.2" r="3.75"/>
+<text x="174" y="86.2">Clicking “Notes”</text>
+<path class="thread" d="M150 87.2L150 143.9"/>
+<circle class="full" cx="150" cy="149.9" r="4.5"/>
+<text x="174" y="154.9">Typing “Buy milk and bread”</text>
+<path class="thread" d="M150 155.9L150 155.9"/>
+<circle class="ring" cx="150" cy="155.9" r="3.75"/>
+<path class="hair" d="M158 155.9L168 167.9"/>
+<text x="174" y="172.9">Pressing Ctrl+S</text>
+<path class="thread" d="M150 161.9L150 229.1"/>
+<circle class="full" cx="150" cy="235.1" r="4.5"/>
+<text x="174" y="240.1">Typing “Groceries”</text>
+<path class="thread" d="M150 241.1L150 241.1"/>
+<circle class="ring" cx="150" cy="241.1" r="3.75"/>
+<path class="hair" d="M158 241.1L168 253.1"/>
+<text x="174" y="258.1">Clicking “Save”</text>
+<path class="thread" d="M150 247.1L150 419"/>
+<path class="thread" d="M145 419L155 419"/>
+<text x="174" y="424" class="soft">done</text>
+</svg>

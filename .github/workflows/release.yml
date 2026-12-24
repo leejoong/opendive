@@ -23,8 +23,8 @@ jobs:
       - run: cd out && 7z a -mx=9 "../OpenDive-${GITHUB_REF_NAME#v}-windows-x64.zip" OpenDive > /dev/null
       # As whoever downloads it: unpacked, in a folder with a name in their own language.
       - run: |
-          7z x "OpenDive-${GITHUB_REF_NAME#v}-windows-x64.zip" -o"$RUNNER_TEMP/내려받은 파일" > /dev/null
-          echo "OPENDIVE_PROGRAM=$RUNNER_TEMP\\내려받은 파일\\OpenDive\\OpenDive.exe" >> "$GITHUB_ENV"
+          7z x "OpenDive-${GITHUB_REF_NAME#v}-windows-x64.zip" -o"$RUNNER_TEMP/My files – été 文件" > /dev/null
+          echo "OPENDIVE_PROGRAM=$RUNNER_TEMP\\My files – été 文件\\OpenDive\\OpenDive.exe" >> "$GITHUB_ENV"
       # A browser that has never been opened begins with a tour of itself.
       - run: reg add HKLM\Software\Policies\Microsoft\Edge /v HideFirstRunExperience /t REG_DWORD /d 1 /f
         shell: pwsh

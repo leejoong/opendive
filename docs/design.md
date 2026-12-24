@@ -250,8 +250,8 @@ it had gone wrong, and on others at which it must not change anything.
   are told once, with their number.
 - **It makes up what came of its step,** in the form it has read it: *click "Files"
   => reacted: now in front: "Files"*, and ten more lines for a screen that nobody has
-  seen. The smallest model we tried, with 2 billion parameters, did so in more than a
-  quarter of its answers. The step in front of the arrow is carried out, the answer
+  seen. A small model with 2 billion parameters did so in more than a quarter of its
+  answers. The step in front of the arrow is carried out, the answer
   ends there, and the brain hears that once.
 - **It only looks,** up to thirty times, because the same question brings the same
   answer. When it has done nothing and nothing has changed, a second `look` shows it
