@@ -3,7 +3,7 @@ import { beforeEach, describe, test } from 'node:test';
 import { aim, type Aim } from '../src/core/aim.ts';
 import { changedNear, compare, countCells, holds, joinedInField, joinedOnScreen, numberAfterKey, prove, sameName } from '../src/core/proof.ts';
 import type { Box, Deed, Element, Fingerprint, Proof, Scene } from '../src/core/types.ts';
-import { FakeBody, FakeClock, element } from './support/fakes.ts';
+import { FakeBody, FakeClock, element, type Thing } from './support/fakes.ts';
 
 const print = (luma: number[]): Fingerprint => ({ cols: 4, rows: luma.length / 4, luma: Uint8Array.from(luma) });
 
@@ -189,6 +189,40 @@ describe('what a step showed', () => {
     const proof = await after({ do: 'press', keys: ['ctrl', 'c'] }, () => {});
     assert.match(proof.detail, /usual for this key/);
     assert.ok(proof.ms < 300);
+  });
+
+  test('clearing a field that is empty is no failure, and going to its end neither', async () => {
+    const press = (...keys: string[]): Promise<Proof> => after({ do: 'press', keys }, () => {});
+    const field: Thing = { role: 'edit', name: 'Message', x: 0.5, y: 0.5, value: '', beforeCaret: '' };
+    body.things = [field, { role: 'list item', name: 'Trip plan', x: 0.5, y: 0.8 }];
+    body.focus = field;
+    const empty = 'nothing to see, because the edit "Message" is empty';
+    for (const keys of [['ctrl', 'a'], ['delete'], ['backspace'], ['end']]) {
+      const { level, detail, idle } = await press(...keys);
+      assert.deepEqual([level, detail, idle], ['nothing', empty, true], keys.join('+'));
+    }
+    field.value = field.beforeCaret = 'Hello';
+    for (const keys of [['ctrl', 'a'], ['ctrl', 'end']]) assert.deepEqual(await press(...keys).then(({ detail, idle }) => [detail, idle]), ['nothing to see, because the edit "Message" was like that already', true]);
+    assert.equal((await press('delete')).idle, undefined, 'it should have taken something out');
+    assert.equal((await press('f2')).idle, undefined);
+    // Some programs do not tell what a field holds.
+    delete field.value; delete field.beforeCaret;
+    assert.match((await press('delete')).detail, /was like that already$/);
+    body.focus = body.things[1]!;
+    assert.equal((await press('ctrl', 'a')).idle, undefined, 'files are something else');
+  });
+
+  test('nor is a key that leads to a field which has the focus already, as in a new tab', async () => {
+    const [address, search, name]: Thing[] = ['Address and search bar', 'Search Documents', 'Name'].map((of, i) => ({ role: 'edit', name: of, x: 0.5, y: 0.2 + i / 10, value: '', beforeCaret: '' }));
+    body.things = [address!, search!, name!];
+    const press = async (field: Thing, ...keys: string[]): Promise<Proof> => {
+      body.focus = field;
+      return after({ do: 'press', keys }, () => {});
+    };
+    assert.deepEqual(await press(address!, 'ctrl', 'l').then(({ detail, idle }) => [detail, idle]), ['nothing to see, because the edit "Address and search bar" had the keyboard focus already', true]);
+    assert.equal((await press(search!, 'ctrl', 'f')).idle, true);
+    // The words must not go into some other field.
+    for (const [field, key] of [[name!, 'l'], [search!, 'l'], [name!, 'f']] as const) assert.equal((await press(field, 'ctrl', key)).idle, undefined);
   });
 
   test('unless the file has no name yet: then a dialog comes, and it may take a moment', async () => {

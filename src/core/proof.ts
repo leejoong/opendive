@@ -12,6 +12,7 @@ import type { Clock } from './clock.ts';
 import { isQuiet, mayAsk } from './keys.ts';
 import { opening } from './open.ts';
 import type { Body, Box, Deed, Element, Fingerprint, Proof, Scene, Spot } from './types.ts';
+import { fieldOf } from './words.ts';
 
 // ───────────────────────────── pictures ─────────────────────────────
 
@@ -320,6 +321,30 @@ function choice(entry: Element | null, now: Element | null): Proof | null {
   return { level: 'shown', detail: isNow(now) };
 }
 
+/** They select what is in a field, or go to its beginning or its end. */
+const WITHIN: ReadonlySet<string> = new Set(['ctrl+a', 'home', 'end', 'ctrl+home', 'ctrl+end', 'shift+home', 'shift+end', 'ctrl+shift+home', 'ctrl+shift+end']);
+const TAKING_OUT: ReadonlySet<string> = new Set(['delete', 'backspace', 'ctrl+x']);
+/** They lead to a field, and in a new tab the address bar has the keyboard focus from the beginning. */
+const TO_ADDRESS: ReadonlySet<string> = new Set(['ctrl+l', 'alt+d', 'f6']);
+const TO_SEARCH: ReadonlySet<string> = new Set(['ctrl+f', 'ctrl+e', 'f3']);
+
+/**
+ * Many clear a field before they write into it, also when it is empty. Then
+ * nothing changes, and that is no reason to leave out the words behind it.
+ */
+function asBefore(keys: readonly string[], field: Element | null): Proof | null {
+  if (!field || !EDITABLE.has(field.role)) return null;
+  const chord = keys.join('+');
+  const held = field.value ?? field.beforeCaret;
+  const kind = fieldOf(field.name);
+  let state: string;
+  if ((kind === 'address bar' && TO_ADDRESS.has(chord)) || (kind === 'search' && TO_SEARCH.has(chord))) state = 'had the keyboard focus already';
+  else if (held === '' && (WITHIN.has(chord) || TAKING_OUT.has(chord))) state = 'is empty';
+  else if (WITHIN.has(chord) || (held === undefined && TAKING_OUT.has(chord))) state = 'was like that already';
+  else return null;
+  return { level: 'nothing', detail: `nothing to see, because the ${nameOf(field)} ${state}`, idle: true };
+}
+
 async function proveReaction(deed: Deed, target: Element | null, watching: Watching): Promise<Proof> {
   const { clock, before } = watching;
   const start = clock.now();
@@ -352,6 +377,8 @@ async function proveReaction(deed: Deed, target: Element | null, watching: Watch
     }
   }
   if (!seen) {
+    const same = deed.do === 'press' ? asBefore(deed.keys, before.scene.focus) : null;
+    if (same) return same;
     if (quiet) return { level: 'nothing', detail: 'nothing to see, which is usual for this key' };
     if (deed.do === 'scroll') return { level: 'nothing', detail: 'nothing moved; this may be the end of it, or the wrong place to scroll' };
     return { level: 'nothing', detail: 'nothing on the screen changed' };

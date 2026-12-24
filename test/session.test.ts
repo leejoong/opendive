@@ -182,6 +182,20 @@ describe('working', () => {
     assert.match(told(2), /click "Calculator" {2}=> nothing: .* is in front already\./);
   });
 
+  test('nor when it was to clear a field that is empty anyway, in whatever form a model does that', async () => {
+    for (const answer of [
+      'click #1 "Subject"\npress ctrl+a\npress backspace\ntype "Hello"\n',
+      '{"name": "type_text_at", "args": {"x": 500, "y": 100, "text": "Hello", "press_enter": false, "clear_before_typing": true}}\n',
+    ]) {
+      events = [];
+      body.things = [field()];
+      body.focus = null;
+      const { state, turns } = await start([answer, 'done "ok"']).run();
+      assert.deepEqual([state, turns, body.things[0]!.value], ['done', 2, 'Hello'], answer);
+      assert.equal(levels().at(-1), 'shown');
+    }
+  });
+
   test('done, written before the result could be seen, needs a second look', async () => {
     body.things = [{ role: 'button', name: 'Refresh', x: 0.3, y: 0.3 }];
     const outcome = await start(['click #1 "Refresh"\ndone "It is new"\n', 'done "New, I can see it"']).run();

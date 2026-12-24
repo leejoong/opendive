@@ -273,7 +273,8 @@ after(async () => {
 
 test('a request that is typed reaches Notepad, and the model is told what really happened', async () => {
   service.replies = [
-    says('type "Hello from OpenDive\\n안녕하세요 👋"\nlook\n'),
+    // Many clear what they write into, also when it is empty.
+    says('press ctrl+a\npress delete\ntype "Hello from OpenDive\\n안녕하세요 👋"\nlook\n'),
     says('press ctrl+s\nlook\n'),
     says('press esc\nlook\n'),
     says('done "It is written."\n'),
@@ -287,7 +288,7 @@ test('a request that is typed reaches Notepad, and the model is told what really
   assert.match(first, /\npainted over because the person keeps them hidden: charmap\.exe\n/);
   assert.match(first, /\n#\d+ menu item "File"/);
 
-  assert.match(await told(2), /\ntype "Hello from OpenDive\\n안녕하세요 👋" {2}=> shown: /);
+  assert.match(await told(2), /\npress ctrl\+a {2}=> nothing: [^\n]+ is empty\.\npress delete {2}=> nothing: [^\n]+ is empty\.\ntype "Hello from OpenDive\\n안녕하세요 👋" {2}=> shown: /);
   const dialog = await told(3);
   assert.match(dialog, /\nin front: "Save As" \(notepad\.exe\)\n/i);
   assert.match(dialog, /button "Cancel"/);
@@ -361,7 +362,7 @@ test('a form on a web page is filled in, and sent only after a yes', async () =>
   try {
     plan(
       `open "http://127.0.0.1:${(site.address() as AddressInfo).port}/"`,
-      (find) => `click ${find('edit', 'Message')}\ntype "See you at six. 여섯 시에 봐요."`,
+      (find) => `click ${find('edit', 'Message')}\npress ctrl+a\ntype "See you at six. 여섯 시에 봐요."`,
       (find) => `click ${find('button', 'Send')}`,
     );
     await ask('Open the page and write to them that we meet at six');
