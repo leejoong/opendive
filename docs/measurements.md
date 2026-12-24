@@ -1,7 +1,7 @@
 # Measurements
 
 This page says how the numbers in the [README](../README.md) were measured. Every one of the
-96 runs on the practice desk is a line in [measurements.json](measurements.json).
+192 runs on the practice desk is a line in [measurements.json](measurements.json).
 
 ## How it is measured
 
@@ -28,6 +28,25 @@ Questions that the model asks on its own are not answered. Each request is given
 times, because a model does not always do the same thing. The tasks and what is checked in
 each are in
 [`src/bench/tasks.ts`](../src/bench/tasks.ts).
+
+## Two models on DeepInfra
+
+Measured on 24 December 2026 with OpenDive 0.1.0, over an ordinary internet connection from
+Korea. The requests were in English. Both models got a picture of the screen together with
+the list of what is in the window.
+
+<!-- places -->
+
+| | First step | Whole request | Ended as asked | Price of a request |
+|---|--:|--:|--:|--:|
+| **Qwen4 35B**<br><sub>on DeepInfra</sub> | 0.5 s | 3 s | 42 of 48 | $0.0005 |
+| **DeepSeek V4.1 Flash**<br><sub>on DeepInfra</sub> | 0.7 s | 4 s | 42 of 48 | $0.0001 |
+| **Qwen3.5 4B**<br><sub>on a PC with a GTX 1660 SUPER</sub> | 5 s | 19 s | 42 of 48 | nothing |
+
+<!-- end -->
+
+The price is what DeepInfra said it charged for every answer. All 96 runs together cost
+$0.03.
 
 ## Qwen3.5 4B on a graphics card with 6 GB
 

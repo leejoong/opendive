@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 130" width="520" height="130" role="img">
+<title>How long a request takes</title>
+<style>text{font:14px 'Segoe UI Variable Text','Segoe UI',-apple-system,BlinkMacSystemFont,'Noto Sans',Helvetica,Arial,sans-serif;fill:#141414}.soft{fill:#6b6b6b}.small{font-size:12.5px;fill:#6b6b6b}.strong{font-weight:600}.code{font:12.5px 'Cascadia Mono',Consolas,ui-monospace,SFMono-Regular,Menlo,monospace;fill:#141414}.thread{stroke:#6b6b6b;stroke-width:1}.hair{stroke:#d6d6d6;stroke-width:1}.full{fill:#141414}.ring{fill:none;stroke:#141414;stroke-width:1.5}.gap{stroke:#6b6b6b;stroke-width:1.5;stroke-dasharray:1.5 1.5}.cross{fill:none;stroke:#141414;stroke-width:1.5}.wash{fill:#ededed}.mark{stroke:#141414;stroke-width:1}.on{fill:#ffffff}.box{fill:none;stroke:#d6d6d6}.arrow{fill:#6b6b6b}.pointer{fill:#ffffff;stroke:#141414;stroke-width:1.2;stroke-linejoin:round}</style>
+<text x="0" y="16"><tspan class="strong">Qwen4 35B</tspan><tspan class="small" dx="8">on DeepInfra</tspan></text>
+<text x="520" y="16" text-anchor="end">3 s</text>
+<rect class="wash" x="0" y="25" width="520" height="8" rx="4"/>
+<rect class="full" x="0" y="25" width="84.25" height="8" rx="4"/>
+<text x="0" y="64"><tspan class="strong">DeepSeek V4.1 Flash</tspan><tspan class="small" dx="8">on DeepInfra</tspan></text>
+<text x="520" y="64" text-anchor="end">4 s</text>
+<rect class="wash" x="0" y="73" width="520" height="8" rx="4"/>
+<rect class="full" x="0" y="73" width="111.6" height="8" rx="4"/>
+<text x="0" y="112"><tspan class="strong">Qwen3.5 4B</tspan><tspan class="small" dx="8">on a PC with a GTX 1660 SUPER</tspan></text>
+<text x="520" y="112" text-anchor="end">19 s</text>
+<rect class="wash" x="0" y="121" width="520" height="8" rx="4"/>
+<rect class="full" x="0" y="121" width="520" height="8" rx="4"/>
+</svg>

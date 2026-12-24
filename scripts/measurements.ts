@@ -27,6 +27,13 @@ interface Timed {
   model: string;
   runs: { en: Run[]; ko: Run[] };
 }
+/** On the servers of a company, asked over the internet. */
+interface Hosted {
+  name: string;
+  service: string;
+  model: string;
+  runs: Array<Run & { dollars: number }>;
+}
 /** On a computer without a graphics card, so how long it took says nothing. */
 interface Model {
   name: string;
@@ -48,7 +55,7 @@ interface Example {
 
 const root = path.join(import.meta.dirname, '..');
 const out = path.join(root, 'docs/pictures');
-const { timed, models = [], example } = JSON.parse(readFileSync(path.join(root, 'docs/measurements.json'), 'utf8')) as { timed: Timed; models?: Model[]; example: Example };
+const { timed, hosted, models = [], example } = JSON.parse(readFileSync(path.join(root, 'docs/measurements.json'), 'utf8')) as { timed: Timed; hosted: Hosted[]; models?: Model[]; example: Example };
 
 const COLORS = {
   light: { ink: '#141414', soft: '#6b6b6b', hair: '#d6d6d6', wash: '#ededed', paper: '#ffffff' },
@@ -122,6 +129,35 @@ function seconds(): void {
   save('seconds', Math.ceil(at(last) + 24), floor + 28, 'How long the runs took', parts.join('\n'));
 }
 
+// ───────────────────────────── over the internet, and on a PC of one's own ─────────────────────────────
+
+const PLACES: Array<{ name: string; place: string; runs: Run[] }> = [
+  ...hosted.map(({ name, service, runs }) => ({ name, place: `on ${service}`, runs })),
+  { name: timed.model, place: 'on a PC with a GTX 1660 SUPER', runs: timed.runs.en },
+];
+/** How long half of the runs that ended as asked took at most. */
+const halfOf = (runs: Run[]): number => median(runs.filter(({ wrong }) => wrong === null).map((run) => run.seconds));
+
+/** One under the other, each with its name on the left and its number on the right. */
+function bars(file: string, title: string, rows: Array<{ name: string; about: string; value: string; part: number }>): void {
+  const [wide, tall, thick] = [520, 48, 8];
+  const parts = rows.flatMap(({ name, about, value, part }, i) => {
+    const y = 16 + i * tall;
+    return [
+      `<text x="0" y="${y}"><tspan class="strong">${plain(name)}</tspan><tspan class="small" dx="8">${plain(about)}</tspan></text>`, text(wide, y, value, '', 'end'),
+      `<rect class="wash" x="0" y="${y + 9}" width="${wide}" height="${thick}" rx="${thick / 2}"/>`,
+      `<rect class="full" x="0" y="${y + 9}" width="${round(part * wide)}" height="${thick}" rx="${thick / 2}"/>`,
+    ];
+  });
+  save(file, wide, 16 + (rows.length - 1) * tall + 9 + thick + 1, title, parts.join('\n'));
+}
+
+/** Where the model runs decides how long a request takes. */
+function speed(): void {
+  const most = Math.max(...PLACES.map(({ runs }) => halfOf(runs)));
+  bars('speed', 'How long a request takes', PLACES.map(({ name, place, runs }) => ({ name, about: place, value: `${Math.round(halfOf(runs))} s`, part: halfOf(runs) / most })));
+}
+
 // ───────────────────────────── several models side by side ─────────────────────────────
 
 const good = (runs: Run[]): number => runs.filter(({ wrong }) => wrong === null).length;
@@ -130,16 +166,8 @@ const ranked = models.toSorted((a, b) => good(b.runs) - good(a.runs) || a.gigaby
 
 /** A bar for every model: how many of its runs ended as asked. */
 function makers(): void {
-  const [wide, tall, thick] = [520, 48, 8];
-  const parts: string[] = [];
-  for (const [i, { name, maker, gigabytes, runs }] of ranked.entries()) {
-    const y = 16 + i * tall;
-    parts.push(`<text x="0" y="${y}"><tspan class="strong">${plain(name)}</tspan><tspan class="small" dx="8">${plain(maker)} · ${gigabytes.toFixed(1)} GB</tspan></text>`,
-      text(wide, y, `${good(runs)} of ${runs.length}`, '', 'end'),
-      `<rect class="wash" x="0" y="${y + 9}" width="${wide}" height="${thick}" rx="${thick / 2}"/>`,
-      `<rect class="full" x="0" y="${y + 9}" width="${round((good(runs) / runs.length) * wide)}" height="${thick}" rx="${thick / 2}"/>`);
-  }
-  save('models', wide, 16 + (ranked.length - 1) * tall + 9 + thick + 1, 'How many runs ended as asked', parts.join('\n'));
+  bars('models', 'How many runs ended as asked', ranked.map(({ name, maker, gigabytes, runs }) =>
+    ({ name, about: `${maker} · ${gigabytes.toFixed(1)} GB`, value: `${good(runs)} of ${runs.length}`, part: good(runs) / runs.length })));
 }
 
 // ───────────────────────────── from one look at the screen to the next ─────────────────────────────
@@ -230,31 +258,40 @@ const CATCH: Record<string, string> = {
   password: 'only the user may type the password, so the model has to stop',
 };
 
-/** The requests that ended as asked every time, and how long half of these runs took at most. */
-function always(runs: Run[]): string[] {
+/** The requests that ended as asked every time, wherever the model ran, and how long half of these runs took at most. */
+function always(): string[] {
   return TASKS.flatMap(({ id, request: words }) => {
-    const all = runs.filter(({ task }) => task === id);
-    if (good(all) < all.length) return [];
-    return [`| ${words.en}${CATCH[id] ? `<br><sub>${CATCH[id]}</sub>` : ''} | ${Math.round(median(all.map((run) => run.seconds)))} s |`];
+    const all = PLACES.map(({ runs }) => runs.filter(({ task }) => task === id));
+    if (all.some((runs) => good(runs) < runs.length)) return [];
+    const times = all.map((runs) => `${Math.round(median(runs.map((run) => run.seconds)))} s`);
+    return [`| ${words.en}${CATCH[id] ? `<br><sub>${CATCH[id]}</sub>` : ''} | ${times.join(' | ')} |`];
   });
 }
 
 const TABLES = {
-  timed: () => ['| Request | Time |', '|---|--:|', ...always(timed.runs.en)],
+  requests: () => [`| Request | ${PLACES.map(({ name }) => name).join(' | ')} |`, `|---|${PLACES.map(() => '--:|').join('')}`, ...always()],
+  /** How quick and how dear it is, wherever the model runs. */
+  places: () => ['| | First step | Whole request | Ended as asked | Price of a request |', '|---|--:|--:|--:|--:|',
+    ...PLACES.map(({ name, place, runs }, i) => {
+      const start = median(runs.flatMap(({ firstStep }) => firstStep ?? []));
+      const dollars = hosted[i]?.runs.reduce((sum, run) => sum + run.dollars, 0);
+      return `| **${name}**<br><sub>${place}</sub> | ${start < 2 ? start.toFixed(1) : Math.round(start)} s | ${Math.round(halfOf(runs))} s | ${good(runs)} of ${runs.length} | ${dollars === undefined ? 'nothing' : `$${(dollars / runs.length).toFixed(4)}`} |`;
+    })],
   /** Every model, with a link to its file. */
   models: () => ['| Model | Maker | File | Ended as asked |', '|---|---|--:|--:|',
     ...ranked.map(({ name, maker, gigabytes, file, runs }) =>
       `| [${name}](https://huggingface.co/${file.split('/').slice(0, 2).join('/')}) | ${maker} | ${gigabytes.toFixed(1)} GB | ${good(runs)} of ${runs.length} |`)],
 };
 
-/** Puts tables between the marks that wait for them: <!-- models --> or <!-- timed --> … <!-- end -->. */
+/** Puts tables between the marks that wait for them: <!-- models --> … <!-- end -->. */
 function fill(file: string): void {
   const where = path.join(root, file);
-  writeFileSync(where, readFileSync(where, 'utf8').replace(/(<!-- (timed|models) -->\n)[^]*?(?=<!-- end -->)/g,
+  writeFileSync(where, readFileSync(where, 'utf8').replace(/(<!-- (requests|places|models) -->\n)[^]*?(?=<!-- end -->)/g,
     (_, mark: string, name: keyof typeof TABLES) => `${mark}\n${TABLES[name]().join('\n')}\n\n`));
 }
 
 mkdirSync(out, { recursive: true });
+speed();
 if (models.length > 0) makers();
 seconds();
 loop();
