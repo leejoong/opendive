@@ -13,7 +13,7 @@
 <text x="51" y="127" class="strong">Think</text>
 <text x="51" y="148" class="soft">Your model writes one short line</text>
 <text x="51" y="167" class="soft">for each step. A line is carried</text>
-<text x="51" y="186" class="soft">out as soon as it is there.</text>
+<text x="51" y="186" class="soft">out as soon as it is complete.</text>
 <text x="296" y="148" class="code">type "One o’clock is fine."</text>
 <text x="296" y="167" class="code">click #4 "Send"</text>
 <path class="thread" d="M27 131L27 217"/>
@@ -37,8 +37,8 @@
 <circle class="full" cx="27" cy="434" r="5.5"/>
 <text x="51" y="439" class="strong">Prove</text>
 <text x="51" y="460" class="soft">Reads the screen again. Did it</text>
-<text x="51" y="479" class="soft">work? You and the model get</text>
-<text x="51" y="498" class="soft">the same answer.</text>
+<text x="51" y="479" class="soft">work? You and the model are</text>
+<text x="51" y="498" class="soft">told the same.</text>
 <circle class="full" cx="301" cy="455" r="4.5"/>
 <text x="316" y="460">The screen shows it.</text>
 <path class="gap" d="M296.5 474h9"/>

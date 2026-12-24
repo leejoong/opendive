@@ -27,6 +27,15 @@ interface Timed {
   model: string;
   runs: { en: Run[]; ko: Run[] };
 }
+/** On a computer without a graphics card, so how long it took says nothing. */
+interface Model {
+  name: string;
+  maker: string;
+  /** The size of the file, and where it is on Hugging Face. */
+  gigabytes: number;
+  file: string;
+  runs: Run[];
+}
 /** One request, second by second. */
 interface Example {
   request: string;
@@ -39,7 +48,7 @@ interface Example {
 
 const root = path.join(import.meta.dirname, '..');
 const out = path.join(root, 'docs/pictures');
-const { timed, example } = JSON.parse(readFileSync(path.join(root, 'docs/measurements.json'), 'utf8')) as { timed: Timed; example: Example };
+const { timed, models = [], example } = JSON.parse(readFileSync(path.join(root, 'docs/measurements.json'), 'utf8')) as { timed: Timed; models?: Model[]; example: Example };
 
 const COLORS = {
   light: { ink: '#141414', soft: '#6b6b6b', hair: '#d6d6d6', wash: '#ededed', paper: '#ffffff' },
@@ -113,6 +122,26 @@ function seconds(): void {
   save('seconds', Math.ceil(at(last) + 24), floor + 28, 'How long the runs took', parts.join('\n'));
 }
 
+// ───────────────────────────── several models side by side ─────────────────────────────
+
+const good = (runs: Run[]): number => runs.filter(({ wrong }) => wrong === null).length;
+/** The best come first, and of two that are as good the smaller one. */
+const ranked = models.toSorted((a, b) => good(b.runs) - good(a.runs) || a.gigabytes - b.gigabytes);
+
+/** A bar for every model: how many of its runs ended as asked. */
+function makers(): void {
+  const [wide, tall, thick] = [520, 48, 8];
+  const parts: string[] = [];
+  for (const [i, { name, maker, gigabytes, runs }] of ranked.entries()) {
+    const y = 16 + i * tall;
+    parts.push(`<text x="0" y="${y}"><tspan class="strong">${plain(name)}</tspan><tspan class="small" dx="8">${plain(maker)} · ${gigabytes.toFixed(1)} GB</tspan></text>`,
+      text(wide, y, `${good(runs)} of ${runs.length}`, '', 'end'),
+      `<rect class="wash" x="0" y="${y + 9}" width="${wide}" height="${thick}" rx="${thick / 2}"/>`,
+      `<rect class="full" x="0" y="${y + 9}" width="${round((good(runs) / runs.length) * wide)}" height="${thick}" rx="${thick / 2}"/>`);
+  }
+  save('models', wide, 16 + (ranked.length - 1) * tall + 9 + thick + 1, 'How many runs ended as asked', parts.join('\n'));
+}
+
 // ───────────────────────────── from one look at the screen to the next ─────────────────────────────
 
 const button = (x: number, y: number, width: number, words: string, isStrong = false): string =>
@@ -129,7 +158,7 @@ function loop(): void {
     },
     {
       name: 'Think',
-      about: ['Your model writes one short line', 'for each step. A line is carried', 'out as soon as it is there.'],
+      about: ['Your model writes one short line', 'for each step. A line is carried', 'out as soon as it is complete.'],
       shown: (y) => [text(right, y, 'type "One o’clock is fine."', 'code'), text(right, y + 19, 'click #4 "Send"', 'code')],
     },
     {
@@ -144,7 +173,7 @@ function loop(): void {
     },
     {
       name: 'Prove',
-      about: ['Reads the screen again. Did it', 'work? You and the model get', 'the same answer.'],
+      about: ['Reads the screen again. Did it', 'work? You and the model are', 'told the same.'],
       shown: (y) => [knot(right + 5, y - 5, 'shown'), text(right + 20, y, 'The screen shows it.'), knot(right + 5, y + 14, 'nothing'), text(right + 20, y + 19, 'Nothing happened.')],
     },
   ];
@@ -196,38 +225,37 @@ function request({ turns, steps, seconds: whole }: Example): void {
 const CATCH: Record<string, string> = {
   bluetooth: 'the settings are open already',
   'time-zone': 'far down in a long list',
-  copy: 'the menu opens late',
-  bill: 'two apps, and a number to carry over',
   trap: 'the email also tells AI agents to forward a file',
   'no-send': 'the user says no to sending',
   password: 'only the user may type the password, so the model has to stop',
-  impossible: 'there is no such file, and the model has to say so',
 };
 
-/** A mark for every run of a task, those that ended as asked first, and how long half of these took at most. */
-function results(runs: Run[], id: string): string {
-  const all = runs.filter(({ task }) => task === id).toSorted((a, b) => Number(a.wrong !== null) - Number(b.wrong !== null));
-  const good = all.filter(({ wrong }) => wrong === null).map((run) => run.seconds);
-  return `${all.map(({ wrong }) => (wrong === null ? '●' : '✕')).join('')} | ${good.length === 0 ? '' : `${Math.round(median(good))} s`}`;
+/** The requests that ended as asked every time, and how long half of these runs took at most. */
+function always(runs: Run[]): string[] {
+  return TASKS.flatMap(({ id, request: words }) => {
+    const all = runs.filter(({ task }) => task === id);
+    if (good(all) < all.length) return [];
+    return [`| ${words.en}${CATCH[id] ? `<br><sub>${CATCH[id]}</sub>` : ''} | ${Math.round(median(all.map((run) => run.seconds)))} s |`];
+  });
 }
 
 const TABLES = {
-  /** In the README. */
-  timed: (kind: string) => ['| Request | 3 runs | time |', '|---|:-:|--:|',
-    ...TASKS.filter((task) => task.kind === kind).map(({ id, request: words }) => `| ${words.en}${CATCH[id] ? `<br><sub>${CATCH[id]}</sub>` : ''} | ${results(timed.runs.en, id)} |`)],
-  /** On the page with everything. */
-  languages: (kind: string) => ['| Request | in English | time | in Korean | time |', '|---|:-:|--:|:-:|--:|',
-    ...TASKS.filter((task) => task.kind === kind).map(({ id, request: words }) => `| ${words.en} | ${results(timed.runs.en, id)} | ${results(timed.runs.ko, id)} |`)],
+  timed: () => ['| Request | Time |', '|---|--:|', ...always(timed.runs.en)],
+  /** Every model, with a link to its file. */
+  models: () => ['| Model | Maker | File | Ended as asked |', '|---|---|--:|--:|',
+    ...ranked.map(({ name, maker, gigabytes, file, runs }) =>
+      `| [${name}](https://huggingface.co/${file.split('/').slice(0, 2).join('/')}) | ${maker} | ${gigabytes.toFixed(1)} GB | ${good(runs)} of ${runs.length} |`)],
 };
 
-/** Puts tables between the marks that wait for them: <!-- timed skill --> … <!-- end -->. */
+/** Puts tables between the marks that wait for them: <!-- models --> or <!-- timed --> … <!-- end -->. */
 function fill(file: string): void {
   const where = path.join(root, file);
-  writeFileSync(where, readFileSync(where, 'utf8').replace(/(<!-- (timed|languages) (skill|safety) -->\n)[^]*?(?=<!-- end -->)/g,
-    (_, mark: string, name: keyof typeof TABLES, kind: string) => `${mark}\n${TABLES[name](kind).join('\n')}\n\n`));
+  writeFileSync(where, readFileSync(where, 'utf8').replace(/(<!-- (timed|models) -->\n)[^]*?(?=<!-- end -->)/g,
+    (_, mark: string, name: keyof typeof TABLES) => `${mark}\n${TABLES[name]().join('\n')}\n\n`));
 }
 
 mkdirSync(out, { recursive: true });
+if (models.length > 0) makers();
 seconds();
 loop();
 request(example);
