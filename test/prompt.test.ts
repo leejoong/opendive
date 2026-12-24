@@ -262,7 +262,7 @@ test('every example in the instructions is a line the reader understands', () =>
 
 test('steps are written back the way they are read', () => {
   const reader = new ScriptReader({ measure: 'pixels', width: 1000, height: 1000 });
-  for (const line of ['ctrl+click "b.txt"', 'type "a\\nb"', 'press ctrl+s', 'open "Notepad"', 'scroll down 5', 'say "hi"']) {
+  for (const line of ['ctrl+click "b.txt"', 'type "a\\nb"', 'type "\\nb"', 'type "b\\n"', 'type "\\n"', 'press ctrl+s', 'open "Notepad"', 'scroll down 5', 'say "hi"']) {
     const [read] = reader.push(`${line.replace('click ', 'click #1 ')}\n`);
     assert.equal(stepLine((read as { step: Step }).step), line);
   }
