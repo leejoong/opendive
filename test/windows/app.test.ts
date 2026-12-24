@@ -32,6 +32,9 @@ const { describeWindow, windowsFrontToBack } = await import('../../src/body/wind
 const { Automation } = await import('../../src/body/windows/uia.ts');
 
 const root = path.join(import.meta.dirname, '../..');
+/** A packaged OpenDive.exe that is to be tried in place of the sources. */
+const packaged = process.env.OPENDIVE_PROGRAM;
+const [program, ...first] = packaged ? [packaged] : [electronPath()!, root];
 const results = path.join(root, 'bench/results/desktop');
 const folder = mkdtempSync(path.join(tmpdir(), 'opendive-'));
 const service = new FakeService();
@@ -256,7 +259,7 @@ before(async () => {
   assert.equal(isShortcutTaken(), false);
   const { ELECTRON_RUN_AS_NODE: _, ...env } = process.env;
   const start = performance.now();
-  app = spawn(electronPath()!, [root, `--user-data-dir=${folder}`], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+  app = spawn(program!, [...first, `--user-data-dir=${folder}`], { env, stdio: ['ignore', 'pipe', 'pipe'] });
   for (const stream of [app.stdout!, app.stderr!]) stream.on('data', (piece: Buffer) => { printed += piece.toString(); });
   await until('the shortcut of OpenDive', isShortcutTaken, 60_000);
   console.log(`ready after ${Math.round(performance.now() - start)} ms`);
@@ -267,7 +270,7 @@ after(async () => {
   app.kill();
   service.stop();
   // The hands run in a process of their own. They must not outlive the program.
-  await until('all of it has ended', () => running('electron.exe') === 0);
+  await until('all of it has ended', () => running(path.basename(program!)) === 0);
   console.log(printed);
 });
 
